@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -11,21 +12,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,7 +43,11 @@ import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassMenuRow
+import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -53,6 +55,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private val ROUTING_NETWORK_OPTIONS = listOf("tcp", "udp", "tcp,udp")
+private val RouteEditAccent = Color(0xFF2FB26A)
 
 class RoutingEditActivity : BaseComponentActivity() {
     private val position by lazy { intent.getIntExtra("position", -1) }
@@ -119,6 +122,7 @@ fun RoutingEditScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val persian = isPersianLocale()
 
     var remarks by rememberSaveable { mutableStateOf(initial?.remarks ?: "") }
     var locked by rememberSaveable { mutableStateOf(initial?.locked == true) }
@@ -176,24 +180,30 @@ fun RoutingEditScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.routing_settings_rule_title),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
                     if (position >= 0) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(
-                                painterResource(R.drawable.ic_delete_24dp),
-                                contentDescription = stringResource(R.string.menu_item_del_config)
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_delete_24dp),
+                                contentDescription = stringResource(R.string.menu_item_del_config),
+                                onClick = { showDeleteConfirm = true },
+                                tint = MaterialTheme.colorScheme.error
                             )
                         }
                     }
-                    IconButton(onClick = { onSave(buildRuleset()) }) {
-                        Icon(
-                            painterResource(R.drawable.ic_fab_check),
-                            contentDescription = stringResource(R.string.menu_item_save_config)
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_fab_check),
+                            contentDescription = stringResource(R.string.menu_item_save_config),
+                            onClick = { onSave(buildRuleset()) },
+                            tint = RouteEditAccent
                         )
                     }
                 }
@@ -208,8 +218,12 @@ fun RoutingEditScreen(
                 .imePadding()
                 .verticalScroll(scrollState)
                 .verticalScrollbar(scrollState)
-                .padding(vertical = 8.dp)
+                .padding(start = 0.dp, top = 0.dp, end = 0.dp, bottom = 36.dp)
         ) {
+            // ---- Identity ----------------------------------------------------
+            GlassSectionLabel(
+                text = if (persian) "\u0645\u0634\u062E\u0635\u0627\u062A \u0642\u0627\u0646\u0648\u0646" else "Rule"
+            )
             FormTextField(
                 label = stringResource(R.string.sub_setting_remarks),
                 value = remarks,
@@ -219,6 +233,11 @@ fun RoutingEditScreen(
                 title = stringResource(R.string.routing_settings_locked),
                 checked = locked,
                 onCheckedChange = { locked = it }
+            )
+
+            // ---- What the rule matches on -----------------------------------
+            GlassSectionLabel(
+                text = if (persian) "\u0634\u0631\u0637 \u062A\u0637\u0628\u06CC\u0642" else "Match"
             )
             FormTextField(
                 label = stringResource(R.string.routing_settings_domain),
@@ -240,7 +259,10 @@ fun RoutingEditScreen(
                 enabled = canUseProcess
             )
             if (canUseProcess) {
-                TextButton(
+                // Typing package names by hand is unrealistic, so the picker is
+                // promoted from a plain text button to a proper tappable row.
+                GlassMenuRow(
+                    title = stringResource(R.string.routing_settings_process_select),
                     onClick = {
                         val current = processText
                             .split(",")
@@ -255,15 +277,10 @@ fun RoutingEditScreen(
                             )
                         )
                     },
-                    modifier = Modifier.padding(start = 16.dp)
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_per_apps_24dp),
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.routing_settings_process_select))
-                }
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    icon = painterResource(R.drawable.ic_per_apps_24dp),
+                    accent = RouteEditAccent
+                )
             }
             FormTextField(
                 label = stringResource(R.string.routing_settings_port),
@@ -282,6 +299,11 @@ fun RoutingEditScreen(
                 options = ROUTING_NETWORK_OPTIONS,
                 onValueChange = { network = it }
             )
+
+            // ---- Where matching traffic goes --------------------------------
+            GlassSectionLabel(
+                text = if (persian) "\u0645\u0642\u0635\u062F \u062E\u0631\u0648\u062C\u06CC" else "Outbound"
+            )
             FormDropdownField(
                 label = stringResource(R.string.routing_settings_outbound_tag),
                 value = outboundTag,
@@ -289,7 +311,7 @@ fun RoutingEditScreen(
                 onValueChange = { outboundTag = it },
                 editable = true
             )
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(Modifier.height(12.dp))
         }
 
         if (showDeleteConfirm) {

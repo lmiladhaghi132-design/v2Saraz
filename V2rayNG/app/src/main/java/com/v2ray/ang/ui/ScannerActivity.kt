@@ -19,18 +19,20 @@ import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -44,15 +46,21 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BarcodeFormat
@@ -67,6 +75,10 @@ import com.v2ray.ang.enums.PermissionType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.glassInkFaint
+import com.v2ray.ang.ui.compose.glassIsLight
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.QRCodeDecoder
 import java.util.concurrent.Executors
@@ -74,6 +86,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Size as TargetSize
 
 private val qrReader = MultiFormatReader()
+
+private val ScanAccent = Color(0xFF2FB26A)
 
 class ScannerActivity : HelperBaseComponentActivity() {
 
@@ -154,53 +168,56 @@ fun ScannerScreen(
     var torchEnabled by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.menu_item_import_config_qrcode),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
-                    IconButton(
-                        onClick = {
-                            if (isScanning) {
-                                if (torchEnabled) {
-                                    torchEnabled = false
-                                    cameraControl?.enableTorch(false)
-                                }
-                                onStopScan()
-                            } else {
-                                onStartScan()
-                            }
-                        }
-                    ) {
-                        Icon(
-                            painterResource(
+                    Box(Modifier.padding(end = 6.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(
                                 if (isScanning) R.drawable.ic_stop_24dp
                                 else R.drawable.ic_scan_24dp
                             ),
-                            contentDescription = if (isScanning) "stop scan" else "start scan"
+                            contentDescription = if (isScanning) "stop scan" else "start scan",
+                            tint = if (isScanning) MaterialTheme.colorScheme.error else ScanAccent,
+                            onClick = {
+                                if (isScanning) {
+                                    if (torchEnabled) {
+                                        torchEnabled = false
+                                        cameraControl?.enableTorch(false)
+                                    }
+                                    onStopScan()
+                                } else {
+                                    onStartScan()
+                                }
+                            }
                         )
                     }
                     if (isScanning && hasTorch) {
-                        IconButton(
-                            onClick = {
-                                torchEnabled = !torchEnabled
-                                cameraControl?.enableTorch(torchEnabled)
-                            }
-                        ) {
-                            Icon(
-                                painterResource(
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(
                                     if (torchEnabled) R.drawable.ic_flash_on_24dp
                                     else R.drawable.ic_flash_off_24dp
                                 ),
-                                contentDescription = "Torch"
+                                contentDescription = "Torch",
+                                tint = if (torchEnabled) ScanAccent else Color.Unspecified,
+                                onClick = {
+                                    torchEnabled = !torchEnabled
+                                    cameraControl?.enableTorch(torchEnabled)
+                                }
                             )
                         }
                     }
-                    IconButton(onClick = onSelectPhoto) {
-                        Icon(
-                            painterResource(R.drawable.ic_image_24dp),
-                            contentDescription = "select image"
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_image_24dp),
+                            contentDescription = "select image",
+                            onClick = onSelectPhoto
                         )
                     }
                 }
@@ -234,32 +251,70 @@ fun ScannerScreen(
 
 @Composable
 private fun ScannerIdlePlaceholder(onStartClick: () -> Unit) {
+    val isLight = glassIsLight()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
             .pointerInput(Unit) { detectTapGestures { onStartClick() } },
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                painter = painterResource(R.drawable.ic_scan_24dp),
-                contentDescription = "Start Scanner",
-                modifier = Modifier.size(80.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.menu_item_scan_qrcode),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.summary_scan_qrcode),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 28.dp),
+            shape = RoundedCornerShape(22.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(ScanAccent.copy(alpha = if (isLight) 0.12f else 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_scan_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        tint = ScanAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = stringResource(R.string.menu_item_scan_qrcode),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.summary_scan_qrcode),
+                    fontSize = 13.sp,
+                    color = glassInkFaint(),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(22.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(ScanAccent)
+                        .clickable { onStartClick() }
+                        .padding(horizontal = 26.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.menu_item_scan_qrcode),
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }
@@ -267,60 +322,69 @@ private fun ScannerIdlePlaceholder(onStartClick: () -> Unit) {
 @Composable
 fun ScannerOverlay() {
     val scanBoxSize = 250.dp
-    val cornerLength = 24.dp
-    val cornerWidth = 3.dp
-    val cornerColor = Color(0xFF4CAF50)
+    val cornerLength = 26.dp
+    val cornerWidth = 3.5.dp
+    val windowRadius = 26.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val canvasWidth = size.width
-            val canvasHeight = size.height
-            val boxSizePx = scanBoxSize.toPx()
-            val left = (canvasWidth - boxSizePx) / 2f
-            val top = (canvasHeight - boxSizePx) / 2f
-            drawRect(color = Color(0x80000000))
-            drawRect(
+            val boxPx = scanBoxSize.toPx()
+            val radiusPx = windowRadius.toPx()
+            val lenPx = cornerLength.toPx()
+            val strokePx = cornerWidth.toPx()
+            val left = (size.width - boxPx) / 2f
+            val top = (size.height - boxPx) / 2f
+            val right = left + boxPx
+            val bottom = top + boxPx
+            val inset = radiusPx * 0.7f
+
+            drawRect(color = Color(0x99000000))
+            drawRoundRect(
                 color = Color.Transparent,
                 topLeft = Offset(left, top),
-                size = Size(boxSizePx, boxSizePx),
+                size = Size(boxPx, boxPx),
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
                 blendMode = BlendMode.Clear
             )
-        }
-        Box(
-            modifier = Modifier
-                .size(scanBoxSize)
-                .align(Alignment.Center)
-        ) {
-            listOf(
-                Alignment.TopStart,
-                Alignment.TopEnd,
-                Alignment.BottomStart,
-                Alignment.BottomEnd
-            ).forEach { align ->
-                Box(
-                    modifier = Modifier
-                        .align(align)
-                        .width(cornerLength)
-                        .height(cornerWidth)
-                        .background(cornerColor)
-                )
-                Box(
-                    modifier = Modifier
-                        .align(align)
-                        .width(cornerWidth)
-                        .height(cornerLength)
-                        .background(cornerColor)
+
+            fun bracket(start: Offset, end: Offset) {
+                drawLine(
+                    color = ScanAccent,
+                    start = start,
+                    end = end,
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
                 )
             }
+
+            bracket(Offset(left + inset, top), Offset(left + inset + lenPx, top))
+            bracket(Offset(left, top + inset), Offset(left, top + inset + lenPx))
+
+            bracket(Offset(right - inset, top), Offset(right - inset - lenPx, top))
+            bracket(Offset(right, top + inset), Offset(right, top + inset + lenPx))
+
+            bracket(Offset(left + inset, bottom), Offset(left + inset + lenPx, bottom))
+            bracket(Offset(left, bottom - inset), Offset(left, bottom - inset - lenPx))
+
+            bracket(Offset(right - inset, bottom), Offset(right - inset - lenPx, bottom))
+            bracket(Offset(right, bottom - inset), Offset(right, bottom - inset - lenPx))
         }
-        Text(
-            text = stringResource(R.string.menu_item_scan_qrcode),
-            color = Color.White,
-            style = MaterialTheme.typography.bodyMedium,
+
+        Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .offset(y = scanBoxSize / 2 + 24.dp)
-        )
+                .offset(y = scanBoxSize / 2 + 28.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .padding(horizontal = 18.dp, vertical = 9.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.menu_item_scan_qrcode),
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 

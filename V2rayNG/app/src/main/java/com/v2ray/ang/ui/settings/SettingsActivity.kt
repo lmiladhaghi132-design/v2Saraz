@@ -5,6 +5,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,15 +13,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.VPN
@@ -32,12 +38,16 @@ import com.v2ray.ang.root.RootManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.CollapsiblePreferenceGroupHeader
+import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.SettingsEditItem
 import com.v2ray.ang.ui.compose.SettingsListItem
 import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.ThemeManager
+import com.v2ray.ang.ui.compose.glassInkFaint
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
+import com.v2ray.ang.ui.main.PREF_AUTO_TEST_AFTER_CONNECT
 import com.v2ray.ang.util.Utils
 
 class SettingsActivity : BaseComponentActivity() {
@@ -66,6 +76,32 @@ fun SettingsScreen(
     onModeHelpClicked: () -> Unit
 ) {
     val scrollState = rememberScrollState()
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filter = remember(searchQuery) { SettingsFilter(searchQuery) }
+    val persian = isPersianLocale()
+    val autoTestAfterConnectTitle =
+        if (persian) "تست اتصال پس از اتصال" else "Test connection after connecting"
+    val autoTestAfterConnectSummary =
+        if (persian) "پس از برقراری اتصال، پینگ به‌صورت خودکار اندازه‌گیری شود"
+        else "Automatically measure latency after the connection is established"
+    val smartGroupEnabledTitle = if (persian) "خودکار" else "Auto"
+    val smartGroupEnabledSummary =
+        if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
+        else "Automatically selects the best available connection"
+    val smartStrategyTitle = if (persian) "استراتژی SMART" else "SMART strategy"
+    val smartStrategySummary =
+        if (persian) "الگوریتمی که خودِ هسته (xray) برای سوییچ لحظه‌ای بین سرورهای انتخاب‌شده استفاده می‌کند — مستقل از روشن یا خاموش بودن «موتور خودکار» زیر همین بخش"
+        else "The algorithm the core (xray) itself uses to switch live between selected servers — independent of whether Auto Engine below is on"
+    val autoEngineEnabledTitle = if (persian) "انتخاب تطبیقی (موتور خودکار)" else "Adaptive selection (Auto Engine)"
+    val autoEngineEnabledSummary =
+        if (persian) "تعیین می‌کند کدام سرورها اصلاً وارد گروه بالا شوند — بر اساس تاریخچه‌ی واقعی اتصال، به‌مرور سرورهای بهتری انتخاب می‌کند"
+        else "Decides which servers even enter the group above — learns from real connection history to pick better ones over time"
+    val hasSearchResults = settingsSearchHasResults(filter) ||
+            (filter.active && filter.matches(autoTestAfterConnectTitle, autoTestAfterConnectSummary)) ||
+            (filter.active && filter.matches(smartGroupEnabledTitle, smartGroupEnabledSummary)) ||
+            (filter.active && filter.matches(smartStrategyTitle, smartStrategySummary)) ||
+            (filter.active && filter.matches(autoEngineEnabledTitle, autoEngineEnabledSummary))
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     var uiSettingsExpanded by rememberSaveable { mutableStateOf(true) }
     var vpnSettingsExpanded by rememberSaveable { mutableStateOf(true) }
@@ -126,6 +162,7 @@ fun SettingsScreen(
     var ipv6Enabled by rememberMmkvBool(AppConfig.PREF_IPV6_ENABLED, false)
     var preferIpv6 by rememberMmkvBool(AppConfig.PREF_PREFER_IPV6, false)
     var sniffingEnabled by rememberMmkvBool(AppConfig.PREF_SNIFFING_ENABLED, true)
+    var adBlockerEnabled by rememberMmkvBool(AppConfig.PREF_AD_BLOCKER_ENABLED, false)
     var routeOnlyEnabled by rememberMmkvBool(AppConfig.PREF_ROUTE_ONLY_ENABLED, false)
     var remoteDns by rememberMmkvString(AppConfig.PREF_REMOTE_DNS, "")
     var domesticDns by rememberMmkvString(AppConfig.PREF_DOMESTIC_DNS, "")
@@ -134,6 +171,10 @@ fun SettingsScreen(
     var outboundResolveMethod by rememberMmkvString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, "0")
 
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
+    var autoTestAfterConnect by rememberMmkvBool(PREF_AUTO_TEST_AFTER_CONNECT, true)
+    var smartGroupEnabled by rememberMmkvBool("pref_smart_group_enabled", true)
+    var smartStrategy by rememberMmkvString("pref_smart_balancer_strategy", "")
+    var autoEngineEnabled by rememberMmkvBool("pref_auto_engine_enabled", false)
     var delayTestUrl by rememberMmkvString(AppConfig.PREF_DELAY_TEST_URL, "")
     var realPingConcurrency by rememberMmkvString(AppConfig.PREF_REAL_PING_CONCURRENCY, "16")
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
@@ -166,6 +207,13 @@ fun SettingsScreen(
     val observatoryLeastLoadMethodValues = stringArrayResource(R.array.observatory_least_load_method).toList()
     val modeEntries = stringArrayResource(R.array.mode_entries).toList()
     val modeValues = stringArrayResource(R.array.mode_value).toList()
+    val smartStrategyEntries = listOf(
+        if (persian) "کمترین پینگ" else "Least Ping",
+        if (persian) "کمترین بار" else "Least Load",
+        if (persian) "تصادفی" else "Random",
+        if (persian) "چرخشی" else "Round Robin"
+    )
+    val smartStrategyValues = listOf("", "1", "2", "3")
 
     Scaffold(
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
@@ -173,7 +221,25 @@ fun SettingsScreen(
             AppTopBar(
                 title = stringResource(R.string.title_settings),
                 onBackClick = onBackClick,
-                isLoading = isLoading
+                isLoading = isLoading,
+                isSearchActive = showSearch,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                onSearchClose = {
+                    searchQuery = ""
+                    showSearch = false
+                },
+                searchPlaceholder = stringResource(R.string.menu_item_search),
+                actions = {
+                    if (!showSearch) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_search_24dp),
+                            contentDescription = stringResource(R.string.menu_item_search),
+                            onClick = { showSearch = true },
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -184,464 +250,649 @@ fun SettingsScreen(
                 .verticalScrollbar(scrollState)
                 .verticalScroll(scrollState)
         ) {
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_ui_settings),
-                expanded = uiSettingsExpanded,
-                onExpandedChange = { uiSettingsExpanded = it }
-            )
-            if (uiSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_speed_enabled),
-                    summary = stringResource(R.string.summary_pref_speed_enabled),
-                    checked = speedEnabled,
-                    onCheckedChange = { speedEnabled = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_confirm_remove),
-                    summary = stringResource(R.string.summary_pref_confirm_remove),
-                    checked = confirmRemove,
-                    onCheckedChange = { confirmRemove = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_double_column_display),
-                    summary = stringResource(R.string.summary_pref_double_column_display),
-                    checked = doubleColumnDisplay,
-                    onCheckedChange = {
-                        doubleColumnDisplay = it
-                        SettingsChangeManager.makeSetupGroupTab()
-                    }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_group_all_display),
-                    summary = stringResource(R.string.summary_pref_group_all_display),
-                    checked = groupAllDisplay,
-                    onCheckedChange = {
-                        groupAllDisplay = it
-                        SettingsChangeManager.makeSetupGroupTab()
-                    }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_language),
-                    entries = languageEntries,
-                    values = languageValues,
-                    selectedValue = language,
-                    onSelected = { language = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_ui_mode_night),
-                    entries = uiModeNightEntries,
-                    values = uiModeNightValues,
-                    selectedValue = uiModeNight,
-                    onSelected = {
-                        uiModeNight = it
-                        ThemeManager.setThemeMode(it)
-                    }
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_ui_settings),
+                    expanded = uiSettingsExpanded,
+                    onExpandedChange = { uiSettingsExpanded = it }
                 )
             }
-
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_vpn_settings),
-                expanded = vpnSettingsExpanded,
-                onExpandedChange = { vpnSettingsExpanded = it }
-            )
-            if (vpnSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_ipv6_enabled),
-                    summary = stringResource(R.string.summary_pref_ipv6_enabled),
-                    checked = ipv6Enabled,
-                    onCheckedChange = { ipv6Enabled = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_prefer_ipv6),
-                    summary = stringResource(R.string.summary_pref_prefer_ipv6),
-                    checked = preferIpv6,
-                    onCheckedChange = { preferIpv6 = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_local_dns_enabled),
-                    summary = stringResource(R.string.summary_pref_local_dns_enabled),
-                    checked = localDns,
-                    enabled = isVpn,
-                    onCheckedChange = { localDns = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_fake_dns_enabled),
-                    summary = stringResource(R.string.summary_pref_fake_dns_enabled),
-                    checked = fakeDns,
-                    enabled = isVpn && localDns,
-                    onCheckedChange = { fakeDns = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_vpn_dns),
-                    value = vpnDns,
-                    enabled = isVpn && !localDns,
-                    onValueChanged = { vpnDns = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_append_http_proxy),
-                    summary = stringResource(R.string.summary_pref_append_http_proxy),
-                    checked = appendHttpProxy,
-                    enabled = effectiveLocalProxy,
-                    onCheckedChange = { appendHttpProxy = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_vpn_bypass_lan),
-                    entries = bypassLanEntries,
-                    values = bypassLanValues,
-                    selectedValue = vpnBypassLan,
-                    enabled = isVpn,
-                    onSelected = { vpnBypassLan = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_vpn_interface_address),
-                    entries = interfaceAddrEntries,
-                    values = interfaceAddrValues,
-                    selectedValue = vpnInterfaceAddress,
-                    enabled = isVpn,
-                    onSelected = { vpnInterfaceAddress = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_vpn_mtu),
-                    value = vpnMtu,
-                    enabled = isVpn,
-                    keyboardNumber = true,
-                    onValueChanged = { vpnMtu = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_use_hev_tunnel),
-                    summary = stringResource(R.string.summary_pref_use_hev_tunnel),
-                    checked = useHevTun,
-                    enabled = isVpn,
-                    onCheckedChange = {
-                        useHevTun = it
-                        if (it && !enableLocalProxy) {
-                            enableLocalProxy = true
+            if (uiSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_speed_enabled, R.string.summary_pref_speed_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_speed_enabled),
+                        summary = stringResource(R.string.summary_pref_speed_enabled),
+                        checked = speedEnabled,
+                        onCheckedChange = { speedEnabled = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_confirm_remove, R.string.summary_pref_confirm_remove) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_confirm_remove),
+                        summary = stringResource(R.string.summary_pref_confirm_remove),
+                        checked = confirmRemove,
+                        onCheckedChange = { confirmRemove = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_double_column_display, R.string.summary_pref_double_column_display) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_double_column_display),
+                        summary = stringResource(R.string.summary_pref_double_column_display),
+                        checked = doubleColumnDisplay,
+                        onCheckedChange = {
+                            doubleColumnDisplay = it
+                            SettingsChangeManager.makeSetupGroupTab()
                         }
-                    }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_hev_tunnel_loglevel),
-                    entries = hevLogEntries,
-                    values = hevLogValues,
-                    selectedValue = hevTunLogLevel,
-                    enabled = hevTunEnabled,
-                    onSelected = { hevTunLogLevel = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_hev_tunnel_rw_timeout),
-                    value = hevTunRwTimeout,
-                    enabled = hevTunEnabled,
-                    keyboardNumber = true,
-                    onValueChanged = { hevTunRwTimeout = it }
-                )
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_group_all_display, R.string.summary_pref_group_all_display) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_group_all_display),
+                        summary = stringResource(R.string.summary_pref_group_all_display),
+                        checked = groupAllDisplay,
+                        onCheckedChange = {
+                            groupAllDisplay = it
+                            SettingsChangeManager.makeSetupGroupTab()
+                        }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_language) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_language),
+                        entries = languageEntries,
+                        values = languageValues,
+                        selectedValue = language,
+                        onSelected = { language = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_ui_mode_night) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_ui_mode_night),
+                        entries = uiModeNightEntries,
+                        values = uiModeNightValues,
+                        selectedValue = uiModeNight,
+                        onSelected = {
+                            uiModeNight = it
+                            ThemeManager.setThemeMode(it)
+                        }
+                    )
+                }
             }
 
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_core_settings),
-                expanded = coreSettingsExpanded,
-                onExpandedChange = { coreSettingsExpanded = it }
-            )
-            if (coreSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_sniffing_enabled),
-                    summary = stringResource(R.string.summary_pref_sniffing_enabled),
-                    checked = sniffingEnabled,
-                    onCheckedChange = { sniffingEnabled = it }
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_vpn_settings),
+                    expanded = vpnSettingsExpanded,
+                    onExpandedChange = { vpnSettingsExpanded = it }
                 )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_route_only_enabled),
-                    summary = stringResource(R.string.summary_pref_route_only_enabled),
-                    checked = routeOnlyEnabled,
-                    onCheckedChange = { routeOnlyEnabled = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_enable_local_proxy),
-                    summary = stringResource(R.string.summary_pref_enable_local_proxy),
-                    checked = enableLocalProxy,
-                    enabled = !localProxyForced,
-                    onCheckedChange = {
-                        if (!localProxyForced) {
-                            enableLocalProxy = it
-                            if (!it && appendHttpProxy) {
-                                appendHttpProxy = false
+            }
+            if (vpnSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_ipv6_enabled, R.string.summary_pref_ipv6_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_ipv6_enabled),
+                        summary = stringResource(R.string.summary_pref_ipv6_enabled),
+                        checked = ipv6Enabled,
+                        onCheckedChange = { ipv6Enabled = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_prefer_ipv6, R.string.summary_pref_prefer_ipv6) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_prefer_ipv6),
+                        summary = stringResource(R.string.summary_pref_prefer_ipv6),
+                        checked = preferIpv6,
+                        onCheckedChange = { preferIpv6 = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_local_dns_enabled, R.string.summary_pref_local_dns_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_local_dns_enabled),
+                        summary = stringResource(R.string.summary_pref_local_dns_enabled),
+                        checked = localDns,
+                        enabled = isVpn,
+                        onCheckedChange = { localDns = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_fake_dns_enabled, R.string.summary_pref_fake_dns_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_fake_dns_enabled),
+                        summary = stringResource(R.string.summary_pref_fake_dns_enabled),
+                        checked = fakeDns,
+                        enabled = isVpn && localDns,
+                        onCheckedChange = { fakeDns = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_vpn_dns) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_vpn_dns),
+                        value = vpnDns,
+                        enabled = isVpn && !localDns,
+                        onValueChanged = { vpnDns = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_append_http_proxy, R.string.summary_pref_append_http_proxy) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_append_http_proxy),
+                        summary = stringResource(R.string.summary_pref_append_http_proxy),
+                        checked = appendHttpProxy,
+                        enabled = effectiveLocalProxy,
+                        onCheckedChange = { appendHttpProxy = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_vpn_bypass_lan) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_vpn_bypass_lan),
+                        entries = bypassLanEntries,
+                        values = bypassLanValues,
+                        selectedValue = vpnBypassLan,
+                        enabled = isVpn,
+                        onSelected = { vpnBypassLan = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_vpn_interface_address) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_vpn_interface_address),
+                        entries = interfaceAddrEntries,
+                        values = interfaceAddrValues,
+                        selectedValue = vpnInterfaceAddress,
+                        enabled = isVpn,
+                        onSelected = { vpnInterfaceAddress = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_vpn_mtu) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_vpn_mtu),
+                        value = vpnMtu,
+                        enabled = isVpn,
+                        keyboardNumber = true,
+                        onValueChanged = { vpnMtu = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_use_hev_tunnel, R.string.summary_pref_use_hev_tunnel) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_use_hev_tunnel),
+                        summary = stringResource(R.string.summary_pref_use_hev_tunnel),
+                        checked = useHevTun,
+                        enabled = isVpn,
+                        onCheckedChange = {
+                            useHevTun = it
+                            if (it && !enableLocalProxy) {
+                                enableLocalProxy = true
                             }
                         }
-                    }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_proxy_sharing_enabled),
-                    summary = stringResource(R.string.summary_pref_proxy_sharing_enabled),
-                    checked = proxySharing,
-                    enabled = effectiveLocalProxy,
-                    onCheckedChange = { proxySharing = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_dynamic_socks_port),
-                    summary = stringResource(R.string.summary_pref_dynamic_socks_port),
-                    checked = dynamicSocksPort,
-                    enabled = effectiveLocalProxy,
-                    onCheckedChange = { dynamicSocksPort = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_socks_port),
-                    value = socksPort,
-                    enabled = effectiveLocalProxy && !dynamicSocksPort,
-                    keyboardNumber = true,
-                    onValueChanged = { socksPort = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_socks_username),
-                    value = socksUsername,
-                    enabled = effectiveLocalProxy,
-                    onValueChanged = { socksUsername = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_socks_password),
-                    value = socksPassword,
-                    enabled = effectiveLocalProxy,
-                    isPassword = true,
-                    onValueChanged = { socksPassword = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_socks_enable_udp),
-                    summary = stringResource(R.string.summary_pref_socks_enable_udp),
-                    checked = socksEnableUdp,
-                    enabled = effectiveLocalProxy,
-                    onCheckedChange = { socksEnableUdp = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_remote_dns),
-                    value = remoteDns,
-                    onValueChanged = { remoteDns = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_domestic_dns),
-                    value = domesticDns,
-                    onValueChanged = { domesticDns = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_dns_hosts),
-                    value = dnsHosts,
-                    onValueChanged = { dnsHosts = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_core_loglevel),
-                    entries = coreLogLevelEntries,
-                    values = coreLogLevelValues,
-                    selectedValue = coreLogLevel,
-                    onSelected = { coreLogLevel = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_outbound_domain_resolve_method),
-                    entries = outboundResolveEntries,
-                    values = outboundResolveValues,
-                    selectedValue = outboundResolveMethod,
-                    onSelected = { outboundResolveMethod = it }
-                )
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_hev_tunnel_loglevel) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_hev_tunnel_loglevel),
+                        entries = hevLogEntries,
+                        values = hevLogValues,
+                        selectedValue = hevTunLogLevel,
+                        enabled = hevTunEnabled,
+                        onSelected = { hevTunLogLevel = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_hev_tunnel_rw_timeout) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_hev_tunnel_rw_timeout),
+                        value = hevTunRwTimeout,
+                        enabled = hevTunEnabled,
+                        keyboardNumber = true,
+                        onValueChanged = { hevTunRwTimeout = it }
+                    )
+                }
             }
 
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_mux_settings),
-                expanded = muxSettingsExpanded,
-                onExpandedChange = { muxSettingsExpanded = it }
-            )
-            if (muxSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_mux_enabled),
-                    summary = stringResource(R.string.summary_pref_mux_enabled),
-                    checked = mux,
-                    onCheckedChange = { mux = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_mux_concurency),
-                    value = muxConcurrency,
-                    enabled = mux,
-                    keyboardNumber = true,
-                    onValueChanged = { muxConcurrency = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_mux_xudp_concurency),
-                    value = muxXudpConcurrency,
-                    enabled = mux,
-                    keyboardNumber = true,
-                    onValueChanged = { muxXudpConcurrency = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_mux_xudp_quic),
-                    entries = xudpQuicEntries,
-                    values = xudpQuicValues,
-                    selectedValue = muxXudpQuic,
-                    enabled = mux && muxXudpConcurrencyInt >= 0,
-                    onSelected = { muxXudpQuic = it }
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_core_settings),
+                    expanded = coreSettingsExpanded,
+                    onExpandedChange = { coreSettingsExpanded = it }
                 )
             }
-
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_fragment_settings),
-                expanded = fragmentSettingsExpanded,
-                onExpandedChange = { fragmentSettingsExpanded = it }
-            )
-            if (fragmentSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_fragment_enabled),
-                    checked = fragment,
-                    onCheckedChange = { fragment = it }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_fragment_packets),
-                    entries = fragmentPacketsEntries,
-                    values = fragmentPacketsValues,
-                    selectedValue = fragmentPackets,
-                    enabled = fragment,
-                    onSelected = { fragmentPackets = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_fragment_length),
-                    value = fragmentLength,
-                    enabled = fragment,
-                    onValueChanged = { fragmentLength = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_fragment_interval),
-                    value = fragmentInterval,
-                    enabled = fragment,
-                    onValueChanged = { fragmentInterval = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_fragment_maxsplit),
-                    value = fragmentMaxSplit,
-                    enabled = fragment,
-                    keyboardNumber = true,
-                    onValueChanged = { fragmentMaxSplit = it }
-                )
-            }
-
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_observatory_settings),
-                expanded = observatorySettingsExpanded,
-                onExpandedChange = { observatorySettingsExpanded = it }
-            )
-            if (observatorySettingsExpanded) {
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_observatory_least_ping_interval),
-                    value = observatoryLeastPingInterval,
-                    onValueChanged = {
-                        viewModel.validateObservatoryDuration(it)?.let { value ->
-                            observatoryLeastPingInterval = value
-                        }
-                    }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_observatory_least_load_interval),
-                    value = observatoryLeastLoadInterval,
-                    onValueChanged = {
-                        viewModel.validateObservatoryDuration(it)?.let { value ->
-                            observatoryLeastLoadInterval = value
-                        }
-                    }
-                )
-                SettingsListItem(
-                    title = stringResource(R.string.title_pref_observatory_least_load_method),
-                    entries = observatoryLeastLoadMethodEntries,
-                    values = observatoryLeastLoadMethodValues,
-                    selectedValue = observatoryLeastLoadMethod,
-                    onSelected = { observatoryLeastLoadMethod = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_observatory_least_load_sampling),
-                    value = observatoryLeastLoadSampling,
-                    keyboardNumber = true,
-                    onValueChanged = {
-                        viewModel.validateObservatorySampling(it)?.let { value ->
-                            observatoryLeastLoadSampling = value
-                        }
-                    }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_observatory_least_load_timeout),
-                    value = observatoryLeastLoadTimeout,
-                    onValueChanged = {
-                        viewModel.validateObservatoryDuration(it)?.let { value ->
-                            observatoryLeastLoadTimeout = value
-                        }
-                    }
-                )
-            }
-
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_advanced),
-                expanded = advancedSettingsExpanded,
-                onExpandedChange = { advancedSettingsExpanded = it }
-            )
-            if (advancedSettingsExpanded) {
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_is_booted),
-                    summary = stringResource(R.string.summary_pref_is_booted),
-                    checked = isBooted,
-                    onCheckedChange = { isBooted = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_delay_test_url),
-                    value = delayTestUrl,
-                    onValueChanged = { delayTestUrl = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_real_ping_concurrency),
-                    value = realPingConcurrency,
-                    keyboardNumber = true,
-                    onValueChanged = { realPingConcurrency = it }
-                )
-                SettingsEditItem(
-                    title = stringResource(R.string.title_pref_ip_api_url),
-                    value = ipApiUrl,
-                    onValueChanged = { ipApiUrl = it }
-                )
-            }
-
-            CollapsiblePreferenceGroupHeader(
-                title = stringResource(R.string.title_mode_settings),
-                expanded = modeSettingsExpanded,
-                onExpandedChange = { modeSettingsExpanded = it }
-            )
-            if (modeSettingsExpanded) {
-                SettingsListItem(
-                    title = stringResource(R.string.title_mode),
-                    entries = modeEntries,
-                    values = modeValues,
-                    selectedValue = mode,
-                    onSelected = { mode = it }
-                )
-                SettingsMenuItem(
-                    title = stringResource(R.string.title_mode_help),
-                    onClick = onModeHelpClicked
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_root_mode_enabled),
-                    summary = stringResource(R.string.summary_root_mode_enabled),
-                    checked = enableRootMode,
-                    onCheckedChange = { newValue ->
-                        if (newValue && !RootManager.cachedRoot()) {
-                            viewModel.checkAndRequestRoot {
-                                enableRootMode = true
+            if (coreSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_sniffing_enabled, R.string.summary_pref_sniffing_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_sniffing_enabled),
+                        summary = stringResource(R.string.summary_pref_sniffing_enabled),
+                        checked = sniffingEnabled,
+                        onCheckedChange = { sniffingEnabled = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_ad_blocker_enabled, R.string.summary_pref_ad_blocker_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_ad_blocker_enabled),
+                        summary = stringResource(R.string.summary_pref_ad_blocker_enabled),
+                        checked = adBlockerEnabled,
+                        onCheckedChange = { adBlockerEnabled = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_route_only_enabled, R.string.summary_pref_route_only_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_route_only_enabled),
+                        summary = stringResource(R.string.summary_pref_route_only_enabled),
+                        checked = routeOnlyEnabled,
+                        onCheckedChange = { routeOnlyEnabled = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_enable_local_proxy, R.string.summary_pref_enable_local_proxy) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_enable_local_proxy),
+                        summary = stringResource(R.string.summary_pref_enable_local_proxy),
+                        checked = enableLocalProxy,
+                        enabled = !localProxyForced,
+                        onCheckedChange = {
+                            if (!localProxyForced) {
+                                enableLocalProxy = it
+                                if (!it && appendHttpProxy) {
+                                    appendHttpProxy = false
+                                }
                             }
-                        } else {
-                            enableRootMode = newValue
                         }
-                    }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_proxy_sharing_enabled, R.string.summary_pref_proxy_sharing_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_proxy_sharing_enabled),
+                        summary = stringResource(R.string.summary_pref_proxy_sharing_enabled),
+                        checked = proxySharing,
+                        enabled = effectiveLocalProxy,
+                        onCheckedChange = { proxySharing = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_dynamic_socks_port, R.string.summary_pref_dynamic_socks_port) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_dynamic_socks_port),
+                        summary = stringResource(R.string.summary_pref_dynamic_socks_port),
+                        checked = dynamicSocksPort,
+                        enabled = effectiveLocalProxy,
+                        onCheckedChange = { dynamicSocksPort = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_socks_port) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_socks_port),
+                        value = socksPort,
+                        enabled = effectiveLocalProxy && !dynamicSocksPort,
+                        keyboardNumber = true,
+                        onValueChanged = { socksPort = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_socks_username) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_socks_username),
+                        value = socksUsername,
+                        enabled = effectiveLocalProxy,
+                        onValueChanged = { socksUsername = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_socks_password) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_socks_password),
+                        value = socksPassword,
+                        enabled = effectiveLocalProxy,
+                        isPassword = true,
+                        onValueChanged = { socksPassword = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_socks_enable_udp, R.string.summary_pref_socks_enable_udp) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_socks_enable_udp),
+                        summary = stringResource(R.string.summary_pref_socks_enable_udp),
+                        checked = socksEnableUdp,
+                        enabled = effectiveLocalProxy,
+                        onCheckedChange = { socksEnableUdp = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_remote_dns) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_remote_dns),
+                        value = remoteDns,
+                        onValueChanged = { remoteDns = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_domestic_dns) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_domestic_dns),
+                        value = domesticDns,
+                        onValueChanged = { domesticDns = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_dns_hosts) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_dns_hosts),
+                        value = dnsHosts,
+                        onValueChanged = { dnsHosts = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_core_loglevel) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_core_loglevel),
+                        entries = coreLogLevelEntries,
+                        values = coreLogLevelValues,
+                        selectedValue = coreLogLevel,
+                        onSelected = { coreLogLevel = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_outbound_domain_resolve_method) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_outbound_domain_resolve_method),
+                        entries = outboundResolveEntries,
+                        values = outboundResolveValues,
+                        selectedValue = outboundResolveMethod,
+                        onSelected = { outboundResolveMethod = it }
+                    )
+                }
+            }
+
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_mux_settings),
+                    expanded = muxSettingsExpanded,
+                    onExpandedChange = { muxSettingsExpanded = it }
                 )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_root_lan_sharing),
-                    summary = stringResource(R.string.summary_root_lan_sharing),
-                    checked = lanSharing,
-                    onCheckedChange = { newValue ->
-                        if (newValue && !RootManager.cachedRoot()) {
-                            viewModel.checkAndRequestRoot {
-                                lanSharing = true
+            }
+            if (muxSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_mux_enabled, R.string.summary_pref_mux_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_mux_enabled),
+                        summary = stringResource(R.string.summary_pref_mux_enabled),
+                        checked = mux,
+                        onCheckedChange = { mux = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_mux_concurency) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_mux_concurency),
+                        value = muxConcurrency,
+                        enabled = mux,
+                        keyboardNumber = true,
+                        onValueChanged = { muxConcurrency = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_mux_xudp_concurency) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_mux_xudp_concurency),
+                        value = muxXudpConcurrency,
+                        enabled = mux,
+                        keyboardNumber = true,
+                        onValueChanged = { muxXudpConcurrency = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_mux_xudp_quic) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_mux_xudp_quic),
+                        entries = xudpQuicEntries,
+                        values = xudpQuicValues,
+                        selectedValue = muxXudpQuic,
+                        enabled = mux && muxXudpConcurrencyInt >= 0,
+                        onSelected = { muxXudpQuic = it }
+                    )
+                }
+            }
+
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_fragment_settings),
+                    expanded = fragmentSettingsExpanded,
+                    onExpandedChange = { fragmentSettingsExpanded = it }
+                )
+            }
+            if (fragmentSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_fragment_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_fragment_enabled),
+                        checked = fragment,
+                        onCheckedChange = { fragment = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_fragment_packets) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_fragment_packets),
+                        entries = fragmentPacketsEntries,
+                        values = fragmentPacketsValues,
+                        selectedValue = fragmentPackets,
+                        enabled = fragment,
+                        onSelected = { fragmentPackets = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_fragment_length) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_fragment_length),
+                        value = fragmentLength,
+                        enabled = fragment,
+                        onValueChanged = { fragmentLength = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_fragment_interval) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_fragment_interval),
+                        value = fragmentInterval,
+                        enabled = fragment,
+                        onValueChanged = { fragmentInterval = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_fragment_maxsplit) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_fragment_maxsplit),
+                        value = fragmentMaxSplit,
+                        enabled = fragment,
+                        keyboardNumber = true,
+                        onValueChanged = { fragmentMaxSplit = it }
+                    )
+                }
+            }
+
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_observatory_settings),
+                    expanded = observatorySettingsExpanded,
+                    onExpandedChange = { observatorySettingsExpanded = it }
+                )
+            }
+            if (observatorySettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_observatory_least_ping_interval) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_observatory_least_ping_interval),
+                        value = observatoryLeastPingInterval,
+                        onValueChanged = {
+                            viewModel.validateObservatoryDuration(it)?.let { value ->
+                                observatoryLeastPingInterval = value
                             }
-                        } else {
-                            lanSharing = newValue
                         }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_observatory_least_load_interval) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_observatory_least_load_interval),
+                        value = observatoryLeastLoadInterval,
+                        onValueChanged = {
+                            viewModel.validateObservatoryDuration(it)?.let { value ->
+                                observatoryLeastLoadInterval = value
+                            }
+                        }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_observatory_least_load_method) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_pref_observatory_least_load_method),
+                        entries = observatoryLeastLoadMethodEntries,
+                        values = observatoryLeastLoadMethodValues,
+                        selectedValue = observatoryLeastLoadMethod,
+                        onSelected = { observatoryLeastLoadMethod = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_observatory_least_load_sampling) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_observatory_least_load_sampling),
+                        value = observatoryLeastLoadSampling,
+                        keyboardNumber = true,
+                        onValueChanged = {
+                            viewModel.validateObservatorySampling(it)?.let { value ->
+                                observatoryLeastLoadSampling = value
+                            }
+                        }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_observatory_least_load_timeout) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_observatory_least_load_timeout),
+                        value = observatoryLeastLoadTimeout,
+                        onValueChanged = {
+                            viewModel.validateObservatoryDuration(it)?.let { value ->
+                                observatoryLeastLoadTimeout = value
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_advanced),
+                    expanded = advancedSettingsExpanded,
+                    onExpandedChange = { advancedSettingsExpanded = it }
+                )
+            }
+            if (advancedSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_pref_is_booted, R.string.summary_pref_is_booted) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_is_booted),
+                        summary = stringResource(R.string.summary_pref_is_booted),
+                        checked = isBooted,
+                        onCheckedChange = { isBooted = it }
+                    )
+                }
+                if (!filter.active || filter.matches(autoTestAfterConnectTitle, autoTestAfterConnectSummary)) {
+                    SettingsSwitchItem(
+                        title = autoTestAfterConnectTitle,
+                        summary = autoTestAfterConnectSummary,
+                        checked = autoTestAfterConnect,
+                        onCheckedChange = { autoTestAfterConnect = it }
+                    )
+                }
+                if (!filter.active || filter.matches(smartGroupEnabledTitle, smartGroupEnabledSummary)) {
+                    SettingsSwitchItem(
+                        title = smartGroupEnabledTitle,
+                        summary = smartGroupEnabledSummary,
+                        checked = smartGroupEnabled,
+                        onCheckedChange = { smartGroupEnabled = it }
+                    )
+                }
+                // The strategy dropdown and the adaptive-selection toggle are
+                // power-user knobs for Auto; hidden entirely while Auto itself
+                // is off, so the default experience stays a single switch.
+                if (smartGroupEnabled) {
+                    if (!filter.active || filter.matches(smartStrategyTitle, smartStrategySummary)) {
+                        SettingsListItem(
+                            title = smartStrategyTitle,
+                            entries = smartStrategyEntries,
+                            values = smartStrategyValues,
+                            selectedValue = smartStrategy,
+                            onSelected = {
+                                smartStrategy = it
+                                SettingsChangeManager.makeSetupGroupTab()
+                            }
+                        )
                     }
+                    if (!filter.active || filter.matches(autoEngineEnabledTitle, autoEngineEnabledSummary)) {
+                        SettingsSwitchItem(
+                            title = autoEngineEnabledTitle,
+                            summary = autoEngineEnabledSummary,
+                            checked = autoEngineEnabled,
+                            onCheckedChange = { autoEngineEnabled = it }
+                        )
+                    }
+                }
+                SearchableSetting(filter, R.string.title_pref_delay_test_url) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_delay_test_url),
+                        value = delayTestUrl,
+                        onValueChanged = { delayTestUrl = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_real_ping_concurrency) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_real_ping_concurrency),
+                        value = realPingConcurrency,
+                        keyboardNumber = true,
+                        onValueChanged = { realPingConcurrency = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_pref_ip_api_url) {
+                    SettingsEditItem(
+                        title = stringResource(R.string.title_pref_ip_api_url),
+                        value = ipApiUrl,
+                        onValueChanged = { ipApiUrl = it }
+                    )
+                }
+            }
+
+            if (!filter.active) {
+                CollapsiblePreferenceGroupHeader(
+                    title = stringResource(R.string.title_mode_settings),
+                    expanded = modeSettingsExpanded,
+                    onExpandedChange = { modeSettingsExpanded = it }
+                )
+            }
+            if (modeSettingsExpanded || filter.active) {
+                SearchableSetting(filter, R.string.title_mode) {
+                    SettingsListItem(
+                        title = stringResource(R.string.title_mode),
+                        entries = modeEntries,
+                        values = modeValues,
+                        selectedValue = mode,
+                        onSelected = { mode = it }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_mode_help) {
+                    SettingsMenuItem(
+                        title = stringResource(R.string.title_mode_help),
+                        onClick = onModeHelpClicked
+                    )
+                }
+                SearchableSetting(filter, R.string.title_root_mode_enabled, R.string.summary_root_mode_enabled) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_root_mode_enabled),
+                        summary = stringResource(R.string.summary_root_mode_enabled),
+                        checked = enableRootMode,
+                        onCheckedChange = { newValue ->
+                            if (newValue && !RootManager.cachedRoot()) {
+                                viewModel.checkAndRequestRoot {
+                                    enableRootMode = true
+                                }
+                            } else {
+                                enableRootMode = newValue
+                            }
+                        }
+                    )
+                }
+                SearchableSetting(filter, R.string.title_root_lan_sharing, R.string.summary_root_lan_sharing) {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_root_lan_sharing),
+                        summary = stringResource(R.string.summary_root_lan_sharing),
+                        checked = lanSharing,
+                        onCheckedChange = { newValue ->
+                            if (newValue && !RootManager.cachedRoot()) {
+                                viewModel.checkAndRequestRoot {
+                                    lanSharing = true
+                                }
+                            } else {
+                                lanSharing = newValue
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (filter.active && !hasSearchResults) {
+                Text(
+                    text = if (persian) "موردی با این عبارت پیدا نشد" else "No matching setting",
+                    fontSize = 15.sp,
+                    color = glassInkFaint(),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 64.dp)
                 )
             }
 

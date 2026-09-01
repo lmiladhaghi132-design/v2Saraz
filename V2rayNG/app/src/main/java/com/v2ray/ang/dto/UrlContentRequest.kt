@@ -9,3 +9,11 @@ data class UrlContentRequest(
     val userAgent: String? = null,
     val requestHeaders: String? = null
 )
+
+/** Body plus subscription metadata returned in the HTTP response headers. */
+data class UrlContentResponse(
+    val content: String,
+    val subscriptionUserInfo: String? = null,
+    /** Raw value of the `profile-update-interval` response header, if present. */
+    val profileUpdateInterval: String? = null
+)

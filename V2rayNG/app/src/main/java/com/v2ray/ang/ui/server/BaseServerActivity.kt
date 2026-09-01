@@ -1,16 +1,22 @@
 package com.v2ray.ang.ui.server
 
 import android.os.Bundle
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -22,6 +28,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -44,6 +53,7 @@ import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.JsonUtil
@@ -337,7 +347,14 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                         }
                     },
                     enabled = !state.isFetchingCert,
-                    modifier = Modifier.padding(start = 16.dp)
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2FB26A),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)
                 ) {
                     Text(stringResource(R.string.pinned_ca256_action_fetch))
                 }
@@ -450,25 +467,42 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     ) {
         var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
         val scrollState = rememberScrollState()
+        val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        val pageBrush = Brush.verticalGradient(
+            if (isLight) {
+                listOf(Color(0xFFF5F7FB), Color(0xFFEBEEF4))
+            } else {
+                listOf(Color(0xFF15171B), Color(0xFF1B1E24))
+            }
+        )
         Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(pageBrush),
+            containerColor = Color.Transparent,
             contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
             topBar = {
                 AppTopBar(
                     title = title,
                     onBackClick = { finish() },
+                    containerColor = Color.Transparent,
                     actions = {
                         if (editGuid.isNotEmpty() && !isRunning) {
-                            IconButton(onClick = { showDeleteDialog = true }) {
-                                Icon(
-                                    painterResource(R.drawable.ic_delete_24dp),
-                                    stringResource(R.string.menu_item_del_config)
+                            Box(modifier = Modifier.padding(end = 6.dp)) {
+                                GlassIconButton(
+                                    painter = painterResource(R.drawable.ic_delete_24dp),
+                                    contentDescription = stringResource(R.string.menu_item_del_config),
+                                    onClick = { showDeleteDialog = true },
+                                    tint = Color(0xFFD1534A)
                                 )
                             }
                         }
-                        IconButton(onClick = onSaveClick) {
-                            Icon(
-                                painterResource(R.drawable.ic_fab_check),
-                                stringResource(R.string.menu_item_save_config)
+                        Box(modifier = Modifier.padding(end = 10.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_fab_check),
+                                contentDescription = stringResource(R.string.menu_item_save_config),
+                                onClick = onSaveClick,
+                                tint = Color(0xFF2FB26A)
                             )
                         }
                     }

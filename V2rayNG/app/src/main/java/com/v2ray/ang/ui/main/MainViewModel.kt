@@ -16,6 +16,8 @@ import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.ui.base.BaseViewModel
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +37,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
+import kotlin.time.Duration.Companion.milliseconds
 
 class MainViewModel(
     application: Application,
@@ -47,16 +50,32 @@ class MainViewModel(
 
     private val disconnectedText: String = dataSource.getString(R.string.connection_not_connected)
     private val connectedText: String = dataSource.getString(R.string.connection_connected)
+    private val initialRunningState: Boolean = dataSource.getLastKnownServiceRunning()
 
     // ---------- UI state ----------
     private val _uiState = MutableStateFlow(
-        MainUiState(
-            selectedGroupId = dataSource.getSelectedSubscriptionId(),
-            selectedGuid = dataSource.getSelectServer(),
-            statusText = disconnectedText,
-            confirmRemove = dataSource.getConfirmRemove(),
-            doubleColumnDisplay = dataSource.getDoubleColumnDisplay()
-        )
+        run {
+            // If the VPN was already running when this ViewModel was (re)created - e.g. the app
+            // was reopened after being closed - restore the usage the service accumulated in the
+            // background instead of showing 0 until the next broadcast tick.
+            val persistedTotals = if (initialRunningState) dataSource.getPersistedTrafficTotals() else 0L to 0L
+            val persistedSelectedGroupId = dataSource.getSelectedSubscriptionId()
+            LogUtil.d(
+                AppConfig.TAG,
+                "MainViewModel init: persisted selectedGroupId=\"$persistedSelectedGroupId\""
+            )
+            MainUiState(
+                selectedGroupId = persistedSelectedGroupId,
+                selectedGuid = dataSource.getSelectServer(),
+                isRunning = initialRunningState,
+                statusText = if (initialRunningState) connectedText else disconnectedText,
+                confirmRemove = dataSource.getConfirmRemove(),
+                doubleColumnDisplay = dataSource.getDoubleColumnDisplay(),
+                pinnedGuids = dataSource.getPinnedGuids(),
+                totalDownloadBytes = persistedTotals.first,
+                totalUploadBytes = persistedTotals.second
+            )
+        }
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -80,6 +99,10 @@ class MainViewModel(
     @Volatile
     private var testingGroupId: String? = null
 
+    /** Only a response carrying this token may complete the active Connect Pill test. */
+    @Volatile
+    private var activeCurrentPingRequestId: Long = 0L
+
     private val initialPageReady = CompletableDeferred<Unit>()
 
     // ---------- Service events ----------
@@ -94,6 +117,10 @@ class MainViewModel(
                 handleServiceEvent(event)
             }
         }
+        viewModelScope.launch {
+            delay(1.milliseconds)
+            dataSource.requestServiceState()
+        }
     }
 
     private fun handleServiceEvent(event: MainServiceEvent) {
@@ -102,7 +129,7 @@ class MainViewModel(
             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
-                updateRunningState(true)
+                updateRunningState(true, requestAutoTest = true)
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -117,10 +144,26 @@ class MainViewModel(
 
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
             is MainServiceEvent.MeasureDelaySuccess -> {
-                _uiState.update { it.copy(statusText = event.content) }
+                if (event.requestId == activeCurrentPingRequestId && event.requestId != 0L) {
+                    activeCurrentPingRequestId = 0L
+                    val content = event.content
+                    val latencyMs = parseLatencyMs(content)
+                    // Ping and Check-IP are strictly independent. Never mine an IP
+                    // from a ping response — that would make the pill falsely reveal
+                    // the IP as if the user pressed Check-IP.
+                    val cleanText = if (latencyMs != null) "${latencyMs}ms" else content
+                    _uiState.update {
+                        it.copy(
+                            statusText = cleanText,
+                            pingResultRequestId = event.requestId,
+                            pingResultText = cleanText
+                        )
+                    }
+                }
             }
 
-            MainServiceEvent.MeasureConfigSuccess -> {
+            is MainServiceEvent.MeasureConfigSuccess -> {
+                _uiState.update { it.copy(testingGuids = it.testingGuids - event.guid) }
                 viewModelScope.launch(ioDispatcher) {
                     val gid = testingGroupId ?: uiState.value.selectedGroupId
                     cacheMutex.withLock { groupDataCache.remove(gid) }
@@ -131,10 +174,7 @@ class MainViewModel(
             is MainServiceEvent.MeasureConfigNotify -> {
                 _uiState.update {
                     it.copy(
-                        statusText = dataSource.getString(
-                            R.string.connection_runing_task_left,
-                            event.progress
-                        )
+                        statusText = "${dataSource.getString(R.string.connection_test_testing)} ${event.progress}"
                     )
                 }
             }
@@ -142,6 +182,16 @@ class MainViewModel(
             is MainServiceEvent.MeasureConfigFinish -> {
                 if (event.finishedCount == "0") {
                     onTestsFinished()
+                }
+            }
+
+            is MainServiceEvent.UsageUpdate -> {
+                _uiState.update {
+                    it.copy(
+                        totalDownloadBytes = event.totalDownloadBytes,
+                        totalUploadBytes = event.totalUploadBytes,
+                        activeAutoMemberLabel = event.activeAutoMemberLabel
+                    )
                 }
             }
         }
@@ -172,9 +222,12 @@ class MainViewModel(
             MainAction.SortByTestResults -> sortByTestResultsAsync()
             MainAction.UpdateSubscriptions -> importConfigViaSub()
             MainAction.ExportAll -> exportAllAsync()
+            MainAction.CheckIpCurrentServer -> checkCurrentServerIp()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
+            is MainAction.TestSingleServer -> testSingleServerRealPing(action.guid)
+            is MainAction.TogglePinServer -> togglePinnedServer(action.guid)
             is MainAction.Search -> filterConfig(action.query)
             is MainAction.ImportBatchConfig -> importBatchConfig(action.configText)
             is MainAction.LocateHandled -> consumeLocateTarget(action.target)
@@ -188,7 +241,7 @@ class MainViewModel(
             }
 
             MainAction.ToggleService,
-            MainAction.TestCurrentServer,
+            is MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportClipboard,
             MainAction.ImportConfigLocal,
@@ -208,7 +261,7 @@ class MainViewModel(
         viewModelScope.launch(preloadDispatcher) {
             try {
                 initialPageReady.await()
-                delay(32L)
+                delay(32.milliseconds)
                 dataSource.initAssets()
                 dataSource.syncSubscriptions()
             } catch (cancelled: CancellationException) {
@@ -275,23 +328,92 @@ class MainViewModel(
         }
     }
 
-    private fun updateGroupUi(groupId: String, servers: List<ServersCache>) {
-        mutableServersForGroup(groupId).value = applyKeywordFilter(servers)
+    /** Pinned configs float to the top of their group; the rest keep their order. */
+    private fun applyPinOrder(servers: List<ServersCache>): List<ServersCache> {
+        val pinned = uiState.value.pinnedGuids
+        if (pinned.isEmpty()) return servers
+        return servers.sortedByDescending { it.guid in pinned }
     }
 
-    fun getSubscriptions(): List<SubscriptionCache> = dataSource.getSubscriptions()
+    private fun updateGroupUi(groupId: String, servers: List<ServersCache>) {
+        mutableServersForGroup(groupId).value = applyPinOrder(applyKeywordFilter(servers))
+    }
 
-    private fun resolveSelectedGroup(groups: List<GroupMapItem>): String {
+    fun togglePinnedServer(guid: String) {
+        val current = uiState.value.pinnedGuids
+        val updated = if (guid in current) current - guid else current + guid
+        _uiState.update { it.copy(pinnedGuids = updated) }
+        viewModelScope.launch(ioDispatcher) {
+            dataSource.setPinnedGuids(updated)
+            val snapshot = cacheMutex.withLock { groupDataCache.toMap() }
+            snapshot.forEach { (cachedGroupId, servers) ->
+                updateGroupUi(cachedGroupId, servers)
+            }
+        }
+    }
+
+    private fun subscriptionInfoFor(groupId: String): SubscriptionInfoUi? {
+        if (groupId.isBlank()) return null
+        val item = dataSource.getSubscriptionItem(groupId) ?: return null
+        if (!item.subscriptionUserInfoAvailable) return null
+        val hasTraffic = item.trafficUploadBytes >= 0L ||
+                item.trafficDownloadBytes >= 0L ||
+                item.trafficTotalBytes >= 0L
+        val hasExpiry = item.expireEpochSeconds > 0L
+        if (!hasTraffic && !hasExpiry) return null
+        return SubscriptionInfoUi(
+            subscriptionId = groupId,
+            remarks = item.remarks,
+            url = item.url,
+            uploadBytes = item.trafficUploadBytes,
+            downloadBytes = item.trafficDownloadBytes,
+            totalBytes = item.trafficTotalBytes,
+            expireEpochSeconds = item.expireEpochSeconds
+        )
+    }
+
+    private fun mapSubscriptionsToGroups(subscriptions: List<SubscriptionCache>): List<GroupMapItem> =
+        subscriptions.map { GroupMapItem(id = it.guid, remarks = it.subscription.remarks) }
+
+    /**
+     * Reads subscriptions and resolves which group should be selected.
+     *
+     * No delays, no retries: this is a synchronous, deterministic read.
+     * If it resolves to the wrong group, that means the underlying data
+     * (dataSource.getSubscriptions() or dataSource.getSelectedSubscriptionId())
+     * was already wrong *before* this ran -- the LogUtil.d calls below are
+     * there to prove exactly what this function saw, instead of guessing.
+     *
+     * groups and the resolved selection always come from the same read, so
+     * selectedGroupId never points at a group missing from the groups list
+     * the UI renders.
+     */
+    private fun loadGroupsAndResolveSelection(): Pair<List<GroupMapItem>, String> {
+        val groups = mapSubscriptionsToGroups(dataSource.getSubscriptions())
         val current = uiState.value.selectedGroupId
+
+        LogUtil.d(
+            AppConfig.TAG,
+            "loadGroupsAndResolveSelection: persistedCurrent=$current " +
+                    "groupIds=${groups.map { it.id }}"
+        )
+
         val resolved = when {
             groups.isEmpty() -> ""
             groups.any { it.id == current } -> current
             else -> groups.first().id
         }
+
         if (resolved != current) {
+            LogUtil.d(
+                AppConfig.TAG,
+                "loadGroupsAndResolveSelection: FALLBACK current=\"$current\" not found in " +
+                        "groupIds=${groups.map { it.id }} -> resolved=\"$resolved\" (persisting)"
+            )
             dataSource.setSelectedSubscriptionId(resolved)
         }
-        return resolved
+
+        return groups to resolved
     }
 
     private fun radialPreloadOrder(groups: List<GroupMapItem>, selectedIndex: Int): List<String> {
@@ -307,6 +429,11 @@ class MainViewModel(
     }
 
     fun setupGroupTab(forceRefresh: Boolean = false): Job {
+        LogUtil.d(
+            AppConfig.TAG,
+            "setupGroupTab called: forceRefresh=$forceRefresh currentUiState.selectedGroupId=" +
+                    "\"${uiState.value.selectedGroupId}\""
+        )
         setupGroupJob?.cancel()
         preloadJob?.cancel()
         selectedGroupLoadJob?.cancel()
@@ -316,10 +443,7 @@ class MainViewModel(
                 if (forceRefresh) {
                     cacheMutex.withLock { groupDataCache.clear() }
                 }
-                val groups = dataSource.getSubscriptions().map {
-                    GroupMapItem(id = it.guid, remarks = it.subscription.remarks)
-                }
-                val selectedGroup = resolveSelectedGroup(groups)
+                val (groups, selectedGroup) = loadGroupsAndResolveSelection()
                 val validIds = groups.mapTo(HashSet()) { it.id }
                 groupPageFlows.keys.removeAll { it !in validIds }
                 groupLoadMutexes.keys.removeAll { it !in validIds }
@@ -328,7 +452,11 @@ class MainViewModel(
                     it.copy(
                         groups = groups,
                         selectedGroupId = selectedGroup,
-                        selectedGuid = dataSource.getSelectServer()
+                        selectedGuid = dataSource.getSelectServer(),
+                        pinnedGuids = dataSource.getPinnedGuids(),
+                        subscriptionInfoByGroup = groups.mapNotNull { group ->
+                            subscriptionInfoFor(group.id)?.let { info -> group.id to info }
+                        }.toMap()
                     )
                 }
                 groups.forEach { mutableServersForGroup(it.id) }
@@ -337,6 +465,8 @@ class MainViewModel(
                     cacheMutex.withLock { groupDataCache.clear() }
                     return@launch
                 }
+
+                applySmartStrategy()
 
                 val selectedServers = loadGroup(selectedGroup, forceRefresh)
                 updateGroupUi(selectedGroup, selectedServers)
@@ -351,7 +481,7 @@ class MainViewModel(
                 preloadJob = viewModelScope.launch(preloadDispatcher) {
                     preloadOrder.forEach { groupId ->
                         ensureActive()
-                        delay(32L)
+                        delay(32.milliseconds)
                         val servers = loadGroup(groupId, forceRefresh)
                         updateGroupUi(groupId, servers)
                     }
@@ -568,12 +698,23 @@ class MainViewModel(
     }
 
     fun subscriptionIdChanged(id: String) {
-        if (_uiState.value.groups.none { it.id == id }) return
+        if (_uiState.value.groups.none { it.id == id }) {
+            LogUtil.d(
+                AppConfig.TAG,
+                "subscriptionIdChanged: IGNORED id=\"$id\" not in current groups=" +
+                        "${_uiState.value.groups.map { it.id }}"
+            )
+            return
+        }
         mutableServersForGroup(id)
         if (uiState.value.selectedGroupId != id) {
+            LogUtil.d(
+                AppConfig.TAG,
+                "subscriptionIdChanged: PERSIST \"${uiState.value.selectedGroupId}\" -> \"$id\""
+            )
             dataSource.setSelectedSubscriptionId(id)
-            _uiState.update { it.copy(selectedGroupId = id) }
         }
+        _uiState.update { it.copy(selectedGroupId = id) }
         selectedGroupLoadJob?.cancel()
         selectedGroupLoadJob = viewModelScope.launch(ioDispatcher) {
             try {
@@ -583,14 +724,6 @@ class MainViewModel(
             } catch (error: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to load selected group: $id", error)
             }
-        }
-    }
-
-    fun reloadServerList() {
-        val groupId = uiState.value.selectedGroupId
-        selectedGroupLoadJob?.cancel()
-        selectedGroupLoadJob = viewModelScope.launch(ioDispatcher) {
-            updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
         }
     }
 
@@ -604,7 +737,7 @@ class MainViewModel(
             }
             order.forEachIndexed { index, groupId ->
                 ensureActive()
-                if (index > 0) delay(32L)
+                if (index > 0) delay(32.milliseconds)
                 updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
             }
         }
@@ -615,7 +748,7 @@ class MainViewModel(
         keywordFilter = keyword
         filterJob?.cancel()
         filterJob = viewModelScope.launch(defaultDispatcher) {
-            delay(300L)
+            delay(300.milliseconds)
             val snapshot = cacheMutex.withLock { groupDataCache.toMap() }
             ensureActive()
             snapshot.forEach { (groupId, servers) ->
@@ -651,7 +784,6 @@ class MainViewModel(
         if (!servers.moveItem(fromPosition, toPosition)) return
         val guids = servers.map { it.guid }
         mutableServersForGroup(groupId).value = servers
-        // A drag emits several moves; serialize writes so an older order cannot overwrite a newer one.
         val previousPersistenceJob = serverOrderPersistenceJobs[groupId]
         serverOrderPersistenceJobs[groupId] = viewModelScope.launch(ioDispatcher) {
             previousPersistenceJob?.join()
@@ -667,6 +799,7 @@ class MainViewModel(
         _uiState.update {
             it.copy(
                 isTesting = false,
+                testingGuids = emptySet(),
                 statusText = if (it.isRunning) connectedText else disconnectedText
             )
         }
@@ -678,13 +811,14 @@ class MainViewModel(
         val servers = currentServers()
         dataSource.clearAllTestDelayResults(servers.map { it.guid })
         if (servers.isEmpty()) {
-            _uiState.update { it.copy(isTesting = false) }
+            _uiState.update { it.copy(isTesting = false, testingGuids = emptySet()) }
             return
         }
         testingGroupId = groupId
         _uiState.update {
             it.copy(
                 isTesting = true,
+                testingGuids = servers.map { s -> s.guid }.toSet(),
                 statusText = dataSource.getString(R.string.connection_test_testing)
             )
         }
@@ -701,13 +835,60 @@ class MainViewModel(
         }
     }
 
-    fun testCurrentServerRealPing() {
+    /** Real-delay test for a single config, triggered from its own card. */
+    fun testSingleServerRealPing(guid: String) {
+        dataSource.cancelAllPing()
+        val groupId = uiState.value.selectedGroupId
+        dataSource.clearAllTestDelayResults(listOf(guid))
+        testingGroupId = groupId
+        _uiState.update {
+            it.copy(
+                isTesting = true,
+                testingGuids = setOf(guid),
+                statusText = dataSource.getString(R.string.connection_test_testing)
+            )
+        }
+        viewModelScope.launch(ioDispatcher) {
+            cacheMutex.withLock { groupDataCache.remove(groupId) }
+            updateGroupUi(groupId, loadGroup(groupId, forceRefresh = true))
+            dataSource.sendMsg2TestService(
+                TestServiceMessage(
+                    key = AppConfig.MSG_MEASURE_CONFIG_START,
+                    subscriptionId = groupId,
+                    serverGuids = listOf(guid),
+                    onlyTcp = false
+                )
+            )
+        }
+    }
+
+    fun testCurrentServerRealPing(requestId: Long) {
+        activeCurrentPingRequestId = requestId
         _uiState.update {
             it.copy(
                 statusText = dataSource.getString(R.string.connection_test_testing)
             )
         }
-        dataSource.testCurrentServerRealPing()
+        dataSource.testCurrentServerRealPing(requestId)
+    }
+
+    /** Queries the current proxy exit IP through the running tunnel. */
+    fun checkCurrentServerIp() {
+        if (!uiState.value.isRunning) return
+        viewModelScope.launch(ioDispatcher) {
+            _uiState.update { it.copy(isCheckingIp = true) }
+            val ipInfo = try {
+                SpeedtestManager.getRemoteIPInfo()
+            } catch (_: Exception) {
+                null
+            }
+            _uiState.update {
+                it.copy(
+                    exitIp = ipInfo ?: dataSource.getString(R.string.connection_test_ip_unknown),
+                    isCheckingIp = false
+                )
+            }
+        }
     }
 
     private fun onTestsFinished() {
@@ -717,6 +898,7 @@ class MainViewModel(
             _uiState.update {
                 it.copy(
                     isTesting = false,
+                    testingGuids = emptySet(),
                     statusText = if (it.isRunning) connectedText else disconnectedText
                 )
             }
@@ -740,8 +922,6 @@ class MainViewModel(
         }
     }
 
-    fun getPosition(guid: String): Int = currentServers().indexOfFirst { it.guid == guid }
-
     private fun consumeLocateTarget(target: LocateTarget) {
         _uiState.update { state ->
             if (state.locateTarget == target) state.copy(locateTarget = null) else state
@@ -749,13 +929,77 @@ class MainViewModel(
     }
 
     // ---------- Running state ----------
-    private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true) {
+    private fun updateRunningState(
+        running: Boolean,
+        clearTestingText: Boolean = true,
+        requestAutoTest: Boolean = false
+    ) {
+        dataSource.setLastKnownServiceRunning(running)
+        // Pull the freshly persisted totals right when a not-running -> running transition is
+        // confirmed, rather than trusting only the ViewModel-construction-time snapshot. Covers
+        // the case where the service was already running by the time this confirmation arrives.
+        val justStartedRunning = running && !uiState.value.isRunning
+        val restoredTotals = if (justStartedRunning) dataSource.getPersistedTrafficTotals() else null
         _uiState.update { state ->
             state.copy(
                 isRunning = running,
-                statusText = if (!clearTestingText && state.isTesting) state.statusText
-                else if (running) connectedText else disconnectedText
+                serviceStateKnown = true,
+                autoTestRequestId = if (requestAutoTest) state.autoTestRequestId + 1L else state.autoTestRequestId,
+                statusText = if (!clearTestingText && state.isTesting) state.statusText else if (running) connectedText else disconnectedText,
+                exitIp = if (!running) "" else state.exitIp,
+                isCheckingIp = if (!running) false else state.isCheckingIp,
+                // Disconnect resets the usage total; the service starts a fresh count on the
+                // next connect (see CoreServiceManager.startTrafficMonitor).
+                totalDownloadBytes = if (!running) 0L else restoredTotals?.first ?: state.totalDownloadBytes,
+                totalUploadBytes = if (!running) 0L else restoredTotals?.second ?: state.totalUploadBytes,
+                // Same reasoning as the totals above: without this, a label from a
+                // previous Auto/SMART session would still be sitting in state the moment
+                // a brand new connection starts, and could flash on screen for the ~1s
+                // until the next traffic tick corrects it -- including on a plain manual
+                // connection, where it doesn't apply at all. Clearing it here means the
+                // pill only ever shows a label that's actually true for the current
+                // session.
+                activeAutoMemberLabel = if (!running) null else state.activeAutoMemberLabel
             )
+        }
+    }
+
+    /**
+     * Reads the user-selected SMART strategy from MMKV and applies it to all
+     * existing SMART policy-group profiles so the balancer uses the correct
+     * algorithm without requiring a subscription re-import.
+     */
+    private fun applySmartStrategy() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                val strategyValue = MmkvManager.decodeSettingsString(
+                    "pref_smart_balancer_strategy", ""
+                ) ?: ""
+                val strategyLabels = dataSource.getStringArray(R.array.policy_group_type)
+                val strategyLabel = strategyLabels.getOrElse(strategyValue.toIntOrNull() ?: 0) {
+                    strategyLabels[0]
+                }
+                val allGuids = dataSource.getServerGuidList("")
+                val smartGuids = allGuids.filter { guid ->
+                    dataSource.decodeServerConfig(guid)?.remarks == SMART_GROUP_REMARKS
+                }
+                smartGuids.forEach { smartGuid ->
+                    val profile = dataSource.decodeServerConfig(smartGuid) ?: return@forEach
+                    if (profile.policyGroupType == strategyValue) return@forEach
+                    val subRemarks = dataSource.getSubscriptionItem(profile.policyGroupSubscriptionId ?: "")
+                        ?.remarks ?: ""
+                    val updated = profile.copy(
+                        policyGroupType = strategyValue,
+                        description = "$strategyLabel - $subRemarks"
+                    )
+                    MmkvManager.encodeServerConfig(smartGuid, updated)
+                }
+                if (smartGuids.isNotEmpty()) {
+                    cacheMutex.withLock { groupDataCache.clear() }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {}
         }
     }
 
@@ -767,7 +1011,6 @@ class MainViewModel(
         filterJob?.cancel()
         cancelAllPing()
         dataSource.close()
-        super.onCleared()
     }
 
     // ---------- Factory ----------
@@ -781,3 +1024,7 @@ class MainViewModel(
         }
     }
 }
+
+/** Extracts the latency value from a ping result string such as "Success · 120ms". */
+private fun parseLatencyMs(text: String): String? =
+    Regex("""(\d+)\s*ms""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.getOrNull(1)

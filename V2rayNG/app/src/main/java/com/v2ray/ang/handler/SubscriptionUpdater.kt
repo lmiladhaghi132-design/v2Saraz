@@ -113,9 +113,17 @@ object SubscriptionUpdater {
             return
         }
 
+        // Prefer the interval the provider itself advertised (e.g. via the
+        // profile-update-interval response header), falling back to the
+        // user-configured interval when the provider didn't send one -- this
+        // preserves all existing manual/auto-update behavior unchanged.
+        val requestedIntervalMinutes = subItem.providerUpdateIntervalMinutes
+            .takeIf { it > 0L }
+            ?: subItem.updateInterval
+
         val intervalMinutes = maxOf(
             AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES,
-            subItem.updateInterval
+            requestedIntervalMinutes
         )
 
         // Base initial delay on the last successful update time persisted in subscription.

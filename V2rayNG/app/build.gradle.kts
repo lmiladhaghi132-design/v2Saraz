@@ -153,6 +153,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.lifecycle.runtime.compose)
+    implementation("androidx.compose.material:material-icons-core") // version comes from the compose BOM above
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
@@ -182,6 +183,12 @@ dependencies {
 
     // Reorderable list
     implementation(libs.reorderable)
+
+    // Backdrop blur (frosted glass)
+    implementation("dev.chrisbanes.haze:haze:1.6.8")
+
+    // AmneziaWG / WireGuard standalone tunnel
+    implementation("com.zaneschepke:amneziawg-android:2.3.7") // نسخه را با آخرین نسخه‌ی Maven Central چک کنید
 
     // Testing Libraries
     testImplementation(libs.junit)

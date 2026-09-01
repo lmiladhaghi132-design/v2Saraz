@@ -15,6 +15,12 @@ interface MainDataSource : Closeable {
     fun getSelectedSubscriptionId(): String
     fun setSelectedSubscriptionId(id: String)
 
+    fun getLastKnownServiceRunning(): Boolean
+    fun setLastKnownServiceRunning(running: Boolean)
+
+    /** Cumulative proxy bytes persisted by the service for the current VPN session. */
+    fun getPersistedTrafficTotals(): Pair<Long, Long>
+
     fun getSelectServer(): String?
     fun setSelectServer(guid: String)
 
@@ -24,6 +30,7 @@ interface MainDataSource : Closeable {
 
     fun getString(resId: Int): String
     fun getString(resId: Int, vararg formatArgs: Any): String
+    fun getStringArray(resId: Int): Array<String>
 
     fun getSubscriptions(): List<SubscriptionCache>
     fun getSubscriptionItem(id: String): SubscriptionItem?
@@ -38,6 +45,9 @@ interface MainDataSource : Closeable {
     fun removeAllServer(): Int
     fun removeInvalidServerByGuid(guid: String): Int
     fun removeInvalidServersInGroup(groupId: String): Int
+
+    fun getPinnedGuids(): Set<String>
+    fun setPinnedGuids(guids: Set<String>)
 
     fun clearAllTestDelayResults(guids: List<String>)
     fun sortByTestResultsForSub(subId: String)
@@ -57,9 +67,11 @@ interface MainDataSource : Closeable {
     fun share2Clipboard(guid: String): Boolean
 
     fun sendMsg2Service(msgId: Int, content: String)
+    /** Requests a fresh running/not-running snapshot after the UI collector is active. */
+    fun requestServiceState()
     fun sendMsg2TestService(msg: TestServiceMessage)
     fun cancelAllPing()
-    fun testCurrentServerRealPing()
+    fun testCurrentServerRealPing(requestId: Long)
 
     fun syncSubscriptions()
     fun initAssets()

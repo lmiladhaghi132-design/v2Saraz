@@ -7,12 +7,15 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,10 +23,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -37,10 +43,14 @@ import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.InputDialog
 import com.v2ray.ang.ui.compose.InputField
 import com.v2ray.ang.ui.compose.SelectListDialog
 import com.v2ray.ang.ui.compose.SettingsMenuItem
+import com.v2ray.ang.ui.compose.glassInkFaint
+import com.v2ray.ang.ui.compose.glassInkSoft
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -200,6 +210,7 @@ fun BackupScreen(
     val webDavSummary = currentWebDavConfig?.baseUrl
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -215,6 +226,7 @@ fun BackupScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
         ) {
+            GlassSectionLabel(text = stringResource(R.string.title_configuration_backup_restore))
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_backup_24dp),
                 title = stringResource(R.string.title_configuration_backup),
@@ -230,13 +242,13 @@ fun BackupScreen(
                 title = stringResource(R.string.title_configuration_restore),
                 onClick = { showRestoreDialog = true }
             )
-            Spacer(modifier = Modifier.height(16.dp))
-            SettingsMenuItem(
-                icon = painterResource(R.drawable.ic_settings_24dp),
-                title = stringResource(R.string.title_webdav_config_setting),
-                subtitle = webDavSummary,
+
+            GlassSectionLabel(text = stringResource(R.string.title_webdav_config_setting))
+            WebDavCard(
+                url = webDavSummary,
                 onClick = { showWebDavDialog = true }
             )
+            Spacer(modifier = Modifier.height(28.dp))
         }
     }
 
@@ -274,6 +286,42 @@ fun BackupScreen(
     }
 }
 
+/** .row-wrap plate showing the current WebDAV endpoint. */
+@Composable
+private fun WebDavCard(url: String?, onClick: () -> Unit) {
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 5.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.title_webdav_url),
+                color = glassInkFaint(),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = url.orEmpty().ifEmpty { "\u2014" },
+                color = if (url.isNullOrEmpty()) glassInkSoft() else MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        SettingsMenuItem(
+            icon = painterResource(R.drawable.ic_settings_24dp),
+            title = stringResource(R.string.title_webdav_config_setting),
+            onClick = onClick
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
 @Composable
 private fun WebDavInputDialog(
     initialConfig: WebDavConfig?,
@@ -297,7 +345,7 @@ private fun WebDavInputDialog(
         InputField(
             label = stringResource(R.string.title_webdav_pass),
             value = password,
-            visualTransformation = VisualTransformation.None
+            visualTransformation = PasswordVisualTransformation()
         ),
         InputField(
             label = stringResource(R.string.title_webdav_remote_path),

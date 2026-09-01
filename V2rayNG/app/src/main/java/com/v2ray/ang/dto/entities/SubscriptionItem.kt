@@ -14,5 +14,19 @@ data class SubscriptionItem(
     var allowInsecureUrl: Boolean = false,
     var userAgent: String? = null,
     var requestHeaders: String? = null,
+    /** Values from the standard subscription-userinfo response header. */
+    var subscriptionUserInfoAvailable: Boolean = false,
+    var trafficUploadBytes: Long = -1,
+    var trafficDownloadBytes: Long = -1,
+    var trafficTotalBytes: Long = -1,
+    var expireEpochSeconds: Long = -1,
+    /**
+     * Update interval (in minutes) suggested by the subscription provider itself,
+     * parsed from response headers/metadata such as `profile-update-interval`
+     * (interpreted in hours, per the de-facto convention used by providers).
+     * -1 means the provider did not advertise a valid interval; in that case the
+     * user-configured [updateInterval] above is used as-is (existing fallback
+     * behavior is preserved).
+     */
+    var providerUpdateIntervalMinutes: Long = -1,
 )
-

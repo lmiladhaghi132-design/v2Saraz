@@ -10,6 +10,7 @@ import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -32,6 +33,7 @@ object CoreOutboundBuilder {
             EConfigType.WIREGUARD -> toOutboundWireguard(profileItem)
             EConfigType.HYSTERIA2 -> toOutboundHysteria2(profileItem)
             EConfigType.HTTP -> toOutboundHttp(profileItem)
+            EConfigType.CUSTOM -> toOutboundCustom(profileItem)
             else -> null
         }
 
@@ -39,6 +41,110 @@ object CoreOutboundBuilder {
         val ret = updateOutboundWithGlobalSettings(outbound)
         if (!ret) return null
         return outbound
+    }
+
+    /**
+     * Builds an outbound from a CUSTOM (imported full-config / "Custom Tag")
+     * profile so it can be used as a normal member wherever any other
+     * protocol's outbound is used — e.g. as a policy-group/Auto member.
+     *
+     * A CUSTOM profile has no per-field settings of its own; its identity is
+     * the raw JSON config the user imported. We locate that raw config the
+     * same way the rest of the app already addresses servers by remarks
+     * (routing outboundTag, policyGroupFallbackTag, proxyChainProfiles all
+     * do this), pull out its single proxy-type outbound — exactly what
+     * [com.v2ray.ang.dto.V2rayConfig.getProxyOutbound] already does for
+     * display purposes in CustomFmt — and use that as this member's
+     * outbound. This works for any valid custom tag/protocol generically,
+     * since it defers entirely to xray-core's own outbound schema instead
+     * of re-implementing per-protocol parsing here.
+     */
+    private fun toOutboundCustom(profileItem: ProfileItem): OutboundBean? {
+        return try {
+            val fullConfig = loadCustomFullConfig(profileItem) ?: return null
+            val proxyOutbound = fullConfig.getProxyOutbound() ?: run {
+                LogUtil.w(AppConfig.TAG, "Custom profile '${profileItem.remarks}' has no proxy-type outbound, skipping")
+                return null
+            }
+            // Round-trip through JSON so the returned bean is an independent copy;
+            // the caller renames .tag on it and that must never mutate anything cached.
+            JsonUtil.fromJsonSafe(JsonUtil.toJson(proxyOutbound), OutboundBean::class.java)
+        } catch (e: Exception) {
+            // One malformed Custom Tag member must not take down the whole
+            // group/config build — same "skip and keep going" contract every
+            // other resolver in this pipeline follows.
+            LogUtil.e(AppConfig.TAG, "Failed to build outbound for custom profile '${profileItem.remarks}'", e)
+            null
+        }
+    }
+
+    /**
+     * Expands a CUSTOM ("Custom Tag") profile into EVERY proxy-type outbound
+     * its raw config declares, instead of just the first one.
+     *
+     * Why this exists: a Custom Tag config can itself be a self-contained
+     * multi-node "auto select" bundle (its own several vless/vmess/hysteria
+     * outbounds plus its own internal balancer/burstObservatory, exactly like
+     * the ones users import as "🤖 Auto-select ..."). [toOutboundCustom] /
+     * [convert] intentionally keep returning only the FIRST such outbound
+     * ([com.v2ray.ang.dto.V2rayConfig.getProxyOutbound]) because that is the
+     * correct, unchanged behavior for every other call site (routing/fallback
+     * targets, proxy-chain hops, and the profile picker) — those need exactly
+     * one concrete outbound per tag.
+     *
+     * A policy-group/Auto member is different: the outer group already has a
+     * balancer whose entire job is to test several candidates and route
+     * around a dead one. Silently collapsing a multi-node Custom Tag down to
+     * its first node throws that redundancy away — the outer balancer then
+     * "selects" this member and has no way to know the one hardcoded node it
+     * points at is unreachable, so a profile that tested fine (its OWN
+     * internal fallback logic ran during the speedtest, see
+     * [com.v2ray.ang.core.CoreConfigManager.buildV2rayCustomConfig]) can
+     * still end up wired to a dead node at runtime. Exposing every internal
+     * proxy outbound as its own independent candidate to the SAME outer
+     * balancer selector fixes that generically, for any valid Custom Tag,
+     * without re-implementing per-protocol parsing or hardcoding any tag.
+     *
+     * Returns an empty list (never throws) if the profile can't be loaded or
+     * has no usable outbound — callers already treat "no member outbounds
+     * produced" as a normal, loggable skip case.
+     */
+    fun convertCustomProfileToAllOutbounds(profileItem: ProfileItem): List<OutboundBean> {
+        return try {
+            val fullConfig = loadCustomFullConfig(profileItem) ?: return emptyList()
+            val proxyOutbounds = fullConfig.getAllProxyOutbound()
+            if (proxyOutbounds.isEmpty()) {
+                LogUtil.w(AppConfig.TAG, "Custom profile '${profileItem.remarks}' has no proxy-type outbound, skipping")
+                return emptyList()
+            }
+            proxyOutbounds.mapNotNull { proxyOutbound ->
+                // Independent copy per node (see toOutboundCustom) + the same
+                // global settings (mux etc.) every other protocol gets via convert().
+                val outbound = JsonUtil.fromJsonSafe(JsonUtil.toJson(proxyOutbound), OutboundBean::class.java)
+                    ?: return@mapNotNull null
+                if (!updateOutboundWithGlobalSettings(outbound)) return@mapNotNull null
+                outbound
+            }
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Failed to expand outbounds for custom profile '${profileItem.remarks}'", e)
+            emptyList()
+        }
+    }
+
+    /** Shared raw-config lookup/parse used by both single- and all-outbound Custom Tag conversion. */
+    private fun loadCustomFullConfig(profileItem: ProfileItem): com.v2ray.ang.dto.V2rayConfig? {
+        val guid = SettingsManager.getServerGuidViaRemarks(profileItem.remarks) ?: run {
+            LogUtil.w(AppConfig.TAG, "Custom profile '${profileItem.remarks}' has no matching guid, skipping")
+            return null
+        }
+        val raw = MmkvManager.decodeServerRaw(guid) ?: run {
+            LogUtil.w(AppConfig.TAG, "Custom profile '${profileItem.remarks}' has no raw config, skipping")
+            return null
+        }
+        return JsonUtil.fromJsonSafe(raw, com.v2ray.ang.dto.V2rayConfig::class.java) ?: run {
+            LogUtil.w(AppConfig.TAG, "Custom profile '${profileItem.remarks}' raw config is not valid JSON, skipping")
+            null
+        }
     }
 
     /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */

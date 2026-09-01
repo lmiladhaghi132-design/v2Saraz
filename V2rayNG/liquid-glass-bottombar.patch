@@ -1,0 +1,217 @@
+--- a/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt	2026-08-02 10:34:29.583518846 +0000
++++ b/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt	2026-08-02 10:34:29.587301285 +0000
+@@ -2,29 +2,28 @@
+ 
+ import androidx.compose.animation.AnimatedContent
+ import androidx.compose.animation.animateColorAsState
++import androidx.compose.animation.core.Spring
+ import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.spring
+ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.scaleIn
+ import androidx.compose.animation.scaleOut
+ import androidx.compose.animation.togetherWith
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.interaction.collectIsPressedAsState
+-import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.WindowInsets
++import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.navigationBars
+ import androidx.compose.foundation.layout.navigationBarsPadding
+-import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.layout.windowInsetsPadding
+-import androidx.compose.material3.FloatingActionButton
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+@@ -34,12 +33,14 @@
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.draw.shadow
++import androidx.compose.ui.graphics.Brush
+ import androidx.compose.ui.graphics.Color
+ import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.unit.dp
+ import com.v2ray.ang.R
+-import com.v2ray.ang.ui.compose.AppDivider
+ import com.v2ray.ang.ui.compose.colorFabActive
+ import com.v2ray.ang.ui.compose.colorFabInactiveDark
+ import com.v2ray.ang.ui.compose.colorFabInactiveLight
+@@ -54,61 +55,113 @@
+     val interactionSource = remember { MutableInteractionSource() }
+     val isPressed by interactionSource.collectIsPressedAsState()
+     val fabScale by animateFloatAsState(
+-        targetValue = if (isPressed) 0.88f else 1f,
++        targetValue = if (isPressed) 0.90f else 1f,
++        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+         label = "fabPressScale"
+     )
+-    val fabColor by animateColorAsState(
++    val accentColor by animateColorAsState(
+         targetValue = if (isRunning) colorFabActive
+         else if (isDarkTheme) colorFabInactiveDark
+         else colorFabInactiveLight,
+-        label = "fabColor"
++        label = "accentColor"
+     )
+ 
+-    Box(modifier = Modifier.fillMaxWidth()) {
+-        Column(modifier = Modifier.fillMaxWidth()) {
+-            AppDivider()
+-            Surface(
++    val glassStroke = if (isDarkTheme) Color.White else Color.Black
++    val pillBackground = if (isDarkTheme) Color(0xFF1C1C1E) else Color.White
++
++    Box(
++        modifier = Modifier
++            .fillMaxWidth()
++            .navigationBarsPadding()
++            .padding(horizontal = 20.dp, vertical = 14.dp)
++    ) {
++        // ---- Glass status pill ----
++        Surface(
++            modifier = Modifier
++                .fillMaxWidth()
++                .height(60.dp)
++                .align(Alignment.BottomCenter)
++                .clip(RoundedCornerShape(30.dp))
++                .border(
++                    width = 1.dp,
++                    brush = Brush.linearGradient(
++                        colors = listOf(
++                            glassStroke.copy(alpha = 0.30f),
++                            glassStroke.copy(alpha = 0.04f)
++                        )
++                    ),
++                    shape = RoundedCornerShape(30.dp)
++                )
++                .clickable(onClick = { onAction(MainAction.TestCurrentServer) }),
++            color = pillBackground.copy(alpha = if (isDarkTheme) 0.55f else 0.78f),
++            shadowElevation = 10.dp
++        ) {
++            Box(
+                 modifier = Modifier
+-                    .fillMaxWidth()
+-                    .windowInsetsPadding(WindowInsets.navigationBars)
+-                    .height(64.dp)
+-                    .clickable(onClick = { onAction(MainAction.TestCurrentServer) }),
+-                color = MaterialTheme.colorScheme.surface,
+-                tonalElevation = 0.dp
++                    .fillMaxSize()
++                    .background(
++                        Brush.verticalGradient(
++                            colors = listOf(
++                                glassStroke.copy(alpha = 0.08f),
++                                Color.Transparent
++                            )
++                        )
++                    ),
++                contentAlignment = Alignment.Center
+             ) {
+-                Row(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .padding(horizontal = 16.dp),
+-                    verticalAlignment = Alignment.CenterVertically,
+-                    horizontalArrangement = Arrangement.SpaceBetween
+-                ) {
+-                    AnimatedContent(
+-                        targetState = displayText,
+-                        transitionSpec = {
+-                            (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith
+-                                (fadeOut() + scaleOut(targetScale = 0.92f))
+-                        },
+-                        label = "bottomBarText"
+-                    ) { text ->
+-                        Text(text = text, style = MaterialTheme.typography.bodyMedium)
+-                    }
++                AnimatedContent(
++                    targetState = displayText,
++                    transitionSpec = {
++                        (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith
++                            (fadeOut() + scaleOut(targetScale = 0.92f))
++                    },
++                    label = "bottomBarText"
++                ) { text ->
++                    Text(text = text, style = MaterialTheme.typography.bodyMedium)
+                 }
+             }
+         }
+-        FloatingActionButton(
+-            onClick = { onAction(MainAction.ToggleService) },
+-            interactionSource = interactionSource,
++
++        // ---- Glass connect button ----
++        Box(
+             modifier = Modifier
+-                .align(Alignment.TopEnd)
+-                .padding(end = 24.dp)
+-                .offset(y = (-28).dp)
+-                .navigationBarsPadding()
++                .align(Alignment.TopCenter)
++                .size(72.dp)
+                 .graphicsLayer {
+                     scaleX = fabScale
+                     scaleY = fabScale
+-                },
+-            containerColor = fabColor
++                }
++                .shadow(
++                    elevation = if (isRunning) 22.dp else 10.dp,
++                    shape = CircleShape,
++                    ambientColor = accentColor.copy(alpha = 0.55f),
++                    spotColor = accentColor.copy(alpha = 0.65f)
++                )
++                .clip(CircleShape)
++                .background(
++                    Brush.radialGradient(
++                        colors = listOf(
++                            accentColor,
++                            accentColor.copy(alpha = 0.82f)
++                        )
++                    )
++                )
++                .border(
++                    width = 1.dp,
++                    brush = Brush.linearGradient(
++                        colors = listOf(
++                            Color.White.copy(alpha = 0.55f),
++                            Color.Transparent
++                        )
++                    ),
++                    shape = CircleShape
++                )
++                .clickable(
++                    interactionSource = interactionSource,
++                    indication = null,
++                    onClick = { onAction(MainAction.ToggleService) }
++                ),
++            contentAlignment = Alignment.Center
+         ) {
+             AnimatedContent(
+                 targetState = isRunning,
+@@ -123,7 +176,7 @@
+                     else painterResource(R.drawable.ic_play_24dp),
+                     contentDescription = if (running) "Stop" else "Start",
+                     tint = Color.White,
+-                    modifier = Modifier.size(24.dp)
++                    modifier = Modifier.size(26.dp)
+                 )
+             }
+         }

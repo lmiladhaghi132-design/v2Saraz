@@ -20,7 +20,17 @@ object AppConfig {
     const val DEFAULT_SUBSCRIPTION_ID = "__default_subscription__"
 
     /** Preferences mapped to MMKV storage. */
+    // Persisted mirror of "is the core actually running", written by the service
+    // itself (CoreServiceManager) at the moment it starts/stops, not just relayed
+    // via broadcast to whatever UI happens to be alive. This is what lets the app
+    // show the correct Connect Pill state on a cold launch after the VPN was
+    // stopped from the notification while the app process was dead.
+    const val PREF_LAST_KNOWN_SERVICE_RUNNING = "pref_last_known_service_running"
+    /** Cumulative proxy bytes for the current VPN session; reset on connect/disconnect. See [PREF_TOTAL_UPLOAD_BYTES]. */
+    const val PREF_TOTAL_DOWNLOAD_BYTES = "pref_total_download_bytes"
+    const val PREF_TOTAL_UPLOAD_BYTES = "pref_total_upload_bytes"
     const val PREF_SNIFFING_ENABLED = "pref_sniffing_enabled"
+    const val PREF_AD_BLOCKER_ENABLED = "pref_ad_blocker_enabled"
     const val PREF_ROUTE_ONLY_ENABLED = "pref_route_only_enabled"
     const val PREF_PER_APP_PROXY = "pref_per_app_proxy"
     const val PREF_PER_APP_PROXY_SET = "pref_per_app_proxy_set"
@@ -149,6 +159,7 @@ object AppConfig {
     const val DNS_VPN = "1.1.1.1"
     const val GEOSITE_PRIVATE = "geosite:private"
     const val GEOSITE_CN = "geosite:cn"
+    const val GEOSITE_CATEGORY_ADS = "geosite:category-ads-all"
     const val GEOIP_PRIVATE = "geoip:private"
     const val GEOIP_CN = "geoip:cn"
 
@@ -184,6 +195,8 @@ object AppConfig {
     const val MSG_MEASURE_CONFIG_SUCCESS = 72
     const val MSG_MEASURE_CONFIG_NOTIFY = 73
     const val MSG_MEASURE_CONFIG_FINISH = 74
+
+    const val MSG_SPEED_UPDATE = 91
 
     const val MSG_SUB_UPDATE_START = 8
     const val MSG_SUB_UPDATE_CANCEL = 81

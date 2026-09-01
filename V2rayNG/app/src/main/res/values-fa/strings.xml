@@ -21,7 +21,7 @@
     <string name="toast_services_failure">شروع سرویس با شکست مواجه شد</string>
 
     <!--ServerActivity-->
-    <string name="title_server">فایل کانفیگ</string>
+    <string name="title_server">کانفیگ</string>
     <string name="menu_item_add_config">افزودن کانفیگ</string>
     <string name="menu_item_save_config">ذخیره کانفیگ</string>
     <string name="menu_item_edit_config">ویرایش کردن کانفیگ</string>
@@ -188,6 +188,8 @@
 
     <string name="title_pref_sniffing_enabled">فعال کردن تجزیه و تحلیل بسته ها (Sniffing)</string>
     <string name="summary_pref_sniffing_enabled">تلاش برای استخراج نام دامنه واقعی از بسته‌های ترافیک (به‌طور پیش‌فرض روشن است)</string>
+    <string name="title_pref_ad_blocker_enabled">مسدودکننده تبلیغات</string>
+    <string name="summary_pref_ad_blocker_enabled">مسدود کردن دامنه‌های شناخته‌شده تبلیغاتی و ردیاب (geosite:category-ads-all)</string>
     <string name="title_pref_route_only_enabled">فعال‌سازی فقط مسیر یابی (RouteOnly)</string>
     <string name="summary_pref_route_only_enabled">از نام دامنه (Snnifed) فقط برای مسیریابی استفاده کنید و آدرس مقصد را به عنوان IP ذخیره کنید.</string>
 
@@ -363,6 +365,27 @@
     <string name="connection_connected">متصل است، برای بررسی اتصال ضربه بزنید</string>
     <string name="connection_not_connected">متصل نیست</string>
     <string name="connection_runing_task_left">تعداد وظایف آزمایشی در حال اجرا: %s</string>
+    <string name="connection_test_ip_unknown">نامشخص</string>
+
+    <string name="connection_pill_ping_success">موفق · %sms</string>
+    <string name="connection_pill_ping_failed">ناموفق</string>
+    <string name="connection_pill_connected_elapsed">متصل · %s</string>
+    <string name="connection_pill_connecting">در حال اتصال…</string>
+    <string name="connection_pill_disconnecting">در حال قطع اتصال…</string>
+    <string name="connection_pill_warming_up">در حال آماده‌سازی…</string>
+    <string name="connection_pill_measuring_latency">در حال سنجش تأخیر</string>
+    <string name="connection_pill_no_response">پاسخی دریافت نشد</string>
+    <string name="connection_pill_tap_to_test_ping">برای تست پینگ ضربه بزنید</string>
+    <string name="connection_pill_select_config_first">ابتدا یک کانفیگ انتخاب کنید</string>
+    <string name="connection_pill_slide_to_connect">برای اتصال بکشید</string>
+    <string name="connection_pill_toggle_description">کلید اتصال VPN</string>
+    <string name="connection_pill_stat_download">دانلود</string>
+    <string name="connection_pill_stat_upload">آپلود</string>
+    <string name="connection_pill_checking_ip">در حال بررسی…</string>
+    <string name="connection_pill_checking_ip_short">…</string>
+    <string name="connection_pill_check_ip">بررسی IP</string>
+    <string name="connection_pill_ip_address_label">آدرس IP</string>
+    <string name="connection_pill_tap_to_check">برای بررسی ضربه بزنید</string>
 
     <string name="import_subscription_success">اشتراک با موفقیت ذخیره شد</string>
     <string name="import_subscription_failure">ذخیره اشتراک ناموفق بود</string>
@@ -467,5 +490,8 @@
         <item>محلی</item>
         <item>WebDAV</item>
     </string-array>
+
+    <!-- =====================AmneziaWG/WireGuard===================== -->
+    <string name="title_awg_tunnels">وایرگارد / AmneziaWG</string>
 
 </resources>

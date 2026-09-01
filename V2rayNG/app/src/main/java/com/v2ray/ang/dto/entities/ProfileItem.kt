@@ -70,6 +70,13 @@ data class ProfileItem(
     var policyGroupFilter: String? = null,
     var policyGroupTestOutbounds: Boolean? = null,
     var policyGroupFallbackTag: String? = null,
+    /** Comma-separated server GUIDs. When null/blank (the default), policy-group
+     *  membership is resolved exactly as before: every server under
+     *  [policyGroupSubscriptionId] matching [policyGroupFilter]. When set (only
+     *  ever written by AutoEngine for Auto-mode groups), it overrides that scan
+     *  with this explicit, pre-ranked member list instead. Purely additive: any
+     *  profile that never goes through AutoEngine keeps today's behavior. */
+    var policyGroupMemberGuids: String? = null,
     var proxyChainProfiles: String? = null,
 
     var browserDialerMode: String? = null,

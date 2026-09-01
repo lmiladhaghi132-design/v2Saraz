@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Simple geometric four-point "sparkle" used for the Auto/SMART group
+         tile: a large center star plus a small accent star, in the same
+         spirit as a generic "magic/auto" glyph. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M12,3 L14,10 L21,12 L14,14 L12,21 L10,14 L3,12 L10,10 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18.5,3 L19.4,5.6 L22,6.5 L19.4,7.4 L18.5,10 L17.6,7.4 L15,6.5 L17.6,5.6 Z" />
+</vector>

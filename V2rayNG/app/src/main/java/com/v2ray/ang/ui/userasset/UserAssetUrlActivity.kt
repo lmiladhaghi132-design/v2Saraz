@@ -2,11 +2,13 @@ package com.v2ray.ang.ui.userasset
 
 import android.os.Bundle
 import android.text.TextUtils
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -15,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -28,9 +31,14 @@ import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.io.File
+
+private val AssetUrlAccent = Color(0xFF2FB26A)
 
 class UserAssetUrlActivity : BaseComponentActivity() {
     companion object {
@@ -141,25 +149,33 @@ fun UserAssetUrlScreen(
     var url by remember { mutableStateOf(initialUrl) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
+    val persian = isPersianLocale()
+
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.title_user_asset_add_url),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
                     if (editAssetId.isNotEmpty()) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(
-                                painterResource(R.drawable.ic_delete_24dp),
-                                contentDescription = stringResource(R.string.menu_item_del_config)
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_delete_24dp),
+                                contentDescription = stringResource(R.string.menu_item_del_config),
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = { showDeleteConfirm = true }
                             )
                         }
                     }
-                    IconButton(onClick = { onSave(remarks, url) }) {
-                        Icon(
-                            painterResource(R.drawable.ic_fab_check),
-                            contentDescription = stringResource(R.string.menu_item_save_config)
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_fab_check),
+                            contentDescription = stringResource(R.string.menu_item_save_config),
+                            tint = AssetUrlAccent,
+                            onClick = { onSave(remarks, url) }
                         )
                     }
                 }
@@ -170,8 +186,13 @@ fun UserAssetUrlScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(vertical = 8.dp)
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
+                .padding(bottom = 8.dp)
         ) {
+            GlassSectionLabel(
+                text = if (persian) "\u0645\u0646\u0628\u0639 \u0641\u0627\u06CC\u0644" else "Source"
+            )
             FormTextField(
                 label = stringResource(R.string.sub_setting_remarks),
                 value = remarks,

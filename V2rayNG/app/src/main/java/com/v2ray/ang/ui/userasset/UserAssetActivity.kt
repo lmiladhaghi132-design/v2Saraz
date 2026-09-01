@@ -5,8 +5,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,20 +17,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,11 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
@@ -56,8 +61,18 @@ import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
-import com.v2ray.ang.ui.compose.ItemDivider
-import com.v2ray.ang.ui.compose.SettingsListItem
+import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
+import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetItem
+import com.v2ray.ang.ui.compose.GlassSheetShape
+import com.v2ray.ang.ui.compose.GlassSheetTitle
+import com.v2ray.ang.ui.compose.SelectListDialog
+import com.v2ray.ang.ui.compose.glassInkFaint
+import com.v2ray.ang.ui.compose.glassIsLight
+import com.v2ray.ang.ui.compose.glassSheetContainerColor
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -68,6 +83,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+
+private val AssetRowShape = RoundedCornerShape(18.dp)
+private val AssetAccent = Color(0xFF2FB26A)
 
 class UserAssetActivity : HelperBaseComponentActivity() {
 
@@ -264,42 +282,33 @@ fun UserAssetScreen(
     var showAddMenu by remember { mutableStateOf(false) }
     var deleteTargetGuid by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val persian = isPersianLocale()
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.title_user_asset_setting),
                 onBackClick = onBackClick,
                 isLoading = isLoading,
+                containerColor = Color.Transparent,
                 actions = {
-                    Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                        IconButton(onClick = { showAddMenu = true }) {
-                            Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = stringResource(R.string.menu_item_add_asset))
-                        }
-                        DropdownMenu(
-                            expanded = showAddMenu,
-                            onDismissRequest = { showAddMenu = false },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            offset = DpOffset(x = 0.dp, y = 0.dp),
-                            modifier = Modifier.wrapContentWidth(Alignment.End)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_item_add_file)) },
-                                onClick = { showAddMenu = false; onAddFileClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_item_add_url)) },
-                                onClick = { showAddMenu = false; onAddUrlClick() }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_item_scan_qrcode)) },
-                                onClick = { showAddMenu = false; onAddQrcodeClick() }
-                            )
-                        }
+                    Box(modifier = Modifier.padding(end = 6.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_add_24dp),
+                            contentDescription = stringResource(R.string.menu_item_add_asset),
+                            onClick = { showAddMenu = true }
+                        )
                     }
-                    IconButton(onClick = onDownloadClick) {
-                        Icon(painterResource(R.drawable.ic_cloud_download_24dp), contentDescription = stringResource(R.string.menu_item_download_file))
+                    Box(modifier = Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_cloud_download_24dp),
+                            contentDescription = stringResource(R.string.menu_item_download_file),
+                            onClick = onDownloadClick,
+                            tint = AssetAccent
+                        )
                     }
                 }
             )
@@ -310,36 +319,69 @@ fun UserAssetScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScrollbar(listState)
+                .verticalScrollbar(listState),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 28.dp)
         ) {
             item(key = "geo_source_$trigger") {
-                SettingsListItem(
+                GlassSectionLabel(
+                    text = if (persian) "\u0645\u0646\u0628\u0639 \u0641\u0627\u06CC\u0644\u200C\u0647\u0627" else "Source"
+                )
+                GeoSourceCard(
                     title = stringResource(R.string.asset_geo_files_sources),
-                    entries = geoFilesSourcesList,
-                    values = geoFilesSourcesList,
-                    selectedValue = geoFilesSource,
+                    value = geoFilesSource,
+                    options = geoFilesSourcesList,
                     onSelected = { onGeoSourceSelected(it) }
                 )
             }
-            item {
-                Text(
-                    text = stringResource(R.string.title_user_asset_setting),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(16.dp)
+            item(key = "asset_header") {
+                GlassSectionLabel(
+                    text = stringResource(R.string.title_user_asset_setting)
                 )
             }
-            itemsIndexed(items = assets, key = { _, item -> "${item.guid}_$trigger" }) { _, item ->
+            itemsIndexed(
+                items = assets,
+                key = { _, item -> "${item.guid}_$trigger" },
+                contentType = { _, _ -> "asset-row" }
+            ) { _, item ->
                 UserAssetItem(
                     item = item,
                     extDir = extDir,
                     onEdit = { onEditAsset(item.guid) },
                     onDeleteClick = { deleteTargetGuid = item.guid }
                 )
-                ItemDivider()
+                Spacer(modifier = Modifier.height(10.dp))
             }
         }
     }
 
+    if (showAddMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showAddMenu = false },
+            sheetState = addSheetState,
+            shape = GlassSheetShape,
+            containerColor = glassSheetContainerColor(),
+            tonalElevation = 0.dp,
+            dragHandle = { GlassSheetHandle() }
+        ) {
+            GlassSheetTitle(text = stringResource(R.string.menu_item_add_asset))
+            GlassSheetItem(
+                title = stringResource(R.string.menu_item_add_file),
+                onClick = { showAddMenu = false; onAddFileClick() },
+                icon = painterResource(R.drawable.ic_add_24dp)
+            )
+            GlassSheetItem(
+                title = stringResource(R.string.menu_item_add_url),
+                onClick = { showAddMenu = false; onAddUrlClick() },
+                icon = painterResource(R.drawable.ic_cloud_download_24dp)
+            )
+            GlassSheetItem(
+                title = stringResource(R.string.menu_item_scan_qrcode),
+                onClick = { showAddMenu = false; onAddQrcodeClick() },
+                icon = painterResource(R.drawable.ic_scan_24dp)
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
 
     if (deleteTargetGuid != null) {
         val guid = deleteTargetGuid!!
@@ -362,54 +404,158 @@ private fun UserAssetItem(
     val file = remember(item.guid, item.assetUrl.remarks) {
         extDir.listFiles()?.find { it.name == item.assetUrl.remarks }
     }
+    val missing = file == null
     val propertiesText = if (file != null) {
         val dateFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
-        "${file.length().toTrafficString()}  •  ${dateFormat.format(Date(file.lastModified()))}"
+        "${file.length().toTrafficString()}  \u2022  ${dateFormat.format(Date(file.lastModified()))}"
     } else {
         stringResource(R.string.msg_file_not_found)
     }
     val showEditButton = item.assetUrl.locked != true && item.assetUrl.url != "file"
+    val isLight = glassIsLight()
+    // A missing file is the one state worth shouting about on this screen, so the
+    // accent strip turns red instead of green.
+    val stripColor = if (missing) MaterialTheme.colorScheme.error else AssetAccent
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AssetRowShape,
+        elevated = true
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(8.dp)
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = item.assetUrl.remarks,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(stripColor.copy(alpha = if (missing) 0.85f else 0.55f))
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = propertiesText,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.assetUrl.remarks,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = propertiesText,
+                    fontSize = 12.sp,
+                    color = if (missing) MaterialTheme.colorScheme.error else glassInkFaint(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (showEditButton) {
+                AssetActionButton(
+                    iconRes = R.drawable.ic_edit_24dp,
+                    contentDescription = stringResource(R.string.menu_item_edit_config),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    isLight = isLight,
+                    onClick = onEdit
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            AssetActionButton(
+                iconRes = R.drawable.ic_delete_24dp,
+                contentDescription = stringResource(R.string.menu_item_del_config),
+                tint = MaterialTheme.colorScheme.error,
+                isLight = isLight,
+                onClick = onDeleteClick
             )
         }
-        if (showEditButton) {
-            IconButton(onClick = onEdit) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_edit_24dp),
-                    contentDescription = stringResource(R.string.menu_item_edit_config),
-                    modifier = Modifier.size(24.dp)
+    }
+}
+
+/** Compact tinted chip button, sized to sit comfortably inside a list row. */
+@Composable
+private fun AssetActionButton(
+    iconRes: Int,
+    contentDescription: String,
+    tint: Color,
+    isLight: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isLight) tint.copy(alpha = 0.10f) else tint.copy(alpha = 0.16f)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun GeoSourceCard(
+    title: String,
+    value: String,
+    options: List<String>,
+    onSelected: (String) -> Unit
+) {
+    var showDialog by remember { mutableStateOf(false) }
+
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = AssetRowShape,
+        elevated = true
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showDialog = true }
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = value,
+                    fontSize = 12.sp,
+                    color = glassInkFaint(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        IconButton(onClick = onDeleteClick) {
-            Icon(
-                painter = painterResource(R.drawable.ic_delete_24dp),
-                contentDescription = stringResource(R.string.menu_item_del_config),
-                modifier = Modifier.size(24.dp)
-            )
-        }
+    }
+
+    if (showDialog) {
+        SelectListDialog(
+            title = title,
+            options = options,
+            selectedOption = value,
+            onSelected = { index, _ ->
+                showDialog = false
+                options.getOrNull(index)?.let(onSelected)
+            },
+            onDismiss = { showDialog = false },
+            showRadio = true
+        )
     }
 }

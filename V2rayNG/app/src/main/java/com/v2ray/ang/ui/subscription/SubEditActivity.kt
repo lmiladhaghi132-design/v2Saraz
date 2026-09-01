@@ -2,15 +2,17 @@ package com.v2ray.ang.ui.subscription
 
 import android.os.Bundle
 import android.text.TextUtils
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -31,6 +34,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.toLongEx
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastSuccess
+import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
@@ -40,10 +44,14 @@ import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.isPersianLocale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.Utils
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class SubEditActivity : BaseComponentActivity() {
@@ -100,8 +108,18 @@ class SubEditActivity : BaseComponentActivity() {
             return false
         }
 
-        MmkvManager.encodeSubscription(editSubId, subItem)
-        SubscriptionUpdater.syncOne(subId = editSubId)
+        // encodeSubscription returns the generated GUID when this is a brand-new
+        // subscription; use that real ID for both scheduling and SMART creation.
+        val savedSubId = MmkvManager.encodeSubscription(editSubId, subItem)
+        // Off the main thread: when Auto Mode's Auto Engine toggle is on, this does
+        // real (if brief, isolated) network probing to rank candidates, which must
+        // never run on the UI thread this Save button handler fires on. The result
+        // isn't awaited here — same as before this call could return a value this
+        // screen never read, since it already finishes right after regardless.
+        lifecycleScope.launch(Dispatchers.IO) {
+            AngConfigManager.refreshSmartPolicyGroup(savedSubId, subItem.remarks)
+        }
+        SubscriptionUpdater.syncOne(subId = savedSubId)
         SettingsChangeManager.makeSetupGroupTab()
         toastSuccess(R.string.toast_success)
         finish()
@@ -129,7 +147,6 @@ fun SubEditScreen(
     onSave: (SubscriptionItem) -> Boolean,
     onDelete: () -> Unit
 ) {
-    //val context = LocalContext.current
     var remarks by rememberSaveable { mutableStateOf(initial.remarks.orEmpty()) }
     var url by rememberSaveable { mutableStateOf(initial.url.orEmpty()) }
     var userAgent by rememberSaveable { mutableStateOf(initial.userAgent.orEmpty()) }
@@ -145,6 +162,7 @@ fun SubEditScreen(
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
     val scrollState = rememberScrollState()
+    val persian = isPersianLocale()
 
     fun buildSubItem(): SubscriptionItem {
         val subItem = MmkvManager.decodeSubscription(editSubId) ?: SubscriptionItem()
@@ -163,21 +181,33 @@ fun SubEditScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = stringResource(R.string.title_sub_setting),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
                     if (editSubId.isNotEmpty()) {
-                        IconButton(onClick = {
-                            if (confirmRemove) showDeleteConfirm = true else onDelete()
-                        }) {
-                            Icon(painterResource(R.drawable.ic_delete_24dp), contentDescription = stringResource(R.string.menu_item_del_config))
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_delete_24dp),
+                                contentDescription = stringResource(R.string.menu_item_del_config),
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = {
+                                    if (confirmRemove) showDeleteConfirm = true else onDelete()
+                                }
+                            )
                         }
                     }
-                    IconButton(onClick = { buildSubItem()?.let { onSave(it) } }) {
-                        Icon(painterResource(R.drawable.ic_fab_check), contentDescription = stringResource(R.string.menu_item_save_config))
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_fab_check),
+                            contentDescription = stringResource(R.string.menu_item_save_config),
+                            tint = SubEditAccent,
+                            onClick = { onSave(buildSubItem()) }
+                        )
                     }
                 }
             )
@@ -191,31 +221,35 @@ fun SubEditScreen(
                 .imePadding()
                 .verticalScroll(scrollState)
                 .verticalScrollbar(scrollState)
-                .padding(vertical = 8.dp)
                 .padding(bottom = 36.dp)
         ) {
+            GlassSectionLabel(text = if (persian) "مشخصات اشتراک" else "Subscription")
             FormTextField(stringResource(R.string.sub_setting_remarks), remarks, { remarks = it })
             FormTextField(stringResource(R.string.sub_setting_url), url, { url = it })
-            FormTextField(stringResource(R.string.sub_setting_user_agent), userAgent, { userAgent = it })
-            FormTextField(stringResource(R.string.sub_setting_request_headers), requestHeaders, { requestHeaders = it })
-            FormTextField(stringResource(R.string.sub_setting_filter), filter, { filter = it })
             SettingsSwitchItem(
                 title = stringResource(R.string.sub_setting_enable),
                 checked = enabled,
                 onCheckedChange = { enabled = it }
             )
 
+            GlassSectionLabel(text = if (persian) "به‌روزرسانی خودکار" else "Auto update")
             SettingsSwitchItem(
                 title = stringResource(R.string.sub_auto_update),
                 checked = autoUpdate,
                 onCheckedChange = { autoUpdate = it }
             )
-
             FormTextField(
                 stringResource(R.string.title_pref_auto_update_interval),
-                updateInterval, { updateInterval = it }, keyboardType = KeyboardType.Number
+                updateInterval,
+                { updateInterval = it },
+                enabled = autoUpdate,
+                keyboardType = KeyboardType.Number
             )
 
+            GlassSectionLabel(text = if (persian) "پیشرفته" else "Advanced")
+            FormTextField(stringResource(R.string.sub_setting_user_agent), userAgent, { userAgent = it })
+            FormTextField(stringResource(R.string.sub_setting_request_headers), requestHeaders, { requestHeaders = it })
+            FormTextField(stringResource(R.string.sub_setting_filter), filter, { filter = it })
             SettingsSwitchItem(
                 title = stringResource(R.string.sub_allow_insecure_url),
                 checked = allowInsecureUrl,
@@ -237,6 +271,7 @@ fun SubEditScreen(
                 onValueChange = { nextProfile = it },
                 editable = true
             )
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
@@ -248,3 +283,5 @@ fun SubEditScreen(
         )
     }
 }
+
+private val SubEditAccent = Color(0xFF2FB26A)

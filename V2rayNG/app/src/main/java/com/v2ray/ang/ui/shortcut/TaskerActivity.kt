@@ -157,7 +157,11 @@ fun TaskerScreen(
                     .fillMaxSize()
                     .verticalScrollbar(listState)
             ) {
-                itemsIndexed(items) { index, remarks ->
+                itemsIndexed(
+                    items = items,
+                    key = { index, _ -> index },
+                    contentType = { _, _ -> "tasker-row" }
+                ) { index, remarks ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

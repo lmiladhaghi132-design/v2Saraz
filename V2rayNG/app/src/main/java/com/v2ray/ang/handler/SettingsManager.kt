@@ -39,6 +39,13 @@ object SettingsManager {
     @Volatile
     private var runtimeSocksPort: Int? = null
 
+    /**
+     * RoutingType index applied on a fresh install, when no rulesets exist yet.
+     * Matches the order of R.array.preset_rulesets:
+     * 0 China Whitelist, 1 China Blacklist, 2 Global, 3 Iran Whitelist, 4 Russia Whitelist.
+     */
+    private const val DEFAULT_ROUTING_TYPE_INDEX = 3
+
     fun initApp(context: Context) {
         ensureDefaultSettings()
         //ensureDefaultSubscription()
@@ -54,7 +61,7 @@ object SettingsManager {
     private fun initRoutingRulesets(context: Context) {
         val exist = MmkvManager.decodeRoutingRulesets()
         if (exist.isNullOrEmpty()) {
-            val rulesetList = getPresetRoutingRulesets(context)
+            val rulesetList = getPresetRoutingRulesets(context, DEFAULT_ROUTING_TYPE_INDEX)
             MmkvManager.encodeRoutingRulesets(rulesetList)
         }
     }
@@ -217,6 +224,26 @@ object SettingsManager {
         return serverList
             .mapNotNull { guid -> decodeServerConfig(guid) }
             .firstOrNull { it.remarks == remarks }
+    }
+
+    /**
+     * Get the guid of a server via its remarks.
+     *
+     * Remarks are the addressing convention already used throughout the app
+     * (routing outboundTag, policyGroupFallbackTag, proxyChainProfiles all
+     * reference servers by remarks). This is the guid-resolving counterpart,
+     * needed wherever a step must go back to raw/guid-keyed storage — e.g.
+     * loading a CUSTOM profile's original JSON to build its outbound.
+     *
+     * @param remarks The remarks of the server.
+     * @return The guid, or null if no server has this remarks value.
+     */
+    fun getServerGuidViaRemarks(remarks: String?): String? {
+        if (remarks.isNullOrEmpty()) {
+            return null
+        }
+        return decodeAllServerList()
+            .firstOrNull { guid -> decodeServerConfig(guid)?.remarks == remarks }
     }
 
     /**

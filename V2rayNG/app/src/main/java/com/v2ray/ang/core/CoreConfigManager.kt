@@ -8,6 +8,7 @@ import com.v2ray.ang.dto.ConfigResult
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.V2rayConfig
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.dto.entities.ServerHealthRecord
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
@@ -171,27 +172,44 @@ object CoreConfigManager {
         configureRootModeDns(v2rayConfig)
 
         // (added by getDns / getCustomLocalDns) to use the balancer, then add
-        // the catch-all balancer rule.
-        if (primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP) {
+        // the catch-all balancer rule — but only when a balancer for the main
+        // tag was actually created. handlePolicyGroupResolvedOutbound only
+        // registers policyGroupBalancerTags[TAG_PROXY] once it has built at
+        // least one real member outbound; a policy group whose every member
+        // failed to convert (e.g. an unparseable Custom Tag) registers
+        // nothing, and referencing "balancer-main" here in that case is
+        // exactly what used to make xray-core fail with
+        // "balancer balancer-main not found" at init. Reading the tag back
+        // out of policyGroupBalancerTags — rather than assuming
+        // AppConfig.TAG_BALANCER unconditionally applies — is the actual
+        // existence check.
+        val mainBalancerTag = policyGroupBalancerTags[AppConfig.TAG_PROXY]
+        if (primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP && mainBalancerTag != null) {
             if (v2rayConfig.routing.domainStrategy == "IPIfNonMatch") {
                 v2rayConfig.routing.rules.add(
                     V2rayConfig.RoutingBean.RulesBean(
                         ip = arrayListOf("0.0.0.0/0", "::/0"),
-                        balancerTag = AppConfig.TAG_BALANCER,
+                        balancerTag = mainBalancerTag,
                     )
                 )
             } else {
                 v2rayConfig.routing.rules.add(
                     V2rayConfig.RoutingBean.RulesBean(
                         network = "tcp,udp",
-                        balancerTag = AppConfig.TAG_BALANCER,
+                        balancerTag = mainBalancerTag,
                     )
                 )
             }
+        } else if (primaryResolvedOutbound.resolvedType == CoreResolvedType.POLICYGROUP) {
+            LogUtil.w(
+                AppConfig.TAG,
+                "POLICYGROUP '${primaryResolvedOutbound.profile.remarks}' produced no balancer " +
+                    "(no member resolved to a usable outbound); skipping catch-all balancer rule " +
+                    "instead of referencing a balancer that was never created."
+            )
         }
 
         applyObservability(v2rayConfig, balancerStrategies)
-        applySpeedDisabled(v2rayConfig)
         resolveOutboundDomainsToHosts(v2rayConfig)
 
         return v2rayConfig
@@ -335,24 +353,62 @@ object CoreConfigManager {
         policyGroupBalancerTags: MutableMap<String, String>,
         balancerStrategies: MutableList<BalancerStrategy>,
     ) {
-        val memberPairs = resolvedOutbound.resolvedProfiles.mapNotNull { profile ->
-            convertProfile2Outbound(profile)?.let { ob -> ob to profile }
+        // A CUSTOM ("Custom Tag") profile can itself be a self-contained
+        // multi-node bundle with its own internal auto-select logic (its raw
+        // config declares several proxy outbounds). Flattening it down to a
+        // single hardcoded outbound here would throw that redundancy away:
+        // the outer balancer would "select" this member and have no way to
+        // route around one dead internal node. Expanding to every internal
+        // outbound lets the SAME outer balancer test and pick among all of
+        // them, same as it does for any other candidate. Non-CUSTOM profiles
+        // are unaffected — convertProfile2Outbound still returns exactly one
+        // outbound for them, as before.
+        val memberPairs = resolvedOutbound.resolvedProfiles.flatMap { profile ->
+            if (profile.configType == EConfigType.CUSTOM) {
+                val expanded = CoreOutboundBuilder.convertCustomProfileToAllOutbounds(profile)
+                if (expanded.isEmpty()) {
+                    LogUtil.w(
+                        AppConfig.TAG,
+                        "POLICYGROUP '${resolvedOutbound.tag}': Custom Tag member '${profile.remarks}' produced no usable outbound, skipping it"
+                    )
+                }
+                expanded.map { ob -> ob to profile }
+            } else {
+                listOfNotNull(convertProfile2Outbound(profile)?.let { ob -> ob to profile })
+            }
         }
         if (memberPairs.isEmpty()) {
             LogUtil.w(AppConfig.TAG, "POLICYGROUP resolved outbound '${resolvedOutbound.tag}' has no valid member outbounds, skipping")
             return
         }
 
+        // Count occurrences per profile so a Custom Tag that expanded into
+        // several internal nodes gets its own internal tag appended to the
+        // member tag (still globally unique via the running index, but this
+        // keeps the members distinguishable in logs/UI instead of showing
+        // the same remarks N times).
+        val profileOccurrences = memberPairs.groupingBy { it.second }.eachCount()
         val memberTagPrefix = "${AppConfig.TAG_PROXY}-${resolvedOutbound.tag}-"
         val membersToAdd = mutableListOf<V2rayConfig.OutboundBean>()
+        // Track (memberTag, profile) for the members that actually made it
+        // in, so the fallback-tag pick below can use real health data instead
+        // of "whichever server happened to import first" (see below).
+        val addedMembers = mutableListOf<Pair<String, ProfileItem>>()
         memberPairs.forEachIndexed { index, (outbound, profile) ->
-            val memberTag = "$memberTagPrefix${index + 1}-${profile.remarks.trim()}"
+            val internalTag = outbound.tag?.trim()?.takeIf { it.isNotEmpty() }
+            val label = if ((profileOccurrences[profile] ?: 1) > 1 && internalTag != null) {
+                "${profile.remarks.trim()}·$internalTag"
+            } else {
+                profile.remarks.trim()
+            }
+            val memberTag = "$memberTagPrefix${index + 1}-$label"
             if (memberTag in existingTags) {
                 return@forEachIndexed
             }
             outbound.tag = memberTag
             membersToAdd.add(outbound)
             existingTags.add(memberTag)
+            addedMembers.add(memberTag to profile)
         }
 
         if (membersToAdd.isEmpty()) {
@@ -380,6 +436,18 @@ object CoreConfigManager {
                 ?.takeIf { it.isNotEmpty() && it != AppConfig.TAG_PROXY }
             // Xray excludes dead random/roundRobin candidates only when fallbackTag is set;
             // without this default, an enabled empty field creates no observatory.
+            //
+            // Traffic is routed to fallbackTag for every NEW connection until
+            // Observatory has positively confirmed some other candidate
+            // healthy — so picking badly here isn't cosmetic, it's "which
+            // node does Auto actually use at first". `addedMembers.first()`
+            // used to mean "whichever server this subscription happened to
+            // import/list first", with zero regard for whether it has ever
+            // worked. pickHealthiestFallbackTag prefers a member with a
+            // clean, recent success record instead, and only falls back to
+            // "first" when no health data exists yet for anything (e.g. a
+            // brand-new subscription) — same as before in that case.
+                ?: pickHealthiestFallbackTag(addedMembers)
                 ?: membersToAdd.first().tag
         } else null
         val strategy = buildBalancerStrategy(
@@ -395,6 +463,55 @@ object CoreConfigManager {
         }
         balancerStrategies.add(strategy)
         policyGroupBalancerTags[resolvedOutbound.tag] = balancerTag
+
+        // Debug aid (see user report on Auto-select producing no traffic on
+        // real devices): logs exactly which member tags got wired into which
+        // balancer, so "did tag X really resolve to a real outbound, and is
+        // it the one Auto picked" can be confirmed from logcat without a
+        // debugger, on both emulator and a real device.
+        LogUtil.i(
+            AppConfig.TAG,
+            "POLICYGROUP '${resolvedOutbound.tag}': balancerTag='$balancerTag' strategy='${strategyType.policyGroupType}' " +
+                "fallbackTag='${fallbackTag ?: "none"}' members=${membersToAdd.map { it.tag }}"
+        )
+    }
+
+    /**
+     * Picks the member tag to use as Xray's `fallbackTag` when the policy
+     * group doesn't have one explicitly configured.
+     *
+     * Every new connection is routed to `fallbackTag` until Observatory has
+     * actively confirmed a *different* candidate healthy (that's how Xray's
+     * random/roundRobin+Observatory combination works) — so an arbitrary
+     * pick here is not a cosmetic detail. Just taking `addedMembers.first()`
+     * means "whichever server this subscription's storage happens to list
+     * first", which has no relationship to whether that server currently
+     * works; if it doesn't, and Observatory's own health probe for it is
+     * also failing/timing out (which is exactly what an unreachable member
+     * looks like), traffic can stay pinned to it indefinitely even while
+     * other members in the same group are perfectly healthy.
+     *
+     * This picks the member whose last cached [ServerHealthRecord] (from a
+     * manual test, RealPingWorkerService, or AutoEngine — whichever last
+     * touched it) looks best: no consecutive failures, lowest known latency.
+     * Members with no record yet, or with recorded failures, are simply
+     * skipped. If nothing has a usable record — e.g. a subscription that was
+     * never tested — this returns null and the caller keeps its old
+     * behavior (first member), since there is no better information to act
+     * on yet.
+     */
+    private fun pickHealthiestFallbackTag(addedMembers: List<Pair<String, ProfileItem>>): String? {
+        return addedMembers
+            .mapNotNull { (tag, profile) ->
+                val guid = SettingsManager.getServerGuidViaRemarks(profile.remarks) ?: return@mapNotNull null
+                val record = MmkvManager.decodeServerHealthRecord(guid) ?: return@mapNotNull null
+                if (record.consecutiveFailures > 0 || record.latencyMs < 0) return@mapNotNull null
+                Triple(tag, record.latencyMs, record.lastTestTime)
+            }
+            // Lowest latency first; on a tie prefer the most recently tested
+            // record, since it best reflects the current network.
+            .minWithOrNull(compareBy({ it.second }, { -it.third }))
+            ?.first
     }
 
     /**
@@ -668,16 +785,6 @@ object CoreConfigManager {
                     mux = null
                 )
             )
-        }
-    }
-
-    /**
-     * Remove speed-test runtime sections when the feature is disabled.
-     */
-    private fun applySpeedDisabled(v2rayConfig: V2rayConfig) {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) {
-            v2rayConfig.stats = null
-            v2rayConfig.policy = null
         }
     }
 
@@ -1120,6 +1227,16 @@ object CoreConfigManager {
         v2rayConfig.routing.domainStrategy =
             MmkvManager.decodeSettingsString(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY)
                 ?: "AsIs"
+
+        // Ad blocker: drop known ad/tracker domains before any other routing rule is evaluated.
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AD_BLOCKER_ENABLED) == true) {
+            v2rayConfig.routing.rules.add(
+                V2rayConfig.RoutingBean.RulesBean(
+                    domain = arrayListOf(AppConfig.GEOSITE_CATEGORY_ADS),
+                    outboundTag = AppConfig.TAG_BLOCKED,
+                )
+            )
+        }
 
         val rulesetItems = MmkvManager.decodeRoutingRulesets()
         rulesetItems?.forEach { key ->

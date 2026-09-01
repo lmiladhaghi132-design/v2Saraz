@@ -1,0 +1,101 @@
+package com.v2ray.ang.handler
+
+import android.content.Context
+import com.tencent.mmkv.MMKV
+import com.v2ray.ang.awg.AwgBackendManager
+import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.dto.entities.AwgTunnelProfile
+import com.v2ray.ang.util.JsonUtil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.amnezia.awg.backend.Tunnel
+
+/**
+ * Storage and lifecycle coordination for standalone WireGuard/AmneziaWG
+ * tunnels. Deliberately kept in its own MMKV instance
+ * (`AWG_TUNNELS`) so it can never collide with keys used by the existing
+ * Xray-profile storage in [MmkvManager].
+ */
+object AwgTunnelManager {
+
+    private const val ID_AWG = "AWG_TUNNELS"
+    private const val KEY_ORDER = "AWG_TUNNEL_ORDER"
+
+    private val storage by lazy { MMKV.mmkvWithID(ID_AWG, MMKV.MULTI_PROCESS_MODE) }
+
+    private val _tunnels = MutableStateFlow<List<AwgTunnelProfile>>(emptyList())
+    val tunnels: StateFlow<List<AwgTunnelProfile>> = _tunnels
+
+    private var loaded = false
+
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loaded) return
+        val order = storage.decodeStringSet(KEY_ORDER)?.toList().orEmpty()
+        val list = order.mapNotNull { guid ->
+            storage.decodeString(guid)?.let { JsonUtil.fromJsonSafe(it, AwgTunnelProfile::class.java) }
+        }
+        _tunnels.value = list
+        loaded = true
+    }
+
+    fun list(): List<AwgTunnelProfile> {
+        ensureLoaded()
+        return _tunnels.value
+    }
+
+    fun get(guid: String): AwgTunnelProfile? = list().firstOrNull { it.guid == guid }
+
+    @Synchronized
+    fun save(profile: AwgTunnelProfile) {
+        ensureLoaded()
+        storage.encode(profile.guid, JsonUtil.toJson(profile))
+        val current = _tunnels.value.toMutableList()
+        val idx = current.indexOfFirst { it.guid == profile.guid }
+        if (idx >= 0) current[idx] = profile else current.add(profile)
+        _tunnels.value = current
+        persistOrder(current)
+    }
+
+    @Synchronized
+    fun delete(guid: String) {
+        ensureLoaded()
+        storage.remove(guid)
+        val current = _tunnels.value.filterNot { it.guid == guid }
+        _tunnels.value = current
+        persistOrder(current)
+    }
+
+    private fun persistOrder(list: List<AwgTunnelProfile>) {
+        storage.encode(KEY_ORDER, list.map { it.guid }.toSet())
+    }
+
+    fun stateFlow(profile: AwgTunnelProfile) = AwgBackendManager.stateFlow(profile)
+
+    /**
+     * Brings a tunnel up. Only one AmneziaWG/WireGuard tunnel — and, per
+     * Android's VpnService contract, only one VPN interface app-wide — can
+     * be active at a time, so this stops any other running AWG tunnel and
+     * asks the Xray VpnService to stop first for a clean UI state (the
+     * platform would tear down whichever VPN interface loses regardless).
+     */
+    suspend fun connect(context: Context, guid: String): String? {
+        val profile = get(guid) ?: return "Tunnel not found"
+        list().filter { it.guid != guid }.forEach { other ->
+            if (AwgBackendManager.stateFlow(other).value == Tunnel.State.UP) {
+                AwgBackendManager.stop(context, other)
+            }
+        }
+        LauncherManager.stopService(context)
+        val error = AwgBackendManager.start(context, profile)
+        if (error == null) {
+            save(profile.copy(lastConnectedTime = System.currentTimeMillis()))
+        }
+        return error
+    }
+
+    suspend fun disconnect(context: Context, guid: String): String? {
+        val profile = get(guid) ?: return "Tunnel not found"
+        return AwgBackendManager.stop(context, profile)
+    }
+}

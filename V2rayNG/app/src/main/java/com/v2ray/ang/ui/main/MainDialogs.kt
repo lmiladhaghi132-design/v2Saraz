@@ -42,10 +42,9 @@ fun MainDialogs(
         )
     }
     if (showRemoveConfirm != null) {
-        val guid = showRemoveConfirm
         DeleteConfirmDialog(
             message = stringResource(R.string.confirm_delete_profile),
-            onConfirm = { onConfirmRemove(guid) },
+            onConfirm = { onConfirmRemove(showRemoveConfirm) },
             onDismiss = onDismissRemove
         )
     }

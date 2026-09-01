@@ -4,6 +4,7 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.dto.UrlContentRequest
+import com.v2ray.ang.dto.UrlContentResponse
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -143,7 +144,15 @@ object HttpUtil {
      * @throws IOException If an I/O error occurs.
      */
     @Throws(IOException::class)
-    fun getUrlContentWithUserAgent(request: UrlContentRequest): String {
+    fun getUrlContentWithUserAgent(request: UrlContentRequest): String =
+        getUrlContentResponseWithUserAgent(request).content
+
+    /**
+     * Same request as [getUrlContentWithUserAgent], while retaining the standard
+     * subscription-userinfo response header used for quota and expiry metadata.
+     */
+    @Throws(IOException::class)
+    fun getUrlContentResponseWithUserAgent(request: UrlContentRequest): UrlContentResponse {
         var currentUrl = request.url
         var redirects = 0
         val maxRedirects = 3
@@ -193,7 +202,13 @@ object HttpUtil {
                     }
 
                     response.isSuccessful -> {
-                        return response.body?.string() ?: ""
+                        return UrlContentResponse(
+                            content = response.body?.string().orEmpty(),
+                            subscriptionUserInfo = response.header("subscription-userinfo")
+                                ?.takeIf { it.isNotBlank() },
+                            profileUpdateInterval = response.header("profile-update-interval")
+                                ?.takeIf { it.isNotBlank() }
+                        )
                     }
 
                     else -> {

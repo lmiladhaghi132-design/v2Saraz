@@ -28,6 +28,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.Duration.Companion.milliseconds
 
 data class ScrollbarConfig(
     val thickness: Dp = 4.dp,
@@ -53,7 +54,7 @@ private fun <T> rememberScrollbarAlpha(
     LaunchedEffect(key, config.fadeOutDurationMs, config.fadeAnimDurationMs) {
         snapshotFlow(position).collectLatest {
             alpha.snapTo(1f)
-            delay(config.fadeOutDurationMs.toLong())
+            delay(config.fadeOutDurationMs.milliseconds)
             alpha.animateTo(0f, tween(config.fadeAnimDurationMs))
         }
     }
@@ -116,17 +117,25 @@ private fun DrawScope.drawHorizontalScrollbar(
     val thickness = config.thickness.toPx()
     val y = size.height - thickness - config.padding.toPx()
     val radius = CornerRadius(config.cornerRadius.toPx())
+    // Horizontal ScrollState.value is measured from the content's *start* edge,
+    // which is the right edge in RTL, so the thumb has to be mirrored along the
+    // track. (Vertical scrollbars only mirror which side they sit on.)
+    val trackStart = (size.width - thumb.trackLength) / 2f
+    val thumbX =
+        if (layoutDirection == LayoutDirection.Rtl)
+            trackStart + thumb.trackLength - thumb.offset - thumb.length
+        else trackStart + thumb.offset
     if (config.trackColor != Color.Transparent) {
         drawRoundRect(
             config.trackColor.copy(alpha = config.trackColor.alpha * alpha),
-            Offset(0f, y),
+            Offset(trackStart, y),
             Size(thumb.trackLength, thickness),
             radius
         )
     }
     drawRoundRect(
         thumbColor.copy(alpha = thumbColor.alpha * alpha),
-        Offset(thumb.offset, y),
+        Offset(thumbX, y),
         Size(thumb.length, thickness),
         radius
     )

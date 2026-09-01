@@ -201,6 +201,30 @@
             android:name=".ui.AboutActivity"
             android:exported="false" />
 
+        <!-- =====================AmneziaWG/WireGuard===================== -->
+        <activity
+            android:name=".ui.awg.AwgListActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.awg.AwgEditActivity"
+            android:windowSoftInputMode="stateUnchanged|adjustResize"
+            android:exported="false" />
+
+        <service
+            android:name="org.amnezia.awg.backend.AbstractBackend$VpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse"
+            tools:ignore="VpnServicePolicy">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="vpn" />
+        </service>
+        <!-- =====================AmneziaWG/WireGuard===================== -->
+
         <service
             android:name=".service.CoreVpnService"
             android:enabled="true"

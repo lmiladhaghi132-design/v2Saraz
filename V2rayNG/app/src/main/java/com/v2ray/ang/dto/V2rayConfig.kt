@@ -99,6 +99,25 @@ data class V2rayConfig(
             var reserved: List<Int>? = null,
             var mtu: Int? = null,
             var domainStrategy: String? = null,
+            /**
+             * Standard Xray-core "vnext"-addressed outbounds (VLESS/VMess),
+             * as used by raw imported Custom Tag configs — e.g.
+             * `settings.vnext[0].address/port/users`. This app's own
+             * VlessFmt/VmessFmt builders never produce this shape (they use
+             * the flat `address`/`port`/`id` fields above instead), so
+             * nothing that already worked reads from this field — it exists
+             * purely so a *foreign* raw config using the standard shape
+             * round-trips losslessly through this class instead of silently
+             * dropping its connection info. Left untyped (`Any?`, i.e. a
+             * List of Maps once Gson deserializes it) rather than modeled
+             * with a dedicated data class: this field is never interpreted
+             * beyond address/port extraction (see [getServerAddress] /
+             * [getServerPort] on the enclosing class) — Xray-core itself is
+             * the only consumer that needs its full, exact shape, and Gson
+             * preserves that shape byte-for-byte on serialize/deserialize
+             * without a typed model.
+             */
+            var vnext: Any? = null,
         ) {
             data class WireGuardBean(
                 var publicKey: String = "",
@@ -311,7 +330,7 @@ data class V2rayConfig(
             return if (protocol.equals(EConfigType.WIREGUARD.name, true)) {
                 settings?.peers?.firstOrNull()?.endpoint?.substringBeforeLast(":")
             } else {
-                settings?.address as? String
+                settings?.address as? String ?: firstVnextEntry()?.get("address") as? String
             }
         }
 
@@ -319,8 +338,22 @@ data class V2rayConfig(
             return if (protocol.equals(EConfigType.WIREGUARD.name, true)) {
                 settings?.peers?.firstOrNull()?.endpoint?.substringAfterLast(":")?.toIntOrNull()
             } else {
-                settings?.port
+                settings?.port ?: (firstVnextEntry()?.get("port") as? Double)?.toInt()
             }
+        }
+
+        /**
+         * First entry of `settings.vnext[]` (the standard Xray-core
+         * VLESS/VMess outbound shape — see the field doc on
+         * [OutSettingsBean.vnext]), as a raw Map the way Gson deserializes
+         * an untyped JSON object. Returns null for any outbound that isn't
+         * vnext-addressed (including every shape this app already builds
+         * natively) rather than throwing, so [getServerAddress] /
+         * [getServerPort] can fall back to it unconditionally.
+         */
+        private fun firstVnextEntry(): Map<*, *>? {
+            val vnextList = settings?.vnext as? List<*> ?: return null
+            return vnextList.firstOrNull() as? Map<*, *>
         }
 
         fun ensureSockopt(): StreamSettingsBean.SockoptBean {

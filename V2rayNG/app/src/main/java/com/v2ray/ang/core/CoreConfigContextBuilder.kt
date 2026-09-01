@@ -8,6 +8,7 @@ import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.extension.isGroupType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
@@ -18,8 +19,13 @@ import com.v2ray.ang.util.Utils
  * Build runtime context from the selected profile.
  *
  * All outbound type analysis is completed here for both the selected profile
- * and routing targets. Custom profiles are returned immediately without
- * entering the normal analysis flow.
+ * and routing targets. A CUSTOM ("Custom Tag") profile selected directly as
+ * the active profile is returned immediately without entering the normal
+ * analysis flow — CoreConfigManager builds its runtime config straight from
+ * its raw JSON. When a CUSTOM profile instead appears as a member of a
+ * policy group / routing target / fallback target, it is resolved like any
+ * other single-node profile (see [resolveOutbound]) since CoreOutboundBuilder
+ * can turn its raw config into one concrete outbound.
  */
 object CoreConfigContextBuilder {
 
@@ -59,14 +65,17 @@ object CoreConfigContextBuilder {
     /**
      * Resolve one outbound target into a normalized outbound entry.
      *
-     * Custom profiles are ignored at this stage and produce no entry.
+     * A CUSTOM ("Custom Tag") profile only skips the group/chain resolution
+     * below — its own raw config is still a single concrete outbound
+     * (CoreOutboundBuilder builds it from the profile's stored raw JSON), so
+     * it resolves as NORMAL with itself as its one member. This lets a
+     * Custom Tag profile be used anywhere a routing/fallback/policy-group
+     * target can be used, the same as any other protocol type.
      */
     private fun resolveOutbound(tag: String, profile: ProfileItem): CoreConfigContext.ResolvedOutbound? {
-        if (profile.configType == EConfigType.CUSTOM) {
-            return null
-        }
-
         val (resolvedProfiles, resolvedType) = when (profile.configType) {
+            EConfigType.CUSTOM -> Pair(listOf(profile), CoreResolvedType.NORMAL)
+
             EConfigType.POLICYGROUP -> Pair(
                 resolvePolicyGroupProfiles(profile),
                 CoreResolvedType.POLICYGROUP,
@@ -121,7 +130,7 @@ object CoreConfigContextBuilder {
                             return@forEach
                         }
                         val resolvedOutbound = resolveOutbound(tag, profile) ?: run {
-                            LogUtil.w(AppConfig.TAG, "Cannot use CUSTOM profile as routing outbound for tag '$tag', skipping")
+                            LogUtil.w(AppConfig.TAG, "Cannot resolve outbound for routing tag '$tag', skipping")
                             return@forEach
                         }
                         if (resolvedOutbound.resolvedProfiles.isEmpty()) {
@@ -144,32 +153,70 @@ object CoreConfigContextBuilder {
     private fun resolvePolicyGroupProfiles(config: ProfileItem): List<ProfileItem> {
         try {
             val serverList = MmkvManager.decodeAllServerList()
-            return serverList
+
+            // AutoEngine-selected membership (Auto mode) overrides the legacy
+            // subscription+filter scan below. This is intentionally read as a
+            // snapshot: if every listed guid has since become invalid/removed,
+            // memberFilteredIds falls through to empty and the code below
+            // gracefully reverts to the legacy scan rather than producing a
+            // policy group with zero members.
+            val explicitMemberIds = config.policyGroupMemberGuids
+                ?.split(",")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+
+            val memberFilteredIds = if (explicitMemberIds.isNullOrEmpty()) {
+                null
+            } else {
+                serverList.filter { it in explicitMemberIds }
+            }
+
+            val candidateIds = if (memberFilteredIds.isNullOrEmpty()) serverList else memberFilteredIds
+            val usingExplicitMembers = !memberFilteredIds.isNullOrEmpty()
+
+            return candidateIds
                 .asSequence()
                 .mapNotNull { id -> MmkvManager.decodeServerConfig(id) }
                 .filter { profile ->
-                    val subscriptionId = config.policyGroupSubscriptionId
-                    if (subscriptionId.isNullOrBlank()) {
+                    // Legacy subscription/filter matching only applies when we
+                    // fell back to the full scan; an explicit AutoEngine member
+                    // list is authoritative on its own.
+                    if (usingExplicitMembers) {
                         true
                     } else {
-                        profile.subscriptionId == subscriptionId
+                        val subscriptionId = config.policyGroupSubscriptionId
+                        if (subscriptionId.isNullOrBlank()) {
+                            true
+                        } else {
+                            profile.subscriptionId == subscriptionId
+                        }
                     }
                 }
                 .filter { profile ->
-                    val filter = config.policyGroupFilter
-                    if (filter.isNullOrBlank()) {
+                    if (usingExplicitMembers) {
                         true
                     } else {
-                        try {
-                            Regex(filter).containsMatchIn(profile.remarks)
-                        } catch (_: Exception) {
-                            profile.remarks.contains(filter)
+                        val filter = config.policyGroupFilter
+                        if (filter.isNullOrBlank()) {
+                            true
+                        } else {
+                            try {
+                                Regex(filter).containsMatchIn(profile.remarks)
+                            } catch (_: Exception) {
+                                profile.remarks.contains(filter)
+                            }
                         }
                     }
                 }
                 .filter { it.server.isNotNullEmpty() }
                 .filter { Utils.isPureIpAddress(it.server!!) || Utils.isValidUrl(it.server!!) }
-                .filter { !it.configType.isComplexType() }
+                // Nested groups (POLICYGROUP/PROXYCHAIN) are excluded — a group
+                // member must resolve to a single concrete outbound. CUSTOM
+                // ("Custom Tag") profiles are single concrete outbounds too
+                // (CoreOutboundBuilder resolves them via their raw config's
+                // proxy outbound), so they are allowed through here.
+                .filter { !it.configType.isGroupType() }
                 .toList()
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to resolve policy group profiles for '${config.remarks}'", e)
@@ -265,7 +312,7 @@ object CoreConfigContextBuilder {
             .distinct()
             .mapNotNull { tag ->
                 SettingsManager.getServerViaRemarks(tag)
-                    ?.takeUnless { it.configType == EConfigType.CUSTOM || it.configType == EConfigType.POLICYGROUP }
+                    ?.takeUnless { it.configType == EConfigType.POLICYGROUP }
                     ?.let { resolveOutbound(tag, it) }
             }
             .toList()

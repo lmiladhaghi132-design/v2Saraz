@@ -1,0 +1,231 @@
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt
+index 950cf69..5462cc7 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainBottomBar.kt
+@@ -1,6 +1,16 @@
+ package com.v2ray.ang.ui.main
+ 
++import androidx.compose.animation.AnimatedContent
++import androidx.compose.animation.animateColorAsState
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.scaleIn
++import androidx.compose.animation.scaleOut
++import androidx.compose.animation.togetherWith
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -20,9 +30,11 @@ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.unit.dp
+ import com.v2ray.ang.R
+@@ -38,6 +50,19 @@ fun MainBottomBar(
+     isDarkTheme: Boolean,
+     onAction: (MainAction) -> Unit
+ ) {
++    val interactionSource = remember { MutableInteractionSource() }
++    val isPressed by interactionSource.collectIsPressedAsState()
++    val fabScale by animateFloatAsState(
++        targetValue = if (isPressed) 0.88f else 1f,
++        label = "fabPressScale"
++    )
++    val fabColor by animateColorAsState(
++        targetValue = if (isRunning) colorFabActive
++        else if (isDarkTheme) colorFabInactiveDark
++        else colorFabInactiveLight,
++        label = "fabColor"
++    )
++
+     Box(modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.fillMaxWidth()) {
+             AppDivider()
+@@ -57,28 +82,49 @@ fun MainBottomBar(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.SpaceBetween
+                 ) {
+-                    Text(text = displayText, style = MaterialTheme.typography.bodyMedium)
++                    AnimatedContent(
++                        targetState = displayText,
++                        transitionSpec = {
++                            (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith
++                                (fadeOut() + scaleOut(targetScale = 0.92f))
++                        },
++                        label = "bottomBarText"
++                    ) { text ->
++                        Text(text = text, style = MaterialTheme.typography.bodyMedium)
++                    }
+                 }
+             }
+         }
+         FloatingActionButton(
+             onClick = { onAction(MainAction.ToggleService) },
++            interactionSource = interactionSource,
+             modifier = Modifier
+                 .align(Alignment.TopEnd)
+                 .padding(end = 24.dp)
+                 .offset(y = (-28).dp)
+-                .navigationBarsPadding(),
+-            containerColor = if (isRunning) colorFabActive
+-            else if (isDarkTheme) colorFabInactiveDark
+-            else colorFabInactiveLight
++                .navigationBarsPadding()
++                .graphicsLayer {
++                    scaleX = fabScale
++                    scaleY = fabScale
++                },
++            containerColor = fabColor
+         ) {
+-            Icon(
+-                painter = if (isRunning) painterResource(R.drawable.ic_stop_24dp)
+-                else painterResource(R.drawable.ic_play_24dp),
+-                contentDescription = if (isRunning) "Stop" else "Start",
+-                tint = Color.White,
+-                modifier = Modifier.size(24.dp)
+-            )
++            AnimatedContent(
++                targetState = isRunning,
++                transitionSpec = {
++                    (fadeIn() + scaleIn(initialScale = 0.6f)) togetherWith
++                        (fadeOut() + scaleOut(targetScale = 0.6f))
++                },
++                label = "fabIcon"
++            ) { running ->
++                Icon(
++                    painter = if (running) painterResource(R.drawable.ic_stop_24dp)
++                    else painterResource(R.drawable.ic_play_24dp),
++                    contentDescription = if (running) "Stop" else "Start",
++                    tint = Color.White,
++                    modifier = Modifier.size(24.dp)
++                )
++            }
+         }
+     }
+ }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainServerPager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainServerPager.kt
+index dad6ef8..8cf45ec 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainServerPager.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/main/MainServerPager.kt
+@@ -1,7 +1,12 @@
+ package com.v2ray.ang.ui.main
+ 
++import androidx.compose.animation.animateColorAsState
++import androidx.compose.animation.core.animateDpAsState
++import androidx.compose.animation.core.animateFloatAsState
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -35,6 +40,7 @@ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.graphicsLayer
+ import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.text.style.LineBreak
+@@ -165,7 +171,7 @@ private fun ServerListPage(
+                         ) { content() }
+                     }
+                 } else {
+-                    content()
++                    Box(Modifier.animateItem()) { content() }
+                 }
+             }
+         }
+@@ -210,17 +216,19 @@ private fun ServerListPage(
+                         ItemDivider()
+                     }
+                 } else {
+-                    ServerItemRow(
+-                        serverCache = serverCache,
+-                        selectedGuid = selectedGuid,
+-                        subscriptionId = subscriptionId,
+-                        onSelectServer = onSelectServer,
+-                        onEditServer = onEditServer,
+-                        onShareServer = onShareServer,
+-                        onMoreServer = onMoreServer,
+-                        onRemoveServer = onRemoveServer
+-                    )
+-                    ItemDivider()
++                    Column(Modifier.animateItem()) {
++                        ServerItemRow(
++                            serverCache = serverCache,
++                            selectedGuid = selectedGuid,
++                            subscriptionId = subscriptionId,
++                            onSelectServer = onSelectServer,
++                            onEditServer = onEditServer,
++                            onShareServer = onShareServer,
++                            onMoreServer = onMoreServer,
++                            onRemoveServer = onRemoveServer
++                        )
++                        ItemDivider()
++                    }
+                 }
+             }
+         }
+@@ -316,11 +324,30 @@ fun ServerListItem(
+     modifier: Modifier = Modifier,
+     dragModifier: Modifier = Modifier
+ ) {
++    val interactionSource = remember { MutableInteractionSource() }
++    val isPressed by interactionSource.collectIsPressedAsState()
++    val rowScale by animateFloatAsState(
++        targetValue = if (isPressed) 0.98f else 1f,
++        label = "serverRowPressScale"
++    )
++    val indicatorWidth by animateDpAsState(
++        targetValue = if (isSelected) 4.dp else 0.dp,
++        label = "selectionIndicatorWidth"
++    )
++    val indicatorColor by animateColorAsState(
++        targetValue = MaterialTheme.colorScheme.primary,
++        label = "selectionIndicatorColor"
++    )
++
+     Row(
+         modifier = modifier
+             .fillMaxWidth()
+             .height(IntrinsicSize.Min)
+-            .clickable(onClick = onClick)
++            .graphicsLayer {
++                scaleX = rowScale
++                scaleY = rowScale
++            }
++            .clickable(interactionSource = interactionSource, indication = androidx.compose.material3.ripple(), onClick = onClick)
+             .then(dragModifier)
+     ) {
+         Box(
+@@ -328,15 +355,15 @@ fun ServerListItem(
+                 .width(10.dp)
+                 .fillMaxHeight()
+         ) {
+-            if (isSelected) {
++            if (indicatorWidth > 0.dp) {
+                 Row {
+                     Spacer(Modifier.width(6.dp))
+                     Box(
+                         Modifier
+-                            .width(4.dp)
++                            .width(indicatorWidth)
+                             .fillMaxHeight()
+                             .padding(vertical = 10.dp)
+-                            .background(MaterialTheme.colorScheme.primary)
++                            .background(indicatorColor)
+                     )
+                 }
+             }

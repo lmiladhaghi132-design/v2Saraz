@@ -15,14 +15,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
@@ -39,6 +38,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -66,10 +66,17 @@ import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.horizontalScrollbar
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.flow.collectLatest
+
+private val CustomConfigAccent = Color(0xFF2FB26A)
+private val CustomEditorShape = RoundedCornerShape(18.dp)
 
 class ServerCustomConfigActivity : BaseComponentActivity() {
 
@@ -304,25 +311,33 @@ fun ServerCustomConfigScreen(
         }
     }
 
+    val persian = isPersianLocale()
+
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = EConfigType.CUSTOM.toString(),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
                     if (showDelete) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(
-                                painterResource(R.drawable.ic_delete_24dp),
-                                contentDescription = stringResource(R.string.menu_item_del_config)
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_delete_24dp),
+                                contentDescription = stringResource(R.string.menu_item_del_config),
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = { showDeleteConfirm = true }
                             )
                         }
                     }
-                    IconButton(onClick = { onSave(remarks, textFieldState.text.toString()) }) {
-                        Icon(
-                            painterResource(R.drawable.ic_fab_check),
-                            contentDescription = stringResource(R.string.menu_item_save_config)
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_fab_check),
+                            contentDescription = stringResource(R.string.menu_item_save_config),
+                            tint = CustomConfigAccent,
+                            onClick = { onSave(remarks, textFieldState.text.toString()) }
                         )
                     }
                 }
@@ -336,16 +351,30 @@ fun ServerCustomConfigScreen(
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
         ) {
+            GlassSectionLabel(
+                text = if (persian) "\u0645\u0634\u062E\u0635\u0627\u062A" else "Profile"
+            )
             FormTextField(
                 label = stringResource(R.string.server_lab_remarks),
                 value = remarks,
                 onValueChange = { remarks = it }
             )
 
-            Box(
+            GlassSectionLabel(
+                text = if (persian) "\u06A9\u0627\u0646\u0641\u06CC\u06AF JSON" else "JSON config"
+            )
+            GlassCard(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
+                shape = CustomEditorShape,
+                elevated = true
+            ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 4.dp, end = 2.dp, top = 10.dp, bottom = 2.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -472,6 +501,7 @@ fun ServerCustomConfigScreen(
                         )
                         .horizontalScrollbar(scrollState = horizontalScroll)
                 )
+            }
             }
         }
     }

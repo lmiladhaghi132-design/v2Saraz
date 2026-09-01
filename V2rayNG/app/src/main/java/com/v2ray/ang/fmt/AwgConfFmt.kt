@@ -1,0 +1,135 @@
+package com.v2ray.ang.fmt
+
+import com.v2ray.ang.dto.entities.AwgTunnelProfile
+import com.v2ray.ang.extension.nullIfBlank
+
+/**
+ * Converts between [AwgTunnelProfile] and the standard wg-quick `.conf`
+ * text format, extended with the AmneziaWG obfuscation keys (Jc, Jmin,
+ * Jmax, S1-S4, H1-H4, HeaderProtectionKey). This is the same text format
+ * amnezia-client, the official AmneziaWG app, and `awg-quick` all read and
+ * write, so tunnels exported here import cleanly into those clients too.
+ */
+object AwgConfFmt {
+
+    /** Builds the `.conf` text for a tunnel, ready to export/share/QR-encode. */
+    fun toConf(p: AwgTunnelProfile): String {
+        val sb = StringBuilder()
+        sb.appendLine("[Interface]")
+        sb.appendLine("PrivateKey = ${p.privateKey}")
+        if (p.address.isNotBlank()) sb.appendLine("Address = ${p.address}")
+        if (p.dns.isNotBlank()) sb.appendLine("DNS = ${p.dns}")
+        p.mtu?.let { sb.appendLine("MTU = $it") }
+        p.listenPort?.let { sb.appendLine("ListenPort = $it") }
+
+        p.junkPacketCount?.let { sb.appendLine("Jc = $it") }
+        p.junkPacketMinSize?.let { sb.appendLine("Jmin = $it") }
+        p.junkPacketMaxSize?.let { sb.appendLine("Jmax = $it") }
+        p.initPacketJunkSize?.let { sb.appendLine("S1 = $it") }
+        p.responsePacketJunkSize?.let { sb.appendLine("S2 = $it") }
+        p.cookieReplyPacketJunkSize?.let { sb.appendLine("S3 = $it") }
+        p.transportPacketJunkSize?.let { sb.appendLine("S4 = $it") }
+        p.initPacketMagicHeader?.let { sb.appendLine("H1 = $it") }
+        p.responsePacketMagicHeader?.let { sb.appendLine("H2 = $it") }
+        p.underloadPacketMagicHeader?.let { sb.appendLine("H3 = $it") }
+        p.transportPacketMagicHeader?.let { sb.appendLine("H4 = $it") }
+        p.headerProtectionKey?.nullIfBlank()?.let { sb.appendLine("HeaderProtectionKey = $it") }
+
+        sb.appendLine()
+        sb.appendLine("[Peer]")
+        sb.appendLine("PublicKey = ${p.peerPublicKey}")
+        p.preSharedKey?.nullIfBlank()?.let { sb.appendLine("PresharedKey = $it") }
+        sb.appendLine("Endpoint = ${p.endpoint}:${p.endpointPort}")
+        sb.appendLine("AllowedIPs = ${p.allowedIPs}")
+        if (p.persistentKeepalive > 0) sb.appendLine("PersistentKeepalive = ${p.persistentKeepalive}")
+        return sb.toString()
+    }
+
+    /**
+     * Parses wg-quick / AmneziaWG `.conf` text into a tunnel profile.
+     * Returns null if the mandatory [Interface]/[Peer] fields are missing.
+     */
+    fun fromConf(text: String, name: String = ""): AwgTunnelProfile? {
+        val iface = mutableMapOf<String, String>()
+        val peer = mutableMapOf<String, String>()
+        var section: String? = null
+
+        text.lines().forEach { rawLine ->
+            val line = rawLine.substringBefore('#').trim()
+            if (line.isEmpty()) return@forEach
+            when {
+                line.equals("[Interface]", ignoreCase = true) -> section = "iface"
+                line.equals("[Peer]", ignoreCase = true) -> section = "peer"
+                else -> {
+                    val idx = line.indexOf('=')
+                    if (idx <= 0) return@forEach
+                    val key = line.substring(0, idx).trim().lowercase()
+                    val value = line.substring(idx + 1).trim()
+                    when (section) {
+                        "iface" -> iface[key] = value
+                        "peer" -> peer[key] = value
+                        else -> {}
+                    }
+                }
+            }
+        }
+
+        val privateKey = iface["privatekey"] ?: return null
+        val publicKey = peer["publickey"] ?: return null
+        val endpointRaw = peer["endpoint"] ?: ""
+        val (host, port) = splitEndpoint(endpointRaw)
+
+        return AwgTunnelProfile(
+            name = name.ifBlank { "Imported ${System.currentTimeMillis()}" },
+            privateKey = privateKey,
+            address = iface["address"].orEmpty(),
+            dns = iface["dns"].orEmpty(),
+            mtu = iface["mtu"]?.toIntOrNull(),
+            listenPort = iface["listenport"]?.toIntOrNull(),
+            peerPublicKey = publicKey,
+            preSharedKey = peer["presharedkey"]?.nullIfBlank(),
+            endpoint = host,
+            endpointPort = port,
+            allowedIPs = peer["allowedips"] ?: "0.0.0.0/0,::/0",
+            persistentKeepalive = peer["persistentkeepalive"]?.toIntOrNull() ?: 0,
+            junkPacketCount = iface["jc"]?.toIntOrNull(),
+            junkPacketMinSize = iface["jmin"]?.toIntOrNull(),
+            junkPacketMaxSize = iface["jmax"]?.toIntOrNull(),
+            initPacketJunkSize = iface["s1"]?.toIntOrNull(),
+            responsePacketJunkSize = iface["s2"]?.toIntOrNull(),
+            cookieReplyPacketJunkSize = iface["s3"]?.toIntOrNull(),
+            transportPacketJunkSize = iface["s4"]?.toIntOrNull(),
+            initPacketMagicHeader = iface["h1"]?.toLongOrNull(),
+            responsePacketMagicHeader = iface["h2"]?.toLongOrNull(),
+            underloadPacketMagicHeader = iface["h3"]?.toLongOrNull(),
+            transportPacketMagicHeader = iface["h4"]?.toLongOrNull(),
+            headerProtectionKey = iface["headerprotectionkey"]?.nullIfBlank(),
+        )
+    }
+
+    private fun splitEndpoint(endpoint: String): Pair<String, Int> {
+        if (endpoint.isBlank()) return "" to 51820
+        val lastColon = endpoint.lastIndexOf(':')
+        if (lastColon <= 0) return endpoint to 51820
+        val host = endpoint.substring(0, lastColon)
+        val port = endpoint.substring(lastColon + 1).toIntOrNull() ?: 51820
+        return host to port
+    }
+
+    /**
+     * Basic structural validation shared by the editor UI and the manager
+     * before a tunnel is persisted or brought up.
+     */
+    fun validate(p: AwgTunnelProfile): String? {
+        if (p.privateKey.isBlank()) return "PrivateKey is required"
+        if (p.peerPublicKey.isBlank()) return "Peer PublicKey is required"
+        if (p.endpoint.isBlank()) return "Endpoint host is required"
+        if (p.address.isBlank()) return "Interface Address is required"
+        val jmin = p.junkPacketMinSize
+        val jmax = p.junkPacketMaxSize
+        if (jmin != null && jmax != null && jmin > jmax) {
+            return "Jmin must be <= Jmax"
+        }
+        return null
+    }
+}

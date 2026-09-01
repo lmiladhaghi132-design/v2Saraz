@@ -1,6 +1,9 @@
 package com.v2ray.ang.ui.compose
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -21,26 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
-
-@Composable
-fun PreferenceGroupHeader(title: String, modifier: Modifier = Modifier) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = colorFabActive,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
-    )
-}
 
 @Composable
 fun CollapsiblePreferenceGroupHeader(
@@ -57,9 +51,9 @@ fun CollapsiblePreferenceGroupHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = colorFabActive,
+            text = title.uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = glassInkFaint(),
             modifier = Modifier.weight(1f)
         )
         Icon(
@@ -88,21 +82,35 @@ private fun SettingsItemRow(
     val descriptionColor = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
 
+    // Every settings row is now a floating glass plate (.row-wrap in the concept)
+    // instead of a flat Material list line.
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 5.dp)
+            .glassSurface(shape = RoundedCornerShape(Glass.RadiusCard))
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .padding(16.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = titleColor
-            )
-            Spacer(modifier = Modifier.width(16.dp))
+            val chipTint = if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(Glass.RadiusChip))
+                    .background(chipTint.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = chipTint
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -125,14 +133,14 @@ private fun SettingsItemRow(
 
 @Composable
 fun SettingsEditItem(
-    icon: Painter? = null,
     title: String,
     value: String,
     onValueChanged: (String) -> Unit,
     modifier: Modifier = Modifier,
+    icon: Painter? = null,
     enabled: Boolean = true,
     isPassword: Boolean = false,
-    keyboardNumber: Boolean = false
+    keyboardNumber: Boolean = false,
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val description = if (isPassword) {
@@ -160,7 +168,12 @@ fun SettingsEditItem(
                 InputField(
                     label = title,
                     value = text,
-                    visualTransformation = VisualTransformation.None
+                    visualTransformation = VisualTransformation.None,
+                    keyboardOptions = if (keyboardNumber) {
+                        KeyboardOptions(keyboardType = KeyboardType.Number)
+                    } else {
+                        KeyboardOptions.Default
+                    }
                 )
             ),
             onFieldChange = { _, v -> text = v },
@@ -174,13 +187,13 @@ fun SettingsEditItem(
 
 @Composable
 fun SettingsListItem(
-    icon: Painter? = null,
     title: String,
     entries: List<String>,
     values: List<String>,
     selectedValue: String,
     onSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
+    icon: Painter? = null,
     enabled: Boolean = true
 ) {
     var showDialog by remember { mutableStateOf(false) }
@@ -215,10 +228,10 @@ fun SettingsListItem(
 
 @Composable
 fun SettingsMenuItem(
-    icon: Painter? = null,
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: Painter? = null,
     subtitle: String? = null
 ) {
     SettingsItemRow(
@@ -233,12 +246,12 @@ fun SettingsMenuItem(
 
 @Composable
 fun SettingsSwitchItem(
-    icon: Painter? = null,
     title: String,
-    summary: String? = null,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    icon: Painter? = null,
+    summary: String? = null,
     enabled: Boolean = true
 ) {
     SettingsItemRow(

@@ -1,15 +1,17 @@
 package com.v2ray.ang.ui.server
 
 import android.os.Bundle
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -39,7 +42,11 @@ import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.isPersianLocale
+import com.v2ray.ang.ui.compose.verticalScrollbar
 
 class ServerGroupActivity : BaseComponentActivity() {
 
@@ -235,25 +242,39 @@ fun ServerGroupScreen(
     val showDelete = editGuid.isNotEmpty() && !isRunning
     val selectedType = typeEntries.indexOf(typeValue).coerceAtLeast(0).toString()
     val supportsObservatory = BalancerStrategyType.from(selectedType).supportsObservatory
+    val scrollState = rememberScrollState()
+    val persian = isPersianLocale()
 
     Scaffold(
+        containerColor = Color.Transparent,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
                 title = EConfigType.POLICYGROUP.toString(),
                 onBackClick = onBackClick,
+                containerColor = Color.Transparent,
                 actions = {
                     if (showDelete) {
-                        IconButton(onClick = { showDeleteConfirm = true }) {
-                            Icon(painterResource(R.drawable.ic_delete_24dp), contentDescription = stringResource(R.string.menu_item_del_config))
+                        Box(Modifier.padding(end = 6.dp)) {
+                            GlassIconButton(
+                                painter = painterResource(R.drawable.ic_delete_24dp),
+                                contentDescription = stringResource(R.string.menu_item_del_config),
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = { showDeleteConfirm = true }
+                            )
                         }
                     }
-                    IconButton(onClick = {
-                        val typeIdx = typeEntries.indexOf(typeValue).coerceAtLeast(0)
-                        val subIdx = subDisplay.indexOf(subValue).coerceAtLeast(0)
-                        onSave(remarks, filter, typeIdx, subIdx, testOutbounds, fallbackTag)
-                    }) {
-                        Icon(painterResource(R.drawable.ic_fab_check), contentDescription = stringResource(R.string.menu_item_save_config))
+                    Box(Modifier.padding(end = 10.dp)) {
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_fab_check),
+                            contentDescription = stringResource(R.string.menu_item_save_config),
+                            tint = ServerGroupAccent,
+                            onClick = {
+                                val typeIdx = typeEntries.indexOf(typeValue).coerceAtLeast(0)
+                                val subIdx = subDisplay.indexOf(subValue).coerceAtLeast(0)
+                                onSave(remarks, filter, typeIdx, subIdx, testOutbounds, fallbackTag)
+                            }
+                        )
                     }
                 }
             )
@@ -265,9 +286,11 @@ fun ServerGroupScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding()
-                .padding(vertical = 8.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
+                .verticalScrollbar(scrollState)
+                .padding(bottom = 36.dp)
         ) {
+            GlassSectionLabel(text = if (persian) "مشخصات گروه" else "Group")
             FormTextField(stringResource(R.string.server_lab_remarks), remarks, { remarks = it })
             FormDropdownField(
                 label = stringResource(R.string.title_policy_group_type),
@@ -275,6 +298,8 @@ fun ServerGroupScreen(
                 options = typeEntries,
                 onValueChange = { typeValue = it }
             )
+
+            GlassSectionLabel(text = if (persian) "انتخاب کانفیگ‌ها" else "Members")
             FormDropdownField(
                 label = stringResource(R.string.title_policy_group_subscription_id),
                 value = subValue,
@@ -282,7 +307,9 @@ fun ServerGroupScreen(
                 onValueChange = { subValue = it }
             )
             FormTextField(stringResource(R.string.title_policy_group_subscription_filter), filter, { filter = it })
+
             if (supportsObservatory) {
+                GlassSectionLabel(text = if (persian) "تست و جایگزین" else "Testing")
                 SettingsSwitchItem(
                     title = stringResource(R.string.title_policy_group_test_outbounds),
                     checked = testOutbounds,
@@ -298,6 +325,7 @@ fun ServerGroupScreen(
                     )
                 }
             }
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
@@ -309,3 +337,5 @@ fun ServerGroupScreen(
         )
     }
 }
+
+private val ServerGroupAccent = Color(0xFF2FB26A)

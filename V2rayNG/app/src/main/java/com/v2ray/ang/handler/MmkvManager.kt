@@ -15,6 +15,7 @@ import com.v2ray.ang.dto.entities.AssetUrlItem
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
+import com.v2ray.ang.dto.entities.ServerHealthRecord
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
@@ -32,6 +33,7 @@ object MmkvManager {
     private const val ID_PROFILE_FULL_CONFIG = "PROFILE_FULL_CONFIG"
     private const val ID_SERVER_RAW = "SERVER_RAW"
     private const val ID_SERVER_AFF = "SERVER_AFF"
+    private const val ID_SERVER_HEALTH = "SERVER_HEALTH"
     private const val ID_SUB = "SUB"
     private const val ID_ASSET = "ASSET"
     private const val ID_SETTING = "SETTING"
@@ -40,11 +42,13 @@ object MmkvManager {
     private const val KEY_SUB_SERVER_PREFIX = "SUB_SERVERS_"
     private const val KEY_SUB_IDS = "SUB_IDS"
     private const val KEY_WEBDAV_CONFIG = "WEBDAV_CONFIG"
+    private const val KEY_PINNED_SERVERS = "pref_pinned_servers"
 
     private val mainStorage by lazy { MMKV.mmkvWithID(ID_MAIN, MMKV.MULTI_PROCESS_MODE) }
     private val profileFullStorage by lazy { MMKV.mmkvWithID(ID_PROFILE_FULL_CONFIG, MMKV.MULTI_PROCESS_MODE) }
     private val serverRawStorage by lazy { MMKV.mmkvWithID(ID_SERVER_RAW, MMKV.MULTI_PROCESS_MODE) }
     private val serverAffStorage by lazy { MMKV.mmkvWithID(ID_SERVER_AFF, MMKV.MULTI_PROCESS_MODE) }
+    private val serverHealthStorage by lazy { MMKV.mmkvWithID(ID_SERVER_HEALTH, MMKV.MULTI_PROCESS_MODE) }
     private val subStorage by lazy { MMKV.mmkvWithID(ID_SUB, MMKV.MULTI_PROCESS_MODE) }
     private val assetStorage by lazy { MMKV.mmkvWithID(ID_ASSET, MMKV.MULTI_PROCESS_MODE) }
     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
@@ -218,6 +222,7 @@ object MmkvManager {
         }
         profileFullStorage.remove(guid)
         serverAffStorage.remove(guid)
+        serverHealthStorage.remove(guid)
     }
 
     /**
@@ -236,6 +241,7 @@ object MmkvManager {
             }
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
+            serverHealthStorage.remove(guid)
         }
 
         serverList.clear()
@@ -264,6 +270,7 @@ object MmkvManager {
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
             serverRawStorage.remove(guid)
+            serverHealthStorage.remove(guid)
         }
     }
 
@@ -314,6 +321,80 @@ object MmkvManager {
     }
 
     /**
+     * Decodes the Auto Engine health record for one server.
+     * Returns null when no record has ever been written for this guid
+     * (i.e. the server has never been tested or connected to).
+     *
+     * @param guid The server GUID.
+     */
+    fun decodeServerHealthRecord(guid: String): ServerHealthRecord? {
+        if (guid.isBlank()) {
+            return null
+        }
+        val json = serverHealthStorage.decodeString(guid)
+        if (json.isNullOrBlank()) {
+            return null
+        }
+        return JsonUtil.fromJsonSafe(json, ServerHealthRecord::class.java)
+    }
+
+    /**
+     * Persists the Auto Engine health record for one server. Callers should
+     * read-modify-write via [decodeServerHealthRecord] (or use
+     * [com.v2ray.ang.core.autoengine.HealthRecordUpdater], which returns a
+     * new record from an existing one) rather than constructing a record
+     * from scratch, or unrelated fields will be lost.
+     *
+     * @param guid The server GUID.
+     * @param record The health record to persist. [ServerHealthRecord.guid]
+     *   is overwritten with [guid] so the two never drift apart.
+     */
+    fun encodeServerHealthRecord(guid: String, record: ServerHealthRecord) {
+        if (guid.isBlank()) {
+            return
+        }
+        val toSave = if (record.guid == guid) record else record.copy(guid = guid)
+        serverHealthStorage.encode(guid, JsonUtil.toJson(toSave))
+    }
+
+    /**
+     * Decodes health records for every guid that currently has one stored.
+     * Servers that were never tested simply have no entry here — callers
+     * ranking a candidate pool should treat a missing record as "unknown",
+     * not as "bad", and fall back to [ServerHealthRecord] defaults.
+     */
+    fun decodeAllServerHealthRecords(): Map<String, ServerHealthRecord> {
+        val keys = serverHealthStorage.allKeys() ?: return emptyMap()
+        val result = LinkedHashMap<String, ServerHealthRecord>(keys.size)
+        keys.forEach { guid ->
+            decodeServerHealthRecord(guid)?.let { result[guid] = it }
+        }
+        return result
+    }
+
+    /**
+     * Removes the health record for one server, e.g. when the user manually
+     * asks the Auto Engine to "forget" a server's history.
+     *
+     * @param guid The server GUID.
+     */
+    fun removeServerHealthRecord(guid: String) {
+        if (guid.isBlank()) {
+            return
+        }
+        serverHealthStorage.remove(guid)
+    }
+
+    /**
+     * Removes all stored Auto Engine health records. Independent from
+     * server removal so it can be exposed as a standalone "reset auto
+     * engine learning" action without touching server configs themselves.
+     */
+    fun clearAllServerHealthRecords() {
+        serverHealthStorage.clearAll()
+    }
+
+    /**
      * Removes all server configurations.
      *
      * @return The number of server configurations removed.
@@ -323,6 +404,7 @@ object MmkvManager {
         profileFullStorage.clearAll()
         serverAffStorage.clearAll()
         serverRawStorage.clearAll()
+        serverHealthStorage.clearAll()
 
         decodeSubscriptions().forEach { sub ->
             encodeServerList(mutableListOf(), sub.guid)
@@ -438,8 +520,10 @@ object MmkvManager {
      *
      * @param guid The subscription GUID.
      * @param subItem The subscription item.
+     * @return The persisted GUID. This matters for a newly added subscription,
+     * where the caller passes an empty GUID and MMKV generates the real one.
      */
-    fun encodeSubscription(guid: String, subItem: SubscriptionItem) {
+    fun encodeSubscription(guid: String, subItem: SubscriptionItem): String {
         val key = guid.ifBlank { Utils.getUuid() }
         subStorage.encode(key, JsonUtil.toJson(subItem))
 
@@ -448,6 +532,7 @@ object MmkvManager {
             subsList.add(key)
             encodeSubsList(subsList)
         }
+        return key
     }
 
     /**
@@ -715,6 +800,30 @@ object MmkvManager {
      */
     fun decodeSettingsStringSet(key: String): MutableSet<String>? {
         return settingsStorage.decodeStringSet(key)
+    }
+
+    /** Config GUIDs pinned to the top of their subscription group. */
+    fun decodePinnedServerGuids(): Set<String> =
+        settingsStorage.decodeStringSet(KEY_PINNED_SERVERS)?.toSet().orEmpty()
+
+    fun encodePinnedServerGuids(guids: Set<String>) {
+        settingsStorage.encode(KEY_PINNED_SERVERS, guids.toMutableSet())
+    }
+
+    /**
+     * Pins [guid] and drops stale pins whose configs no longer exist. Subscription
+     * refresh replaces every server in a group, so pruning here also removes an
+     * obsolete SMART GUID before its freshly rebuilt replacement is added.
+     */
+    fun pinServerConfig(guid: String) {
+        if (guid.isBlank()) return
+        val current = decodePinnedServerGuids()
+        val pinned = current
+            .filterTo(mutableSetOf()) { decodeServerConfig(it) != null }
+        val added = pinned.add(guid)
+        if (added || pinned.size != current.size) {
+            encodePinnedServerGuids(pinned)
+        }
     }
 
 
