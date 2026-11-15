@@ -1,0 +1,253 @@
+package com.v2ray.ang.core.auto
+
+/**
+ * Shared vocabulary for the Auto decision layer. The package is pure Kotlin so the policy,
+ * health and state logic can be exercised without Android/Xray.
+ */
+
+enum class NodeState {
+    UNKNOWN, CHECKING, HEALTHY, DEGRADED, UNHEALTHY, COOLDOWN, RECOVERING
+}
+
+enum class NodeRole { PRIMARY, HOT_STANDBY, WARM_STANDBY, COLD, EXCLUDED }
+
+enum class FailureKind(val weight: Double) {
+    TIMEOUT(5.0),
+    REFUSED(8.0),
+    RESET(6.0),
+    HANDSHAKE(5.0),
+    LOSS_SPIKE(4.0),
+    /** The local/core lifecycle aborted the measurement; never blame the node. */
+    ABORTED(0.0),
+    /** Test harness / local proxy / malformed-response failure; never blame the node. */
+    LOCAL_ERROR(0.0),
+}
+
+data class ProbeResult(
+    val guid: String,
+    val atMs: Long,
+    val rttMs: Long?,
+    val failure: FailureKind? = null,
+    val generation: Long = 0L,
+) {
+    val ok: Boolean get() = rttMs != null && failure == null
+}
+
+sealed class PassiveEvent {
+    abstract val guid: String
+    data class ConnectionSuccess(override val guid: String, val handshakeMs: Long? = null) : PassiveEvent()
+    data class ConnectionFailure(override val guid: String, val kind: FailureKind) : PassiveEvent()
+}
+
+enum class StrategyType {
+    BALANCED, GAMING, STREAMING, DOWNLOAD;
+    companion object {
+        fun from(value: String?): StrategyType =
+            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: BALANCED
+    }
+}
+
+enum class AutoPhase {
+    IDLE, DISCOVERING, PROBING, SELECTING, CONNECTED, MONITORING,
+    DEGRADED, FAILOVER, RECONNECTING, NETWORK_CHANGED, REVALIDATE,
+}
+
+enum class SwitchKind { INITIAL, PERFORMANCE, FAILOVER }
+enum class HealthGrade { EXCELLENT, GOOD, FAIR, POOR, DOWN, UNKNOWN }
+
+sealed class AutoAction {
+    data class Probe(
+        val guid: String,
+        val priority: Boolean = false,
+        val timeoutMs: Long = 6_000,
+        val generation: Long = 0L,
+    ) : AutoAction()
+
+    data class ApplyBest(
+        val guid: String,
+        val from: String?,
+        val kind: SwitchKind,
+        val reason: String,
+    ) : AutoAction()
+}
+
+data class SwitchEvent(
+    val atMs: Long,
+    val kind: SwitchKind,
+    val from: String?,
+    val to: String,
+    val reason: String,
+)
+
+data class TrafficDelta(val upBytes: Long, val downBytes: Long)
+
+data class AutoStatus(
+    val phase: AutoPhase,
+    val currentGuid: String?,
+    val currentState: NodeState?,
+    val latencyMs: Long?,
+    val jitterMs: Long?,
+    val lossPercent: Double?,
+    val health: HealthGrade,
+    val standbyGuid: String?,
+    val failovers: Int,
+    val lastSwitchAtMs: Long,
+    val lastSwitch: SwitchEvent?,
+    val globalDegraded: Boolean,
+    val poolSize: Int,
+    val healthyCount: Int,
+    val strategy: StrategyType,
+    val stableExit: Boolean,
+    val events: List<SwitchEvent>,
+)
+
+/** Persisted timestamps are WALL CLOCK milliseconds. Runtime timers use elapsedRealtime. */
+data class NodeSnapshot(
+    var guid: String = "",
+    var ewmaRttMs: Double = -1.0,
+    var jitterMs: Double = 0.0,
+    var lossRatio: Double = 0.0,
+    var lastSeenMs: Long = 0L,
+    var lastFailureMs: Long = 0L,
+    var sampleCount: Int = 0,
+    var throughputKbps: Double? = null,
+    var throughputLastMs: Long = 0L,
+)
+
+/**
+ * Probe load policy ("budgeted, traffic-aware, screen-aware").
+ *
+ *  - The active node is mostly judged by the REAL traffic it carries (passive stall detection);
+ *    active probes are only a slow safety net while traffic flows or while idle.
+ *  - Hot standby is kept fresh at a modest rate, warm standby slowly.
+ *  - Everything else (cold pool, discovery) draws from a small global token bucket, so the number
+ *    of probes per minute does not grow with the number of servers.
+ *  - Screen off / battery saver stretch everything; screen on revalidates the active node at once.
+ */
+data class HealthCheckConfig(
+    val activeIntervalMs: Long = 6_000,
+    val standbyIntervalMs: Long = 20_000,
+    val warmIntervalMs: Long = 60_000,
+    val coldIntervalMs: Long = 120_000,
+    val checkingIntervalMs: Long = 3_000,
+    val probeTimeoutMs: Long = 4_500,
+    val priorityProbeTimeoutMs: Long = 3_000,
+    val minProbeTimeoutMs: Long = 1_200,
+    val timeoutRttMultiple: Double = 4.0,
+    val maxConcurrentProbes: Int = 2,
+    val minActiveMs: Long = 3_000,
+    val maxActiveMs: Long = 90_000,
+    val minStandbyMs: Long = 8_000,
+    val maxStandbyMs: Long = 180_000,
+    val minWarmMs: Long = 30_000,
+    val maxWarmMs: Long = 300_000,
+    val minColdMs: Long = 60_000,
+    val maxColdMs: Long = 900_000,
+    /**
+     * Active node, screen on, real traffic flowing. New connections to a dead node produce no
+     * bytes, so traffic alone cannot prove health: keep the safety-net probe fairly tight here.
+     */
+    val carryingActiveMultiplier: Double = 1.0,
+    /** Active node, screen on, no traffic: nobody is hurt by slower detection (wake-on-use probe covers it). */
+    val idleActiveMultiplier: Double = 2.0,
+    /** Active node, screen off, traffic flowing (background apps). */
+    val screenOffActiveMultiplier: Double = 2.5,
+    /** Active node, screen off and idle: nothing needs verifying until the screen comes on. */
+    val screenOffIdleActiveMultiplier: Double = 8.0,
+    /** Upper bound of the "network has been stable" slow-down for the active node while the screen is on. */
+    val activeStableCap: Double = 1.5,
+    val screenOffMultiplier: Double = 3.0,
+    val powerSaveMultiplier: Double = 2.0,
+    /** Global budget for non-priority probes of warm/cold/unproven nodes (probes per minute). */
+    val coldBudgetPerMin: Double = 3.0,
+    val coldBudgetScreenOffPerMin: Double = 0.5,
+    /** Token bucket capacity; also the size of the start-up discovery burst. */
+    val coldBurst: Int = 10,
+    val jitterFraction: Double = 0.10,
+)
+
+data class SwitchConfig(
+    val minImprovement: Double = 0.15,
+    val minRttGainMs: Double = 15.0,
+    val confirmations: Int = 3,
+    val confirmSpacingMs: Long = 900,
+    val minDwellMs: Long = 30_000,
+    val minHealthyBeforePromoteMs: Long = 30_000,
+    val minSamplesBeforePromote: Int = 5,
+    val warmupMs: Long = 20_000,
+    val warmupConfirmations: Int = 2,
+    val disruptiveImprovementFactor: Double = 2.0,
+    val disruptiveExtraConfirmations: Int = 2,
+    val disruptiveDwellFactor: Double = 3.0,
+)
+
+data class FailoverConfig(
+    val enabled: Boolean = true,
+    val maxRecoveryTimeMs: Long = 2_000,
+    val standbyCount: Int = 1,
+    val freshSampleMs: Long = 20_000,
+    val staleSampleMaxMs: Long = 150_000,
+    val minSpacingMs: Long = 1_500,
+    val stormWindowMs: Long = 60_000,
+    val stormThreshold: Int = 5,
+    val retryWhenNoCandidateMs: Long = 2_000,
+    val verifyFanout: Int = 2,
+)
+
+data class StateConfig(
+    val checkingSuccessesToHealthy: Int = 1,
+    val checkingFailuresToUnhealthy: Int = 3,
+    val degradeAfterFailures: Int = 3,
+    val unhealthyAfterFailures: Int = 5,
+    val degradedRecoverSuccesses: Int = 3,
+    val recoveringSuccesses: Int = 3,
+    val lossDegradeThreshold: Double = 0.35,
+    val lossMinSamples: Int = 8,
+    val cooldownMs: List<Long> = listOf(1_000, 2_000, 5_000, 10_000, 30_000, 60_000),
+    val backoffResetAfterHealthyMs: Long = 60_000,
+)
+
+data class ScoringParams(
+    val latencyCeilingMs: Double = 1_200.0,
+    val jitterCeilingMs: Double = 200.0,
+    val lossCeiling: Double = 0.10,
+    val failurePenaltyCeiling: Double = 20.0,
+    val throughputCeilingKbps: Double = 20_000.0,
+    val confidenceSamples: Int = 8,
+    val degradedFactor: Double = 0.6,
+    val recoveringFactor: Double = 0.8,
+    val tailLatencyShare: Double = 0.4,
+    val failureHalfLifeMs: Long = 90_000,
+    val flapWindowMs: Long = 300_000,
+)
+
+data class NetworkConfig(
+    val windowMs: Long = 8_000,
+    val minNodes: Int = 3,
+    val outageFailureRatio: Double = 0.8,
+    val clearFailureRatio: Double = 0.4,
+    val surgeFactor: Double = 2.5,
+    val surgeMinExtraMs: Double = 150.0,
+    val surgeNodeRatio: Double = 0.7,
+    val maxHoldMs: Long = 45_000,
+    val changeGraceMs: Long = 15_000,
+    val simultaneousWindowMs: Long = 2_500,
+)
+
+data class AutoConfig(
+    val enabled: Boolean = true,
+    val strategy: StrategyType = StrategyType.BALANCED,
+    val stableExit: Boolean = false,
+    val health: HealthCheckConfig = HealthCheckConfig(),
+    val state: StateConfig = StateConfig(),
+    val scoring: ScoringParams = ScoringParams(),
+    val switching: SwitchConfig = SwitchConfig(),
+    val failover: FailoverConfig = FailoverConfig(),
+    val network: NetworkConfig = NetworkConfig(),
+    /** Number of nodes to TCP seed at start; ALL eligible subscription nodes remain in Core. */
+    val bootstrapSampleCount: Int = 12,
+    val customWeights: Weights? = null,
+) {
+    /** Backward-compatible name for old JSON/code; it no longer limits the live pool. */
+    val maxLiveMembers: Int get() = bootstrapSampleCount
+}

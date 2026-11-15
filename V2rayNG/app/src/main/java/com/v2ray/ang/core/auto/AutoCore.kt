@@ -1,0 +1,479 @@
+package com.v2ray.ang.core.auto
+
+import kotlin.random.Random
+
+/** Pure decision engine for Auto. Android/Xray I/O is performed by AutoRuntime. */
+class AutoCore(
+    val config: AutoConfig,
+    random: Random = Random.Default,
+) {
+    private val nodes = LinkedHashMap<String, AutoNode>()
+    private val scoring = ScoringEngine(config.scoring, config.customWeights)
+    private val pool = CandidatePool()
+    private val scheduler = ProbeScheduler(config.health, random)
+    private val conn = ConnectionManager()
+    private val passive = PassiveMonitor()
+    private val policy = PolicyEngine(config.switching)
+    private val failover = FailoverManager(config.failover)
+    private val net = NetworkConditionDetector(config.network)
+
+    var phase: AutoPhase = AutoPhase.IDLE
+        private set
+    private var screenOn = true
+    private var powerSave = false
+    private var disruptive = false
+    private var pendingApply: AutoAction.ApplyBest? = null
+    private var applyBackoffUntil = 0L
+    private var failoverCount = 0
+    private var lastSwitch: SwitchEvent? = null
+    private val events = ArrayDeque<SwitchEvent>()
+    private val probeOutcomes = ArrayDeque<Pair<Long, Boolean>>()
+    private var lastInstabilityAt = Long.MIN_VALUE / 4
+    private val stateLog = ArrayDeque<StateChange>()
+    private var generation = 0L
+
+    val bestNode: String? get() = conn.bestNode
+    fun currentGeneration(): Long = generation
+    fun inFlightProbes(): Int = scheduler.inFlightCount()
+    fun stateOf(guid: String): NodeState? = nodes[guid]?.state
+    fun recentStateChanges(): List<StateChange> = stateLog.toList()
+    fun metricsOf(guid: String): NodeMetrics? = nodes[guid]?.metrics
+    fun nodeIds(): Set<String> = nodes.keys
+    fun isGloballyDegraded(): Boolean = net.degraded
+    fun isOffline(): Boolean = net.offline
+
+    fun start(
+        guids: List<String>,
+        initialBest: String?,
+        snapshots: Map<String, NodeSnapshot>,
+        now: Long,
+        wallNowMs: Long = now,
+    ): List<AutoAction> {
+        generation++
+        phase = AutoPhase.DISCOVERING
+        screenOn = true
+        powerSave = false
+        disruptive = false
+        nodes.clear()
+        events.clear()
+        stateLog.clear()
+        failoverCount = 0
+        lastSwitch = null
+        pendingApply = null
+        applyBackoffUntil = 0L
+        lastInstabilityAt = Long.MIN_VALUE / 4
+        probeOutcomes.clear()
+        lastInstabilityAt = now
+        conn.reset(null, now)
+        policy.reset()
+        failover.cancel()
+        scheduler.resetForGeneration()
+        scheduler.refillBurst()
+        net.reset()
+        for (g in guids.distinct()) {
+            val m = NodeMetrics(g, config.scoring)
+            snapshots[g]?.let { m.seed(it, wallNowMs) }
+            nodes[g] = AutoNode(g, m, NodeStateMachine(g, config.state))
+        }
+        if (initialBest != null && initialBest in nodes) conn.setBest(initialBest, now)
+        policy.startWarmup(now)
+        phase = AutoPhase.PROBING
+        return drive(now)
+    }
+
+    fun setScreenOn(on: Boolean, now: Long): List<AutoAction> {
+        val wasOn = screenOn
+        screenOn = on
+        // While the screen was off almost nothing was verified. The moment the user is back,
+        // re-verify the node in use right away instead of waiting out a stretched interval.
+        if (on && !wasOn && !net.offline) conn.bestNode?.let { scheduler.requestPriority(it, now) }
+        return drive(now)
+    }
+
+    fun setPowerSave(on: Boolean, now: Long): List<AutoAction> {
+        powerSave = on
+        return drive(now)
+    }
+
+    fun setDisruptiveSwitching(value: Boolean) { disruptive = value }
+
+    fun setOffline(offline: Boolean, now: Long): List<AutoAction> {
+        if (net.offline == offline) return drive(now)
+        generation++
+        scheduler.resetForGeneration()
+        net.setOffline(offline, now)
+        if (offline) {
+            failover.cancel()
+            pendingApply = null
+            phase = AutoPhase.DEGRADED
+        } else {
+            policy.reset()
+            policy.startWarmup(now)
+            scheduler.refillBurst()
+            phase = AutoPhase.REVALIDATE
+        }
+        return drive(now)
+    }
+
+    fun onNetworkChanged(now: Long): List<AutoAction> {
+        generation++
+        phase = AutoPhase.NETWORK_CHANGED
+        net.onNetworkChanged(now)
+        scheduler.resetForGeneration()
+        scheduler.refillBurst()
+        passive.reset()
+        probeOutcomes.clear()
+        lastInstabilityAt = now
+        policy.reset()
+        policy.startWarmup(now)
+        failover.cancel()
+        pendingApply = null
+        for (n in nodes.values) {
+            n.metrics.resetTransient()
+            record(n.machine.resetTransient(now, "network changed"), n.metrics)
+        }
+        phase = AutoPhase.REVALIDATE
+        return drive(now)
+    }
+
+    /** Core restarted without a network change: keep measured quality but invalidate all in-flight work. */
+    fun onCoreRestarted(now: Long): List<AutoAction> {
+        generation++
+        scheduler.resetForGeneration()
+        passive.reset()
+        probeOutcomes.clear()
+        lastInstabilityAt = now
+        conn.clearActivity()
+        failover.cancel()
+        pendingApply = null
+        policy.reset()
+        for (n in nodes.values) record(n.machine.resetForCoreRestart(now, "core restarted"), n.metrics)
+        policy.startWarmup(now)
+        phase = AutoPhase.REVALIDATE
+        return drive(now)
+    }
+
+    // ---------------------------------------------------------------- evidence
+
+    /**
+     * Releases a scheduler slot when the Android runtime could not actually launch the probe
+     * action because an older generation job for the same node is still unwinding. The action's
+     * slot was reserved by drive(); without this hook that slot could remain permanently stuck.
+     */
+    fun onProbeDispatchSkipped(guid: String, actionGeneration: Long, now: Long) {
+        if (actionGeneration == generation) scheduler.onCompleted(guid, now)
+    }
+
+    fun onProbeResult(r: ProbeResult): List<AutoAction> {
+        // A result from an older core/network generation must not touch scheduler timing, metrics or state.
+        if (r.generation != generation) return emptyList()
+        if (net.offline) return emptyList()
+        scheduler.onCompleted(r.guid, r.atMs)
+        val node = nodes[r.guid] ?: return drive(r.atMs)
+
+        if (r.failure == FailureKind.ABORTED || r.failure == FailureKind.LOCAL_ERROR) {
+            return drive(r.atMs)
+        }
+
+        val now = r.atMs
+        val m = node.metrics
+        val baseline = m.baselineRttMs()
+        probeOutcomes.add(now to r.ok)
+        while (probeOutcomes.size > 40) probeOutcomes.removeFirst()
+
+        if (r.ok) {
+            m.recordSuccess(r.rttMs ?: 0L, now)
+            net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline)
+            record(node.machine.onEvidence(true, m, now, false), m)
+            if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateVerified(r.guid)
+        } else {
+            net.record(r.guid, now, false, 0.0, baseline)
+            if (net.evaluate(now)) onGlobalDegradation(now)
+            val suppress = net.suppressingFailures(now)
+            if (!suppress) {
+                m.recordFailure(r.failure ?: FailureKind.TIMEOUT, now)
+                lastInstabilityAt = now
+                record(node.machine.onEvidence(false, m, now, false), m)
+            }
+            if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateFailed(r.guid)
+            if (r.guid == conn.bestNode && !suppress) scheduler.requestPriority(r.guid, now)
+        }
+        return drive(now)
+    }
+
+    fun onPassive(e: PassiveEvent, now: Long): List<AutoAction> {
+        val node = nodes[e.guid] ?: return drive(now)
+        when (e) {
+            is PassiveEvent.ConnectionSuccess -> {
+                node.metrics.recordPassiveSuccess(now)
+                record(node.machine.onEvidence(true, node.metrics, now, false), node.metrics)
+            }
+            is PassiveEvent.ConnectionFailure -> if (!net.suppressingFailures(now)) {
+                node.metrics.recordFailure(e.kind, now)
+                lastInstabilityAt = now
+                record(node.machine.onEvidence(false, node.metrics, now, false), node.metrics)
+            }
+        }
+        return drive(now)
+    }
+
+    fun onTraffic(perNode: Map<String, TrafficDelta>, tickMs: Long, now: Long): List<AutoAction> {
+        // Wake-on-use: traffic that starts after an idle period is the moment a dead node would hurt.
+        // One priority probe of the node in use is far cheaper than probing it all the time.
+        val wasIdle = conn.isIdle(now)
+        val best = conn.bestNode
+        if (wasIdle && best != null && !net.offline && perNode[best]?.let { it.upBytes > 0 || it.downBytes > 0 } == true) {
+            val last = nodes[best]?.metrics?.lastSampleAt ?: 0L
+            if (now - last > 4_000L) scheduler.requestPriority(best, now)
+        }
+        for ((g, d) in perNode) {
+            val node = nodes[g] ?: continue
+            conn.recordTraffic(g, d, now)
+            val o = passive.observe(g, d, tickMs, now)
+            o.throughputKbps?.let { node.metrics.recordThroughput(it, now) }
+            if (o.stallSuspected && node.state != NodeState.UNHEALTHY) scheduler.requestPriority(g, now)
+        }
+        return drive(now)
+    }
+
+    fun onSwitchApplied(guid: String, ok: Boolean, now: Long): List<AutoAction> {
+        val p = pendingApply
+        pendingApply = null
+        if (p == null || p.guid != guid) return drive(now)
+        if (ok) {
+            conn.setBest(guid, now)
+            val ev = SwitchEvent(now, p.kind, p.from, guid, p.reason)
+            lastSwitch = ev
+            events.add(ev)
+            while (events.size > 20) events.removeFirst()
+            policy.onSwitched(now)
+            if (p.kind == SwitchKind.FAILOVER) { failover.onFinished(now); failoverCount++ }
+            phase = AutoPhase.CONNECTED
+        } else {
+            if (p.kind == SwitchKind.FAILOVER) failover.cancel()
+            applyBackoffUntil = now + 2_000
+            phase = AutoPhase.DEGRADED
+        }
+        return drive(now)
+    }
+
+    fun tick(now: Long): List<AutoAction> = drive(now)
+
+    fun nextWakeInMs(now: Long): Long {
+        if (phase == AutoPhase.IDLE || net.offline) return Long.MAX_VALUE / 4
+        val ctx = probeContext(now)
+        var wake = scheduler.nextDueInMs(now, nodes.values, pool, ctx)
+        failover.nextWakeInMs(now).let { wake = minOf(wake, it) }
+        for (n in nodes.values) if (n.state == NodeState.UNHEALTHY) wake = minOf(wake, maxOf(0L, n.machine.cooldownUntil - now))
+        return wake.coerceAtLeast(0L)
+    }
+
+    // ---------------------------------------------------------------- core loop
+
+    private fun drive(now: Long): List<AutoAction> {
+        val out = ArrayList<AutoAction>()
+        if (phase == AutoPhase.IDLE) return out
+
+        for (n in nodes.values) record(n.machine.onTick(now), n.metrics)
+        val wasGloballyDegraded = net.degraded
+        if (net.evaluate(now)) onGlobalDegradation(now)
+        else if (wasGloballyDegraded && !net.degraded) policy.startWarmup(now)
+
+        pool.rebuild(nodes.values, scoring, config.strategy, conn.bestNode, config.failover.standbyCount, now)
+        if (pendingApply == null && now >= applyBackoffUntil) decide(now, out)
+        if (pendingApply != null) phase = AutoPhase.RECONNECTING
+
+        if (!net.offline) {
+            val ctx = probeContext(now)
+            val slots = (config.health.maxConcurrentProbes - scheduler.inFlightCount()).coerceAtLeast(0)
+            for ((g, prio) in scheduler.pollDue(now, nodes.values, pool, ctx, slots)) {
+                scheduler.onIssued(g)
+                nodes[g]?.machine?.markChecking(now)?.let(::logState)
+                out.add(AutoAction.Probe(g, prio, timeoutFor(g, prio), generation))
+            }
+        }
+
+        if (phase == AutoPhase.PROBING && conn.bestNode != null && nodes[conn.bestNode]?.state == NodeState.HEALTHY) phase = AutoPhase.MONITORING
+        if (phase == AutoPhase.CONNECTED && now - (lastSwitch?.atMs ?: now) > 2_000) phase = AutoPhase.MONITORING
+        if (phase == AutoPhase.REVALIDATE && conn.bestNode != null && nodes[conn.bestNode]?.state == NodeState.HEALTHY) phase = AutoPhase.MONITORING
+        return out
+    }
+
+    private fun decide(now: Long, out: MutableList<AutoAction>) {
+        val best = conn.bestNode
+        val bestNode = best?.let(nodes::get)
+
+        if (failover.attempt != null && bestNode?.state == NodeState.HEALTHY && bestNode.metrics.consecutiveFailures == 0) {
+            failover.cancel()
+        }
+
+        // Failover is intentionally allowed after two consecutive failures, before the state machine
+        // reaches DEGRADED at three. This makes failure recovery independent of the normal 5s health tier.
+        if (bestNode != null && failover.attempt == null && failover.canStart(now) && !net.suppressingFailures(now) && !failover.inStorm(now)) {
+            val freshStandbyAvailable = pool.healthyRanked.any { candidate ->
+                candidate.guid != best &&
+                    candidate.lastOutcomeOk &&
+                    candidate.samples >= 2 &&
+                    now - candidate.lastSampleAt <= config.failover.freshSampleMs
+            }
+            val fastFailure = bestNode.metrics.consecutiveFailures >= 1 && freshStandbyAvailable
+            val hardFailure = bestNode.state == NodeState.DEGRADED ||
+                bestNode.state == NodeState.UNHEALTHY ||
+                bestNode.state == NodeState.COOLDOWN ||
+                bestNode.state == NodeState.RECOVERING ||
+                bestNode.metrics.consecutiveFailures >= 2 ||
+                fastFailure
+            if (hardFailure) {
+                val why = if (fastFailure && bestNode.metrics.consecutiveFailures == 1) {
+                    "active node failed once; fresh healthy standby available"
+                } else if (bestNode.metrics.consecutiveFailures >= 2) {
+                    "${bestNode.metrics.consecutiveFailures} consecutive failures"
+                } else {
+                    "${bestNode.state.name.lowercase()}: ${stateLog.lastOrNull { it.guid == best }?.reason ?: "failing"}"
+                }
+                failover.begin(best, why, now)
+                phase = AutoPhase.DEGRADED
+            }
+        }
+
+        if (failover.attempt != null) {
+            phase = AutoPhase.FAILOVER
+            val a = failover.attempt!!
+            val candidates = pool.healthyRanked + pool.unprovenRanked
+            when (val step = failover.step(now, candidates)) {
+                is FailoverManager.Step.Switch -> {
+                    pendingApply = AutoAction.ApplyBest(step.to, best, SwitchKind.FAILOVER, "${a.reason}; ${step.reason}")
+                    out.add(pendingApply!!)
+                }
+                is FailoverManager.Step.Verify -> step.guids.forEach { scheduler.requestPriority(it, now) }
+                is FailoverManager.Step.Exhausted -> {
+                    if (a.failedCandidates.size >= 2) {
+                        net.forceRaise(now)
+                        onGlobalDegradation(now)
+                    }
+                    failover.rearm(now)
+                    phase = AutoPhase.DEGRADED
+                }
+                else -> Unit
+            }
+            return
+        }
+
+        val ranked = pool.healthyRanked
+        val warm = policy.isWarmup(now)
+        val minHealthy = if (warm) 0L else config.switching.minHealthyBeforePromoteMs
+        val minSamples = if (warm) minOf(config.switching.minSamplesBeforePromote, 2) else config.switching.minSamplesBeforePromote
+        val challenger = ranked
+            .asSequence()
+            .filter { it.guid != best }
+            .filter { it.healthyForMs >= minHealthy && it.samples >= minSamples && it.lastOutcomeOk }
+            .firstOrNull()
+        val bestRanked = bestNode?.let { rankedOf(it, now) }
+        val verdict = policy.evaluate(
+            PolicyEngine.Input(
+                now = now,
+                best = bestRanked,
+                challenger = challenger,
+                frozen = net.suppressingFailures(now) || failover.inStorm(now),
+                stableExit = config.stableExit,
+                disruptive = disruptive,
+                idle = conn.isIdle(now),
+            )
+        )
+        if (verdict is PolicyEngine.Verdict.Switch) {
+            val kind = if (verdict.initial) SwitchKind.INITIAL else SwitchKind.PERFORMANCE
+            phase = AutoPhase.SELECTING
+            pendingApply = AutoAction.ApplyBest(verdict.to, best, kind, verdict.reason)
+            out.add(pendingApply!!)
+        }
+    }
+
+    private fun onGlobalDegradation(now: Long) {
+        val since = net.degradedSince.takeIf { it > 0L } ?: now
+        for (n in nodes.values) {
+            if (n.machine.state != NodeState.UNKNOWN) {
+                n.metrics.forgiveFailuresSince(since)
+                record(n.machine.resetForNetworkDegradation(now, "network-wide degradation; quality retained"), n.metrics)
+            }
+        }
+        failover.cancel()
+        policy.reset()
+        policy.startWarmup(now)
+    }
+
+    private fun timeoutFor(guid: String, priority: Boolean): Long {
+        if (priority) return config.health.priorityProbeTimeoutMs
+        val m = nodes[guid]?.metrics ?: return config.health.probeTimeoutMs
+        if (!m.hasRtt()) return config.health.probeTimeoutMs
+        return (m.effectiveLatencyMs() * config.health.timeoutRttMultiple).toLong()
+            .coerceIn(config.health.minProbeTimeoutMs, config.health.probeTimeoutMs)
+    }
+
+    private fun probeContext(now: Long): ProbeContext {
+        val recent = probeOutcomes.filter { now - it.first <= 30_000 }
+        val failRatio = if (recent.size < 5) 0.0 else recent.count { !it.second }.toDouble() / recent.size
+        val factor = AdaptiveProbing.factor(net.degraded, net.inChangeGrace(now), failRatio, now - lastInstabilityAt)
+        return ProbeContext(factor, screenOn, conn.carrying(now), net.offline, powerSave, net.degraded)
+    }
+
+    private fun rankedOf(n: AutoNode, now: Long): RankedNode {
+        val s = scoring.score(n.metrics, n.state, now, config.strategy)
+        return RankedNode(
+            n.guid, s.total, s.effectiveLatencyMs, n.state,
+            if (n.machine.healthySince > 0) now - n.machine.healthySince else 0L,
+            n.metrics.sampleCount, n.metrics.lastSampleAt, n.metrics.lastOutcomeOk, n.machine.failedFirstChecks,
+        )
+    }
+
+    private fun record(c: StateChange?, @Suppress("UNUSED_PARAMETER") m: NodeMetrics) {
+        if (c == null) return
+        logState(c)
+        if (c.to == NodeState.DEGRADED || c.to == NodeState.UNHEALTHY) lastInstabilityAt = c.atMs
+    }
+
+    private fun logState(c: StateChange) {
+        stateLog.add(c)
+        while (stateLog.size > 50) stateLog.removeFirst()
+    }
+
+    // ---------------------------------------------------------------- status
+
+    fun status(now: Long): AutoStatus {
+        val best = conn.bestNode
+        val n = best?.let(nodes::get)
+        val score = n?.let { scoring.score(it.metrics, it.state, now, config.strategy).total }
+        val grade = when {
+            n == null -> HealthGrade.UNKNOWN
+            n.state == NodeState.UNHEALTHY || n.state == NodeState.COOLDOWN -> HealthGrade.DOWN
+            n.state == NodeState.UNKNOWN || n.state == NodeState.CHECKING -> HealthGrade.UNKNOWN
+            score == null -> HealthGrade.UNKNOWN
+            score >= 85 -> HealthGrade.EXCELLENT
+            score >= 70 -> HealthGrade.GOOD
+            score >= 50 -> HealthGrade.FAIR
+            else -> HealthGrade.POOR
+        }
+        val standby = pool.healthyRanked.firstOrNull { it.guid != best }?.guid
+        return AutoStatus(
+            phase = phase,
+            currentGuid = best,
+            currentState = n?.state,
+            latencyMs = n?.metrics?.takeIf(NodeMetrics::hasRtt)?.ewmaRttMs?.toLong(),
+            jitterMs = n?.metrics?.jitterMs?.toLong(),
+            lossPercent = n?.metrics?.lossRatio()?.times(100.0),
+            health = grade,
+            standbyGuid = standby,
+            failovers = failoverCount,
+            lastSwitchAtMs = lastSwitch?.atMs ?: 0L,
+            lastSwitch = lastSwitch,
+            globalDegraded = net.degraded,
+            poolSize = nodes.size,
+            healthyCount = pool.healthyCount(),
+            strategy = config.strategy,
+            stableExit = config.stableExit,
+            events = events.toList(),
+        )
+    }
+
+    fun snapshots(elapsedNowMs: Long, wallNowMs: Long): Map<String, NodeSnapshot> =
+        nodes.values.filter { it.metrics.hasRtt() }.associate { it.guid to it.metrics.toSnapshot(elapsedNowMs, wallNowMs) }
+}
