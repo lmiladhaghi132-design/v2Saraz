@@ -11,6 +11,9 @@ data class ProbeContext(
     val degraded: Boolean = false,
 )
 
+/** Interval tier of a node (see ProbeScheduler.tierOf). COOLDOWN nodes are always due. */
+enum class ProbeTier { ACTIVE, STANDBY, WARM, COLD, CHECKING, COOLDOWN }
+
 object AdaptiveProbing {
     fun factor(
         globalDegraded: Boolean,
@@ -42,6 +45,10 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
     // Global budget for warm/cold/unproven probes. Its size does not depend on the pool size.
     private var tokens = cfg.coldBurst.toDouble()
     private var tokensAt = Long.MIN_VALUE
+
+    /** Guids that drew a budget token in the most recent pollDue() call (diagnostics only; reused set). */
+    private val tokenDrawn = HashSet<String>()
+    fun drewTokenInLastPoll(guid: String): Boolean = guid in tokenDrawn
 
     private fun refill(now: Long, ctx: ProbeContext) {
         if (tokensAt == Long.MIN_VALUE) { tokensAt = now; return }
@@ -113,6 +120,7 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         ctx: ProbeContext,
         slots: Int,
     ): List<Pair<String, Boolean>> {
+        tokenDrawn.clear()
         if (ctx.offline || slots <= 0) return emptyList()
         val nodeMap = nodes.associateBy { it.guid }
         val out = ArrayList<Pair<String, Boolean>>()
@@ -151,6 +159,7 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
             if (budgeted(node, pool)) {
                 if (tokens < 1.0) continue
                 tokens -= 1.0
+                tokenDrawn.add(g)
             }
             out.add(g to false)
             free--
@@ -179,33 +188,41 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         return best.coerceAtLeast(0L)
     }
 
-    fun intervalFor(n: AutoNode, pool: CandidatePool, ctx: ProbeContext): Long {
+    /** Which interval tier a node is in right now. Single source of truth for intervalFor() and the counters. */
+    fun tierOf(n: AutoNode, pool: CandidatePool, ctx: ProbeContext): ProbeTier {
         val role = pool.roleOf(n.guid)
         val carrying = n.guid in ctx.carrying
-        val tier = when (n.state) {
-            NodeState.COOLDOWN -> return 0L
-            NodeState.UNKNOWN, NodeState.CHECKING -> Tier.CHECKING
-            NodeState.RECOVERING -> Tier.STANDBY
+        return when (n.state) {
+            NodeState.COOLDOWN -> ProbeTier.COOLDOWN
+            NodeState.UNKNOWN, NodeState.CHECKING -> ProbeTier.CHECKING
+            NodeState.RECOVERING -> ProbeTier.STANDBY
             else -> when (role) {
-                NodeRole.PRIMARY -> Tier.ACTIVE
-                NodeRole.HOT_STANDBY -> Tier.STANDBY
-                NodeRole.WARM_STANDBY -> Tier.WARM
-                NodeRole.COLD, NodeRole.EXCLUDED -> if (n.state == NodeState.DEGRADED || (carrying && role != NodeRole.PRIMARY)) Tier.STANDBY else Tier.COLD
+                NodeRole.PRIMARY -> ProbeTier.ACTIVE
+                NodeRole.HOT_STANDBY -> ProbeTier.STANDBY
+                NodeRole.WARM_STANDBY -> ProbeTier.WARM
+                NodeRole.COLD, NodeRole.EXCLUDED -> if (n.state == NodeState.DEGRADED || (carrying && role != NodeRole.PRIMARY)) ProbeTier.STANDBY else ProbeTier.COLD
             }
         }
+    }
+
+    fun intervalFor(n: AutoNode, pool: CandidatePool, ctx: ProbeContext): Long {
+        val carrying = n.guid in ctx.carrying
+        val tier = tierOf(n, pool, ctx)
+        if (tier == ProbeTier.COOLDOWN) return 0L
         val base = when (tier) {
-            Tier.ACTIVE -> cfg.activeIntervalMs
-            Tier.STANDBY -> cfg.standbyIntervalMs
-            Tier.WARM -> cfg.warmIntervalMs
-            Tier.COLD -> cfg.coldIntervalMs
-            Tier.CHECKING -> cfg.checkingIntervalMs
+            ProbeTier.ACTIVE -> cfg.activeIntervalMs
+            ProbeTier.STANDBY -> cfg.standbyIntervalMs
+            ProbeTier.WARM -> cfg.warmIntervalMs
+            ProbeTier.COLD -> cfg.coldIntervalMs
+            ProbeTier.CHECKING -> cfg.checkingIntervalMs
+            ProbeTier.COOLDOWN -> return 0L
         }
         val calm = ctx.factor >= 1.0
         var f = ctx.factor.coerceAtLeast(0.25)
         // Nodes never measured yet are not slowed down just because the network was quiet before.
-        if (tier == Tier.CHECKING && !ctx.degraded) f = minOf(f, 1.0)
+        if (tier == ProbeTier.CHECKING && !ctx.degraded) f = minOf(f, 1.0)
         var value: Double
-        if (tier == Tier.ACTIVE) {
+        if (tier == ProbeTier.ACTIVE) {
             // The node in use stays on a fairly tight leash while the user can feel it; the
             // slow-down for long stability is capped so a dead node is noticed in seconds.
             if (calm && !ctx.degraded) {
@@ -226,18 +243,17 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         }
         if (ctx.powerSave && calm) value *= cfg.powerSaveMultiplier
         val (lo, hi) = when (tier) {
-            Tier.ACTIVE -> cfg.minActiveMs to cfg.maxActiveMs
-            Tier.STANDBY -> cfg.minStandbyMs to cfg.maxStandbyMs
-            Tier.WARM -> cfg.minWarmMs to cfg.maxWarmMs
-            Tier.COLD -> cfg.minColdMs to cfg.maxColdMs
-            Tier.CHECKING -> cfg.minActiveMs to cfg.maxStandbyMs
+            ProbeTier.ACTIVE -> cfg.minActiveMs to cfg.maxActiveMs
+            ProbeTier.STANDBY -> cfg.minStandbyMs to cfg.maxStandbyMs
+            ProbeTier.WARM -> cfg.minWarmMs to cfg.maxWarmMs
+            ProbeTier.COLD -> cfg.minColdMs to cfg.maxColdMs
+            ProbeTier.CHECKING -> cfg.minActiveMs to cfg.maxStandbyMs
+            ProbeTier.COOLDOWN -> return 0L
         }
         val seed = jitterSeed.getOrPut(n.guid) { rnd.nextDouble() }
         value *= 1.0 + (seed - 0.5) * 2.0 * cfg.jitterFraction
         return value.toLong().coerceIn(lo, hi)
     }
-
-    private enum class Tier { ACTIVE, STANDBY, WARM, COLD, CHECKING }
 
     private fun rank(role: NodeRole, state: NodeState): Int = when {
         state == NodeState.COOLDOWN -> 0

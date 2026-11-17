@@ -90,6 +90,7 @@ object AutoPrefs {
                 coldBudgetScreenOffPerMin = h.dbl("coldBudgetScreenOffPerMin") ?: c.health.coldBudgetScreenOffPerMin,
                 coldBurst = h.int("coldBurst") ?: c.health.coldBurst,
                 jitterFraction = h.dbl("jitterFraction") ?: c.health.jitterFraction,
+                estimatedProbeBytes = h.dbl("estimatedProbeBytes")?.toLong() ?: c.health.estimatedProbeBytes,
             ))
         }
 
@@ -223,6 +224,7 @@ object AutoPrefs {
             coldBudgetScreenOffPerMin = h0.coldBudgetScreenOffPerMin.coerceIn(0.0, 10.0),
             coldBurst = h0.coldBurst.coerceIn(1, 64),
             jitterFraction = h0.jitterFraction.coerceIn(0.0, 0.35),
+            estimatedProbeBytes = h0.estimatedProbeBytes.coerceIn(0L, 10_000_000L),
         )
         val st0 = input.state
         val st = st0.copy(

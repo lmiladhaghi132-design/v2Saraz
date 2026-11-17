@@ -3,6 +3,9 @@ package com.v2ray.ang.core.auto
 import kotlin.random.Random
 
 /** Pure decision engine for Auto. Android/Xray I/O is performed by AutoRuntime. */
+/** A priority probe issued within this long after a failover asked for it is counted as FAILOVER_VERIFY (matches the scheduler's priority expiry). */
+private const val FAILOVER_VERIFY_ATTRIBUTION_MS = 15_000L
+
 class AutoCore(
     val config: AutoConfig,
     random: Random = Random.Default,
@@ -16,6 +19,12 @@ class AutoCore(
     private val policy = PolicyEngine(config.switching)
     private val failover = FailoverManager(config.failover)
     private val net = NetworkConditionDetector(config.network)
+
+    /** Debug counters (in-memory, not persisted). Read from the runtime's 30 s log and the debug dump. */
+    val counters = AutoCounters(config.health.estimatedProbeBytes)
+
+    /** guid -> time a failover asked for a priority verification probe (to tell FAILOVER_VERIFY from PRIORITY). */
+    private val failoverVerifyRequestedAt = HashMap<String, Long>()
 
     var phase: AutoPhase = AutoPhase.IDLE
         private set
@@ -49,8 +58,10 @@ class AutoCore(
         now: Long,
         wallNowMs: Long = now,
     ): List<AutoAction> {
+        counters.begin(now)
         generation++
         phase = AutoPhase.DISCOVERING
+        failoverVerifyRequestedAt.clear()
         screenOn = true
         powerSave = false
         disruptive = false
@@ -161,14 +172,18 @@ class AutoCore(
      * slot was reserved by drive(); without this hook that slot could remain permanently stuck.
      */
     fun onProbeDispatchSkipped(guid: String, actionGeneration: Long, now: Long) {
+        counters.onDispatchSkipped(now)
         if (actionGeneration == generation) scheduler.onCompleted(guid, now)
     }
 
     fun onProbeResult(r: ProbeResult): List<AutoAction> {
         // A result from an older core/network generation must not touch scheduler timing, metrics or state.
-        if (r.generation != generation) return emptyList()
-        if (net.offline) return emptyList()
+        if (r.generation != generation || net.offline) {
+            counters.onProbeOutcome(r.atMs, ProbeOutcome.STALE_DROPPED)
+            return emptyList()
+        }
         scheduler.onCompleted(r.guid, r.atMs)
+        counters.onProbeOutcome(r.atMs, AutoCounters.outcomeOf(r))
         val node = nodes[r.guid] ?: return drive(r.atMs)
 
         if (r.failure == FailureKind.ABORTED || r.failure == FailureKind.LOCAL_ERROR) {
@@ -247,10 +262,11 @@ class AutoCore(
             events.add(ev)
             while (events.size > 20) events.removeFirst()
             policy.onSwitched(now)
-            if (p.kind == SwitchKind.FAILOVER) { failover.onFinished(now); failoverCount++ }
+            counters.onSwitchApplied(now, p.kind)
+            if (p.kind == SwitchKind.FAILOVER) { counters.onFailoverApplyResult(now, true); failover.onFinished(now); failoverCount++ }
             phase = AutoPhase.CONNECTED
         } else {
-            if (p.kind == SwitchKind.FAILOVER) failover.cancel()
+            if (p.kind == SwitchKind.FAILOVER) { counters.onFailoverApplyResult(now, false); failover.cancel() }
             applyBackoffUntil = now + 2_000
             phase = AutoPhase.DEGRADED
         }
@@ -287,10 +303,14 @@ class AutoCore(
             val ctx = probeContext(now)
             val slots = (config.health.maxConcurrentProbes - scheduler.inFlightCount()).coerceAtLeast(0)
             for ((g, prio) in scheduler.pollDue(now, nodes.values, pool, ctx, slots)) {
+                recordProbeIssued(g, prio, ctx, now)
                 scheduler.onIssued(g)
                 nodes[g]?.machine?.markChecking(now)?.let(::logState)
                 out.add(AutoAction.Probe(g, prio, timeoutFor(g, prio), generation))
             }
+            counters.advance(now, ctx.factor, screenOn, false)
+        } else {
+            counters.advance(now, Double.NaN, screenOn, true)
         }
 
         if (phase == AutoPhase.PROBING && conn.bestNode != null && nodes[conn.bestNode]?.state == NodeState.HEALTHY) phase = AutoPhase.MONITORING
@@ -332,6 +352,7 @@ class AutoCore(
                     "${bestNode.state.name.lowercase()}: ${stateLog.lastOrNull { it.guid == best }?.reason ?: "failing"}"
                 }
                 failover.begin(best, why, now)
+                counters.onFailoverTriggered(now)
                 phase = AutoPhase.DEGRADED
             }
         }
@@ -345,7 +366,7 @@ class AutoCore(
                     pendingApply = AutoAction.ApplyBest(step.to, best, SwitchKind.FAILOVER, "${a.reason}; ${step.reason}")
                     out.add(pendingApply!!)
                 }
-                is FailoverManager.Step.Verify -> step.guids.forEach { scheduler.requestPriority(it, now) }
+                is FailoverManager.Step.Verify -> step.guids.forEach { scheduler.requestPriority(it, now); failoverVerifyRequestedAt[it] = now }
                 is FailoverManager.Step.Exhausted -> {
                     if (a.failedCandidates.size >= 2) {
                         net.forceRaise(now)
@@ -389,6 +410,7 @@ class AutoCore(
     }
 
     private fun onGlobalDegradation(now: Long) {
+        counters.onGlobalDegradation(now, raised = net.degraded)
         val since = net.degradedSince.takeIf { it > 0L } ?: now
         for (n in nodes.values) {
             if (n.machine.state != NodeState.UNKNOWN) {
@@ -399,6 +421,20 @@ class AutoCore(
         failover.cancel()
         policy.reset()
         policy.startWarmup(now)
+    }
+
+    /** Diagnostics only: classify and count a probe that is about to be launched. Must not influence decisions. */
+    private fun recordProbeIssued(guid: String, priority: Boolean, ctx: ProbeContext, now: Long) {
+        val node = nodes[guid] ?: return
+        val kind = when {
+            priority -> {
+                val asked = failoverVerifyRequestedAt.remove(guid)
+                if (asked != null && now - asked <= FAILOVER_VERIFY_ATTRIBUTION_MS) ProbeKind.FAILOVER_VERIFY else ProbeKind.PRIORITY
+            }
+            node.state == NodeState.COOLDOWN -> ProbeKind.COOLDOWN
+            else -> ProbeKind.SCHEDULED
+        }
+        counters.onProbeIssued(now, pool.roleOf(guid), scheduler.tierOf(node, pool, ctx), kind, ctx.screenOn, scheduler.drewTokenInLastPoll(guid))
     }
 
     private fun timeoutFor(guid: String, priority: Boolean): Long {

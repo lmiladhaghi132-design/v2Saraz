@@ -77,6 +77,12 @@ object AutoRuntime {
     fun currentBestGuid(): String? = session?.core?.bestNode
     fun isOffline(): Boolean = session?.core?.isOffline() == true
 
+    /**
+     * Debug dump of the probe/failover counters (since session start + per day), or null when Auto is not
+     * running. Safe to call from any thread; values are diagnostic and may be a tick stale.
+     */
+    fun debugCounters(): String? = session?.let { it.core.counters.report(now()) }
+
     @Synchronized
     fun onCoreStarted(service: Service, groupGuid: String, info: LiveInfo?, publishLabel: (String?) -> Unit) {
         val s = session
@@ -127,7 +133,8 @@ object AutoRuntime {
         val s = session ?: return
         session = null
         cancelProbes(s)
-        runCatching { persistSnapshots(s) }
+        // Not counted: stop() runs on a caller thread, and the counters are single-writer (Auto actor only).
+        runCatching { persistSnapshots(s, count = false) }
         s.scope.cancel()
         s.prober.shutdown()
         s.publishLabel(null)
@@ -223,6 +230,7 @@ object AutoRuntime {
                         "lat=${st.latencyMs} healthy=${st.healthyCount}/${st.poolSize} failovers=${st.failovers} " +
                         "liveControl=${s.liveOk} probes=${s.probesOk}/${s.probesDone} api=${s.info?.apiPort}",
                 )
+                LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: ${s.core.counters.summaryLine(t)}")
             }
             if (t - s.lastPersistAt > 30_000L) {
                 persistSnapshots(s)
@@ -371,7 +379,9 @@ object AutoRuntime {
         MessageHelper.sendMsg2UI(s.service, AppConfig.MSG_AUTO_STATUS_UPDATE, JsonUtil.toJson(ui))
     }
 
-    private fun persistSnapshots(s: Session) {
-        s.core.snapshots(now(), System.currentTimeMillis()).forEach { (g, snap) -> MmkvManager.encodeAutoSnapshot(g, snap) }
+    private fun persistSnapshots(s: Session, count: Boolean = true) {
+        val snaps = s.core.snapshots(now(), System.currentTimeMillis())
+        snaps.forEach { (g, snap) -> MmkvManager.encodeAutoSnapshot(g, snap) }
+        if (count) s.core.counters.onSnapshotWrite(now(), snaps.size)
     }
 }

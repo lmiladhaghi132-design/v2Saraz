@@ -164,6 +164,12 @@ data class HealthCheckConfig(
     /** Token bucket capacity; also the size of the start-up discovery burst. */
     val coldBurst: Int = 10,
     val jitterFraction: Double = 0.10,
+    /**
+     * ESTIMATE of the traffic one probe puts through the node's outbound (default probe URL is https:
+     * CONNECT + TLS handshake with the test host + the 204; a fresh connection every time). Used only to
+     * turn probe counts into a clearly-labelled byte estimate in the debug counters. Never measured.
+     */
+    val estimatedProbeBytes: Long = 6_000L,
 )
 
 data class SwitchConfig(
