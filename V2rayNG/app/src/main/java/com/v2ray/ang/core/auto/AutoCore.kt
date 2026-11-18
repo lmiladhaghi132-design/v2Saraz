@@ -16,6 +16,7 @@ class AutoCore(
     private val scheduler = ProbeScheduler(config.health, random)
     private val conn = ConnectionManager()
     private val passive = PassiveMonitor()
+    private val probeTraffic = ProbeTrafficFilter(config.health)
     private val policy = PolicyEngine(config.switching)
     private val failover = FailoverManager(config.failover)
     private val net = NetworkConditionDetector(config.network)
@@ -51,6 +52,10 @@ class AutoCore(
     private var generation = 0L
 
     val bestNode: String? get() = conn.bestNode
+
+    /** Nodes whose real traffic was seen within [withinMs] (probe-only ticks do not count). Diagnostics / tests. */
+    fun carryingNodes(now: Long, withinMs: Long = 15_000): Set<String> = conn.carrying(now, withinMs)
+    fun isIdle(now: Long): Boolean = conn.isIdle(now)
     fun currentGeneration(): Long = generation
     fun inFlightProbes(): Int = scheduler.inFlightCount()
     fun stateOf(guid: String): NodeState? = nodes[guid]?.state
@@ -69,6 +74,7 @@ class AutoCore(
     ): List<AutoAction> {
         counters.begin(now)
         signalMemory.clear()
+        probeTraffic.clear()
         generation++
         phase = AutoPhase.DISCOVERING
         failoverVerifyRequestedAt.clear()
@@ -183,10 +189,13 @@ class AutoCore(
      */
     fun onProbeDispatchSkipped(guid: String, actionGeneration: Long, now: Long) {
         counters.onDispatchSkipped(now)
+        probeTraffic.onCompleted(guid, now)       // the probe never ran: its span must not claim bytes
         if (actionGeneration == generation) scheduler.onCompleted(guid, now)
     }
 
     fun onProbeResult(r: ProbeResult): List<AutoAction> {
+        // Physical bytes flowed whatever the generation: close the probe's traffic span first.
+        probeTraffic.onCompleted(r.guid, r.atMs)
         // A result from an older core/network generation must not touch scheduler timing, metrics or state.
         if (r.generation != generation || net.offline) {
             counters.onProbeOutcome(r.atMs, ProbeOutcome.STALE_DROPPED)
@@ -251,15 +260,32 @@ class AutoCore(
     fun onTraffic(perNode: Map<String, TrafficDelta>, tickMs: Long, now: Long): List<AutoAction> {
         // Wake-on-use: traffic that starts after an idle period is the moment a dead node would hurt.
         // One priority probe of the node in use is far cheaper than probing it all the time.
+        // Step 3: drop the nodes whose bytes in this tick are explained by our own probes (see ProbeTrafficFilter).
+        // Only the activity table and wake-on-use use the filtered view; the passive stall/throughput monitor below
+        // still sees every byte exactly as before.
+        var real = perNode
+        if (config.health.probeTrafficFilterEnabled) {
+            for ((g, d) in perNode) {
+                when (probeTraffic.classify(g, d, tickMs, now)) {
+                    ProbeTrafficFilter.Verdict.PROBE_ONLY -> {
+                        if (real === perNode) real = HashMap(perNode)
+                        (real as MutableMap<String, TrafficDelta>).remove(g)
+                        counters.onTickIgnoredProbeOnly(now, d.upBytes + d.downBytes, probeTraffic.lastProbeCount)
+                    }
+                    ProbeTrafficFilter.Verdict.REAL -> counters.onTickProbeOverlapReal(now)
+                    ProbeTrafficFilter.Verdict.NO_PROBE_NEARBY -> Unit
+                }
+            }
+        }
         val wasIdle = conn.isIdle(now)
         val best = conn.bestNode
-        if (wasIdle && best != null && !net.offline && perNode[best]?.let { it.upBytes > 0 || it.downBytes > 0 } == true) {
+        if (wasIdle && best != null && !net.offline && real[best]?.let { it.upBytes > 0 || it.downBytes > 0 } == true) {
             val last = nodes[best]?.metrics?.lastSampleAt ?: 0L
             if (now - last > 4_000L) scheduler.requestPriority(best, now)
         }
         for ((g, d) in perNode) {
             val node = nodes[g] ?: continue
-            conn.recordTraffic(g, d, now)
+            if (real === perNode || real.containsKey(g)) conn.recordTraffic(g, d, now)
             val o = passive.observe(g, d, tickMs, now)
             o.throughputKbps?.let { node.metrics.recordThroughput(it, now) }
             if (o.stallSuspected && node.state != NodeState.UNHEALTHY) scheduler.requestPriority(g, now)
@@ -320,6 +346,7 @@ class AutoCore(
             val slots = (config.health.maxConcurrentProbes - scheduler.inFlightCount()).coerceAtLeast(0)
             for ((g, prio) in scheduler.pollDue(now, nodes.values, pool, ctx, slots)) {
                 recordProbeIssued(g, prio, ctx, now)
+                probeTraffic.onIssued(g, now)
                 scheduler.onIssued(g)
                 nodes[g]?.machine?.markChecking(now)?.let(::logState)
                 out.add(AutoAction.Probe(g, prio, timeoutFor(g, prio), generation))

@@ -92,6 +92,10 @@ object AutoPrefs {
                 coldBurst = h.int("coldBurst") ?: c.health.coldBurst,
                 jitterFraction = h.dbl("jitterFraction") ?: c.health.jitterFraction,
                 estimatedProbeBytes = h.dbl("estimatedProbeBytes")?.toLong() ?: c.health.estimatedProbeBytes,
+                probeTrafficFilterEnabled = h.bool("probeTrafficFilterEnabled") ?: c.health.probeTrafficFilterEnabled,
+                probeTrafficMarginFactor = h.dbl("probeTrafficMarginFactor") ?: c.health.probeTrafficMarginFactor,
+                probeTrafficExtraBytes = h.dbl("probeTrafficExtraBytes")?.toLong() ?: c.health.probeTrafficExtraBytes,
+                probeTrafficOverlapSlackMs = h.ms("probeTrafficOverlapSlack") ?: c.health.probeTrafficOverlapSlackMs,
             ))
         }
 
@@ -229,6 +233,9 @@ object AutoPrefs {
             coldBurst = h0.coldBurst.coerceIn(1, 64),
             jitterFraction = h0.jitterFraction.coerceIn(0.0, 0.35),
             estimatedProbeBytes = h0.estimatedProbeBytes.coerceIn(0L, 10_000_000L),
+            probeTrafficMarginFactor = h0.probeTrafficMarginFactor.coerceIn(1.0, 10.0),
+            probeTrafficExtraBytes = h0.probeTrafficExtraBytes.coerceIn(0L, 1_000_000L),
+            probeTrafficOverlapSlackMs = h0.probeTrafficOverlapSlackMs.coerceIn(0L, 10_000L),
         )
         val st0 = input.state
         val st = st0.copy(

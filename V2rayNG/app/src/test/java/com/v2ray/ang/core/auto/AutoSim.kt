@@ -37,6 +37,53 @@ class AutoSim(
     private val models = HashMap<String, Model>()
     private var default: Model = Models.ok(80)
 
+    // ------------------------------------------------------------------ optional traffic-monitor emulation (Step 3)
+    /** A scripted user flow: bytes per second through [guid]'s outbound between [from] and [to]. */
+    private class Flow(val guid: String, val from: Long, val to: Long, val upBps: Long, val downBps: Long)
+    private val flows = ArrayList<Flow>()
+    private val pendingProbeBytes = HashMap<String, LongArray>()
+    private var monitorOn = false
+    private var lastTickAt = 0L
+    var probeUpBytes = 1_200L
+    var probeDownBytes = 4_800L
+    /** Every tick delivered to the core: (time, tickMs, guid, up, down). */
+    data class TickRec(val at: Long, val tickMs: Long, val guid: String, val up: Long, val down: Long)
+    val ticks = ArrayList<TickRec>()
+
+    /**
+     * Emulates CoreServiceManager's traffic monitor: every 1 s (screen on) / 5 s (screen off) the per-outbound counters are
+     * read-and-reset and handed to core.onTraffic. Counters contain our own probe bytes (a successful probe = up+down,
+     * a failed one = roughly half of the upload) plus the scripted user flows.
+     */
+    fun enableTrafficMonitor(startAt: Long = now) {
+        monitorOn = true
+        lastTickAt = startAt
+        scheduleTick(startAt + tickPeriod())
+    }
+
+    /** User traffic through [guid] from [from] to [to] (ms), in bytes per second. */
+    fun userFlow(guid: String, from: Long, to: Long, upBps: Long, downBps: Long) { flows.add(Flow(guid, from, to, upBps, downBps)) }
+
+    private fun tickPeriod() = if (screenOnNow) 1_000L else 5_000L
+
+    private fun scheduleTick(t: Long) {
+        queue.add(Ev.External(t, seq++) {
+            val tickMs = (t - lastTickAt).coerceAtLeast(1)
+            val bytes = HashMap<String, LongArray>()
+            for ((g, b) in pendingProbeBytes) bytes[g] = longArrayOf(b[0], b[1])
+            pendingProbeBytes.clear()
+            for (f in flows) {
+                val ov = (minOf(t, f.to) - maxOf(lastTickAt, f.from)).coerceAtLeast(0)
+                if (ov > 0) { val b = bytes.getOrPut(f.guid) { LongArray(2) }; b[0] += f.upBps * ov / 1000; b[1] += f.downBps * ov / 1000 }
+            }
+            lastTickAt = t
+            scheduleTick(t + tickPeriod())
+            val map = bytes.filterValues { it[0] + it[1] > 0 }.mapValues { TrafficDelta(it.value[0], it.value[1]) }
+            map.forEach { (g, d) -> ticks.add(TickRec(t, tickMs, g, d.upBytes, d.downBytes)) }
+            if (map.isEmpty()) emptyList() else core.onTraffic(map, tickMs, t)
+        })
+    }
+
     private sealed class Ev(val at: Long, val seq: Long) {
         class ProbeDone(at: Long, seq: Long, val r: ProbeResult) : Ev(at, seq)
         class External(at: Long, seq: Long, val f: () -> List<AutoAction>) : Ev(at, seq)
@@ -53,7 +100,8 @@ class AutoSim(
 
     /** Schedule an external stimulus (screen, traffic, passive evidence, network change ...) at an absolute time. */
     fun at(t: Long, f: AutoCore.() -> List<AutoAction>) { queue.add(Ev.External(t, seq++) { core.f() }) }
-    fun screen(t: Long, on: Boolean) = at(t) { setScreenOn(on, t) }
+    fun screen(t: Long, on: Boolean) = at(t) { screenOnNow = on; setScreenOn(on, t) }
+    private var screenOnNow = true
     fun powerSave(t: Long, on: Boolean) = at(t) { setPowerSave(on, t) }
     fun passiveFailure(t: Long, guid: String, kind: FailureKind = FailureKind.RESET) = at(t) { onPassive(PassiveEvent.ConnectionFailure(guid, kind), t) }
     fun networkChanged(t: Long) = at(t) { onNetworkChanged(t) }
@@ -75,7 +123,13 @@ class AutoSim(
             now = maxOf(now, t)
             val actions = if (evAt <= timerAt) {
                 when (val e = queue.poll()) {
-                    is Ev.ProbeDone -> core.onProbeResult(e.r)
+                    is Ev.ProbeDone -> {
+                        if (monitorOn) {
+                            val b = pendingProbeBytes.getOrPut(e.r.guid) { LongArray(2) }
+                            if (e.r.ok) { b[0] += probeUpBytes; b[1] += probeDownBytes } else b[0] += probeUpBytes / 2
+                        }
+                        core.onProbeResult(e.r)
+                    }
                     is Ev.External -> e.f()
                     null -> emptyList()
                 }

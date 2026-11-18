@@ -45,6 +45,15 @@ class CounterSet {
     var failoverLatencyLastMs = -1L
     val switchesByKind = LongArray(SwitchKind.entries.size)
 
+    /** Step 3: per-node stats ticks that overlapped a probe and were judged "probe only" (NOT counted as user activity). */
+    var ticksIgnoredProbeOnly = 0L
+    /** Total bytes (up+down) and probes of those ignored node-ticks: bytes / probes is an OBSERVED upper bound of one probe's size. */
+    var probeOnlyTickBytes = 0L
+    var probeOnlyTickProbes = 0L
+    var probeOnlyTickMaxBytesPerProbe = 0L
+    /** Node-ticks that overlapped a probe but carried more than the probe-only ceiling (kept as real activity). */
+    var ticksProbeOverlapReal = 0L
+
     /** Network-wide degradation handled by the core (nodes reset to UNKNOWN, failover cancelled). [raised] = detector is degraded afterwards. */
     var globalDegradationRaised = 0L
     var globalDegradationOther = 0L
@@ -193,6 +202,17 @@ class AutoCounters(
         if (raised) it.globalDegradationRaised++ else it.globalDegradationOther++
     }
 
+    /** A stats tick of one node was ignored as probe-only ([bytes] = its up+down, [probes] = probes that overlapped it). */
+    fun onTickIgnoredProbeOnly(now: Long, bytes: Long, probes: Int) = each(now) {
+        it.ticksIgnoredProbeOnly++
+        it.probeOnlyTickBytes += bytes
+        it.probeOnlyTickProbes += probes
+        val per = if (probes > 0) bytes / probes else bytes
+        if (per > it.probeOnlyTickMaxBytesPerProbe) it.probeOnlyTickMaxBytesPerProbe = per
+    }
+
+    fun onTickProbeOverlapReal(now: Long) = each(now) { it.ticksProbeOverlapReal++ }
+
     fun onSwitchApplied(now: Long, kind: SwitchKind) = each(now) { it.switchesByKind[kind.ordinal]++ }
 
     // ------------------------------------------------------------------ time accounting
@@ -259,6 +279,8 @@ class AutoCounters(
             "local=${o[ProbeOutcome.LOCAL_ERROR.ordinal]} stale=${o[ProbeOutcome.STALE_DROPPED.ordinal]}"
     }
 
+    private fun probeOnlyAvg(c: CounterSet): Long = if (c.probeOnlyTickProbes > 0) c.probeOnlyTickBytes / c.probeOnlyTickProbes else -1L
+
     private fun failover(c: CounterSet): String {
         val avg = if (c.failoverApplied > 0 && c.failoverLatencySumMs >= 0) c.failoverLatencySumMs / c.failoverApplied else -1L
         return "trig=${c.failoverTriggers} ok=${c.failoverApplied} applyFail=${c.failoverApplyFailed} " +
@@ -273,6 +295,7 @@ class AutoCounters(
             "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
             "snapshots=${t.snapshotWrites}w/${t.snapshotNodeEntries}n | failover[${failover(t)}] | " +
             "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} | " +
+            "probeTicks ignored=${t.ticksIgnoredProbeOnly} keptReal=${t.ticksProbeOverlapReal} obsB/probe(avg/max)=${probeOnlyAvg(t)}/${t.probeOnlyTickMaxBytesPerProbe} | " +
             "time[screenOff=${fmtDur(t.screenOffMs)} offline=${fmtDur(t.offlineMs)}${factorTimes(t)}] | " +
             "today probes=${d.probes} | bytes~${fmtBytes(estimatedBytes(t.probes))}(est, ${estimatedProbeBytes}B/probe)"
     }
@@ -292,6 +315,8 @@ class AutoCounters(
             sb.append("  outcomes ").append(ProbeOutcome.entries.filter { c.outcomes[it.ordinal] > 0 }.joinToString(" ") { "${it.name.lowercase()}=${c.outcomes[it.ordinal]}" }.ifEmpty { "(none)" }).append('\n')
             sb.append("  dispatchSkipped=${c.dispatchSkipped} snapshots=${c.snapshotWrites} writes / ${c.snapshotNodeEntries} node entries\n")
             sb.append("  failover ${failover(c)} switches[${SwitchKind.entries.joinToString(",") { "${it.name.lowercase()}=${c.switchesByKind[it.ordinal]}" }}]\n")
+            sb.append("  probeTicks ignoredAsProbeOnly=${c.ticksIgnoredProbeOnly} keptAsRealOverlap=${c.ticksProbeOverlapReal} " +
+                "observedBytesPerProbe avg/max=${probeOnlyAvg(c)}/${c.probeOnlyTickMaxBytesPerProbe} (observed in ignored ticks; includes any user bytes in them)\n")
             sb.append("  globalDegradation raised=${c.globalDegradationRaised} otherResets=${c.globalDegradationOther}\n")
             sb.append("  time observed=${fmtDur(c.observedMs)} screenOff=${fmtDur(c.screenOffMs)} offline=${fmtDur(c.offlineMs)}${factorTimes(c)}\n")
             sb.append("  estimated probe traffic ~${fmtBytes(estimatedBytes(c.probes))} (ESTIMATE: ${c.probes} probes x ${estimatedProbeBytes} B; not measured)\n")

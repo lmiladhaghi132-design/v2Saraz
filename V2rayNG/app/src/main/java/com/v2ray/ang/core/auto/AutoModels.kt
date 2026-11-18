@@ -176,6 +176,20 @@ data class HealthCheckConfig(
      * turn probe counts into a clearly-labelled byte estimate in the debug counters. Never measured.
      */
     val estimatedProbeBytes: Long = 6_000L,
+    /**
+     * Step 3: probe traffic goes through the node's own outbound, so the outbound byte counters include it. The
+     * native API only exposes per-outbound totals (no per-user / per-inbound counters), so a stats tick of a node that
+     * had a probe in flight or finished during the tick is treated as "probe only" - NOT user activity - when
+     * its total bytes are at most  probes x [estimatedProbeBytes] x [probeTrafficMarginFactor] + [probeTrafficExtraBytes].
+     * Ticks without a probe nearby are never filtered. Set [probeTrafficFilterEnabled] = false to restore the old behavior.
+     */
+    val probeTrafficFilterEnabled: Boolean = true,
+    /** Probe size varies (cert chain, TLS version): bytes up to this multiple of the estimate still count as "just the probe". */
+    val probeTrafficMarginFactor: Double = 2.0,
+    /** Real traffic must exceed the probe-only ceiling by at least this much to count as activity in a probe tick. */
+    val probeTrafficExtraBytes: Long = 2_048L,
+    /** A probe "overlaps" a stats tick if it ran within this slack of the tick window (query/queue delay, split transfers). */
+    val probeTrafficOverlapSlackMs: Long = 1_000L,
 )
 
 data class SwitchConfig(
