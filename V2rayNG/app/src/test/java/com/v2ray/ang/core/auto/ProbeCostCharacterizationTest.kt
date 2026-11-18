@@ -7,8 +7,8 @@ import org.junit.Test
 
 /**
  * Step 1 characterization of the CURRENT probe cost, from fake-clock simulations of the real AutoCore
- * (NOT device measurements). Bands are deliberately tolerant; tests tagged STEP2 pin behavior that Step 2
- * changes on purpose and must be edited in that commit.
+ * (NOT device measurements). Bands are deliberately tolerant. The rows that pinned the pre-Step-2 behavior
+ * (dead servers inflating probe volume) were rewritten in the Step 2 commit; observed old values are in the comments.
  *
  * Model: healthy nodes answer in 40-180 ms; a dead node black-holes (probe runs into its timeout).
  */
@@ -55,64 +55,78 @@ class ProbeCostCharacterizationTest {
         assertTrue("unstable $unstableMin min (only the first 30 s after start)", unstableMin < 1.0)
     }
 
-    // ---------------------------------------------------------------- dead servers (audit hypothesis)
-    /** STEP2 (2b): one dead server multiplies probe volume ~3x with screen on and ~7x with screen off. */
+    // ---------------------------------------------------------------- dead servers (audit hypothesis, fixed in Step 2b)
+    /** Step 2b: one dead server costs only its own (rare) trial probes. Before: 3x with screen on, 7x with screen off. */
     @Test
-    fun oneDeadServerMultipliesProbeVolume_STEP2() {
+    fun oneDeadServerBarelyChangesProbeVolume() {
         val calmOn = simulate(12, 0).c.probes
         val deadOn = simulate(12, 1).c.probes
         val calmOff = simulate(12, 0, 60_000).c.probes
         val deadOff = simulate(12, 1, 60_000).c.probes
-        // observed 629 -> 1892 (3.0x) and 174 -> 1214 (7.0x)
-        assertTrue("screen on: $calmOn -> $deadOn", deadOn >= calmOn * 2.5)
-        assertTrue("screen off: $calmOff -> $deadOff", deadOff >= calmOff * 5.0)
+        // observed (2 h): 629 -> 648 and 174 -> 174
+        assertTrue("screen on: $calmOn -> $deadOn", deadOn <= calmOn * 1.10)
+        assertTrue("screen off: $calmOff -> $deadOff", deadOff <= calmOff * 1.10)
     }
 
-    /** STEP2 (2a+2b): the ACTIVE node is probed far more often because a dead server keeps the factor at 0.75. */
+    /** Step 2a+2b: the ACTIVE node is probed exactly as in a calm network, and the factor is not parked at 0.75. */
     @Test
-    fun oneDeadServerKeepsActiveNodeOnTheUnstableLeash_STEP2() {
+    fun oneDeadServerNoLongerAffectsActiveNodeProbing() {
         val calm = simulate(12, 0, 60_000)
         val dead = simulate(12, 1, 60_000)
         val calmActive = calm.c.tierTotal(ProbeTier.ACTIVE)
         val deadActive = dead.c.tierTotal(ProbeTier.ACTIVE)
         val unstableMin = dead.c.factorTimeMs[1] / 60_000.0
-        // observed active-tier probes 87 -> 799 and ~57 of 120 min in the 0.75 bucket
-        assertTrue("active probes (screen off): $calmActive -> $deadActive", deadActive >= calmActive * 6)
-        assertTrue("minutes at factor 0.75: $unstableMin of 120", unstableMin >= 40.0)
+        // observed active-tier probes 87 -> 87 (was 87 -> 799) and ~0.5 of 120 min at factor 0.75 (was ~57)
+        assertTrue("active probes (screen off): $calmActive -> $deadActive", deadActive <= calmActive * 1.05)
+        assertTrue("minutes at factor 0.75: $unstableMin of 120", unstableMin < 1.0)
     }
 
-    /** STEP2 (2b): every probe failure of ANY node (also a dead one) restarts the 30 s instability window. */
+    /** Step 2b, required test 3: a single dead node no longer keeps the factor at 0.75. */
     @Test
-    fun deadServerFailuresAreWhatDriveTheUnstableFactor_STEP2() {
+    fun singleDeadNodeNoLongerKeepsTheFactorAtUnstable() {
         val sim = AutoSim()
-        val ids = listOf("n0", "n1", "dead")
         sim.model("n0", Models.ok(40)); sim.model("n1", Models.ok(60)); sim.model("dead", Models.dead())
-        sim.start(ids, "n0")
+        sim.start(listOf("n0", "n1", "dead"), "n0")
         sim.runFor(40 * 60_000L)
-        val shareUnstable = sim.core.counters.total.factorTimeMs[1].toDouble() / sim.core.counters.total.observedMs
-        assertTrue("share of time at 0.75 with one dead node: $shareUnstable", shareUnstable > 0.3)
+        val t = sim.core.counters.total
+        val share = t.factorTimeMs[1].toDouble() / t.observedMs
+        assertTrue("share of time at 0.75 with one dead node: $share (was > 0.3)", share < 0.02)   // only the 30 s after start
+        assertTrue("it reached the stable buckets", t.factorTimeMs[AutoCounters.factorBucket(3.0)] > 20 * 60_000L)
     }
 
-    // ---------------------------------------------------------------- COOLDOWN cadence
-    /** STEP2 (2c): a dead node is retried about once a minute, with the screen on or off. */
+    // ---------------------------------------------------------------- COOLDOWN cadence (Step 2c)
+    /** Step 2c: with the extended back-off a dead node is retried ~7-11x/hour with the screen on, a handful with it off. */
     @Test
-    fun cooldownCadenceIsAboutOncePerMinuteRegardlessOfScreen_STEP2() {
-        val on = simulate(12, 1).perDeadNodePerHour(2.0)
-        val off = simulate(12, 1, 60_000).perDeadNodePerHour(2.0)
-        // observed 58.5 / hour both (backoff ladder 1,2,5,10,30,60 s + ~4.5 s per timed-out probe)
-        assertTrue("screen on: $on probes/h", on in 54.0..62.0)
-        assertTrue("screen off: $off probes/h", off in 54.0..62.0)
+    fun cooldownCadenceIsBounded() {
+        val on = simulate(12, 1, hours = 6).perDeadNodePerHour(6.0)
+        val off = simulate(12, 1, 60_000, hours = 6).perDeadNodePerHour(6.0)
+        // observed (6 h): 7.5 / hour with the screen on (was 56.7), 0.5 / hour with the screen off (was 56.7)
+        assertTrue("screen on: $on probes/h", on in 4.0..12.0)
+        assertTrue("screen off: $off probes/h", off <= 4.0)
     }
 
     @Test
     fun cooldownProbesAreCountedAsTheirOwnKind() {
         val r = simulate(12, 1)
         val cooldown = r.c.probesByKind[ProbeKind.COOLDOWN.ordinal]
-        assertTrue("cooldown probes $cooldown", cooldown in 100..125)    // observed 114
+        assertTrue("cooldown probes $cooldown", cooldown in 12..30)    // observed 19 in 2 h (was 114)
         assertEquals(cooldown, r.c.tierTotal(ProbeTier.COOLDOWN))
     }
 
-    /** STEP2 (2c): the backoff ladder for the first trips. Must NOT change in Step 2. */
+    /** Step 2c(i): after the first six trips the wait keeps doubling up to 10 min (screen on, so only the back-off acts). */
+    @Test
+    fun backoffExtendsAfterTheListUpToTheCap() {
+        val sim = AutoSim()
+        sim.model("n0", Models.ok(40)); sim.model("d", Models.dead())
+        sim.start(listOf("n0", "d"), "n0")
+        sim.runFor(2 * 3_600_000L)
+        val trials = sim.probes.filter { it.guid == "d" && it.state == NodeState.COOLDOWN }
+        val gaps = trials.zipWithNext { a, b -> b.issuedAt - a.doneAt }
+        val expected = listOf(2_000L, 5_000L, 10_000L, 30_000L, 60_000L, 120_000L, 240_000L, 480_000L, 600_000L, 600_000L)
+        expected.forEachIndexed { i, e -> assertTrue("gap #$i = ${gaps.getOrNull(i)}, expected ~$e", (gaps.getOrNull(i) ?: -1L) in e..(e + 1_500)) }
+    }
+
+    /** The first trips of the back-off ladder (the list itself). Unchanged by Step 2. */
     @Test
     fun backoffLadderForTheFirstTrips() {
         val sim = AutoSim()
@@ -124,15 +138,6 @@ class ProbeCostCharacterizationTest {
         val gaps = cooldownProbes.zipWithNext { a, b -> b.issuedAt - a.doneAt }.take(5)
         val expected = listOf(2_000L, 5_000L, 10_000L, 30_000L, 60_000L)
         gaps.forEachIndexed { i, g -> assertTrue("gap #$i = $g, expected ~${expected[i]}", g in expected[i]..(expected[i] + 1_500)) }
-    }
-
-    // ---------------------------------------------------------------- network-wide detector fed by dead servers
-    /** STEP2 (finding): many dead servers failing in lock-step trip the network-wide detector, which resets every node. */
-    @Test
-    fun manyDeadServersRaiseNetworkWideDegradation_STEP2() {
-        val r = simulate(12, 10)
-        assertTrue("raised=${r.c.globalDegradationRaised}", r.c.globalDegradationRaised >= 3)     // observed 12 in 2 h
-        assertTrue("clear-path resets=${r.c.globalDegradationOther}", r.c.globalDegradationOther >= 1)
     }
 
     @Test

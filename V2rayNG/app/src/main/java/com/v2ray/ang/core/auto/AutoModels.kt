@@ -154,6 +154,12 @@ data class HealthCheckConfig(
     val screenOffActiveMultiplier: Double = 2.5,
     /** Active node, screen off and idle: nothing needs verifying until the screen comes on. */
     val screenOffIdleActiveMultiplier: Double = 8.0,
+    /**
+     * Step 2a: multiplier for the ACTIVE node when the screen is off, the node carries no traffic and the
+     * adaptive factor is "unstable" (0.75, i.e. not calm). The factor is floored at 1.0 there, so the interval is
+     * base(6 s) x 1.0 x 4.0 = 24 s instead of 4.5 s. Screen on / carrying traffic keeps the old, tight interval.
+     */
+    val screenOffIdleUnstableActiveMultiplier: Double = 4.0,
     /** Upper bound of the "network has been stable" slow-down for the active node while the screen is on. */
     val activeStableCap: Double = 1.5,
     val screenOffMultiplier: Double = 3.0,
@@ -211,6 +217,13 @@ data class StateConfig(
     val lossMinSamples: Int = 8,
     val cooldownMs: List<Long> = listOf(1_000, 2_000, 5_000, 10_000, 30_000, 60_000),
     val backoffResetAfterHealthyMs: Long = 60_000,
+    /**
+     * Step 2c(i): once the [cooldownMs] list is exhausted, every further trip of the same node multiplies the
+     * circuit-open wait by [cooldownExtendFactor], up to [cooldownCapMs] (60 s -> 120 -> 240 -> 480 -> 600 s).
+     * The first trips (the list itself) are unchanged.
+     */
+    val cooldownCapMs: Long = 600_000,
+    val cooldownExtendFactor: Double = 2.0,
 )
 
 data class ScoringParams(

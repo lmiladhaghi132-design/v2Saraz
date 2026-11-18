@@ -40,14 +40,27 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
 
     fun inChangeGrace(now: Long): Boolean = now - changeAt <= cfg.changeGraceMs
 
-    fun record(guid: String, now: Long, ok: Boolean, rtt: Double, baseline: Double) {
+    /**
+     * [eligible] = the probe came from the active node or a HOT/WARM standby that was healthy (see AutoCore.isSignalNode).
+     * Probes of dead / COOLDOWN / UNHEALTHY / EXCLUDED / cold / unproven nodes say something about THAT server, not about
+     * the user's network, so they are kept out of the failure side and the surge side entirely. The only exception: while the
+     * detector is degraded, a plain success of any node is kept as recovery evidence (without a baseline, so it can never
+     * count as a surge) so the existing clear logic is not starved after a real outage.
+     */
+    fun record(guid: String, now: Long, ok: Boolean, rtt: Double, baseline: Double, eligible: Boolean = true) {
         if (offline) return
+        if (!eligible && !(ok && degraded)) return
         val q = history.getOrPut(guid) { ArrayDeque() }
-        q.add(Obs(now, ok, rtt, baseline))
+        q.add(Obs(now, ok, rtt, if (eligible) baseline else Double.NaN))
         while (q.isNotEmpty() && now - q.first().at > cfg.windowMs) q.removeFirst()
     }
 
-    fun evaluate(now: Long): Boolean {
+    /**
+     * [eligibleNodes] = how many nodes can currently act as network witnesses (active + healthy HOT/WARM). Below
+     * cfg.minNodes the detector must not RAISE (too little evidence that it is not just a few servers). Thresholds,
+     * windows and the clear logic are unchanged.
+     */
+    fun evaluate(now: Long, eligibleNodes: Int = Int.MAX_VALUE): Boolean {
         if (offline) {
             val changed = degraded
             degraded = false
@@ -68,8 +81,11 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
         val surged = latest.values.count { it.ok && !it.baseline.isNaN() && it.rtt >= max(it.baseline * cfg.surgeFactor, it.baseline + cfg.surgeMinExtraMs) }
         val surgeRatio = surged.toDouble() / distinct
 
-        val shouldRaise = (failures >= minNodes && ratio >= cfg.outageFailureRatio && denseFailures) ||
-            (surged >= minNodes && surgeRatio >= cfg.surgeNodeRatio)
+        val canRaise = eligibleNodes >= cfg.minNodes
+        val shouldRaise = canRaise && (
+            (failures >= minNodes && ratio >= cfg.outageFailureRatio && denseFailures) ||
+                (surged >= minNodes && surgeRatio >= cfg.surgeNodeRatio)
+            )
         val shouldClear = ratio <= cfg.clearFailureRatio
 
         return if (!degraded && shouldRaise) {

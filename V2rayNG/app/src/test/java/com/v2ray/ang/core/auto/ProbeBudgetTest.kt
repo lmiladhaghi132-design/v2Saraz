@@ -90,20 +90,51 @@ class ProbeBudgetTest {
         assertTrue(t0.zipWithNext { a, b -> b - a }.all { it in 48_000L..49_000L })
     }
 
+    /** Screen ON: a COOLDOWN trial is outside the budget (unchanged). */
     @Test
-    fun cooldownNodesIgnoreTheBucketAndScreenState() {
+    fun cooldownNodesIgnoreTheBucketWhileTheScreenIsOn() {
         val cool = (0 until 5).map { Fixtures.cooldown("c$it") }
         val cold = (0 until 100).map { Fixtures.unknown("u$it") }
         val nodes = cool + cold
         val pool = Fixtures.poolOf(nodes, null)
         val sched = ProbeScheduler(cfg, Random(1))
-        val c = ctx(1.0, screenOn = false, powerSave = true)
-        // Drain the bucket first.
-        run(sched, cold, pool, c, 60)
+        val c = ctx(1.0, screenOn = true)
+        run(sched, cold, pool, c, 600)                       // drain the bucket completely
         val perNode = HashMap<String, Int>()
-        run(sched, nodes, pool, c, 100, startMs = 61_000) { _, g -> if (g.startsWith("c")) perNode.merge(g, 1, Int::plus) }
-        // Every poll with a free slot serves cooldown nodes first (rank 0): they are never deferred.
-        assertTrue("cooldown probes in 100 s with screen off, power save and an empty bucket: $perNode", perNode.values.all { it >= 30 })
+        run(sched, nodes, pool, c, 100, startMs = 601_000) { _, g -> if (g.startsWith("c")) perNode.merge(g, 1, Int::plus) }
+        // (this loop completes probes instantly, so the same two tied nodes win every poll; what matters is the total:)
+        val served = perNode.values.sum()
+        assertTrue("two cooldown trials per poll for 100 polls, no waiting for tokens: $perNode", served >= 190)
+    }
+
+    /** Step 2c(ii)+(iii): screen OFF: deferred by 360 s per node AND drawing from the shared bucket. */
+    @Test
+    fun cooldownNodesAreDeferredAndShareTheBucketWhileTheScreenIsOff() {
+        val cool = (0 until 10).map { Fixtures.cooldown("c$it") }
+        val nodes = cool
+        val pool = Fixtures.poolOf(nodes, null)
+        val sched = ProbeScheduler(cfg, Random(1))
+        val c = ctx(1.0, screenOn = false)
+        val times = HashMap<String, MutableList<Long>>()
+        val total = run(sched, nodes, pool, c, 3_600) { t, g -> times.getOrPut(g) { ArrayList() }.add(t) }
+        val gaps = times.values.flatMap { it.zipWithNext { a, b -> b - a } }
+        assertTrue("per-node spacing >= 360 s, got min ${gaps.minOrNull()}", gaps.all { it >= 359_000L })
+        // 10 nodes x (1 per 6 min) = 100/h would fit, but the shared bucket is 10 burst + 0.5/min = 40/h
+        assertTrue("$total probes in 1 h must respect the shared bucket (<= 41)", total <= 41)
+        assertTrue("and they were actually served: $total", total >= 30)
+    }
+
+    /** Step 2c(iii): with the screen off a COOLDOWN trial must not starve discovery of unproven nodes. */
+    @Test
+    fun cooldownIsServedLastWhileTheScreenIsOff() {
+        val cool = Fixtures.cooldown("c0")
+        val unk = Fixtures.unknown("u0")
+        val nodes = listOf(cool, unk)
+        val pool = Fixtures.poolOf(nodes, null)
+        val off = ProbeScheduler(cfg, Random(1)).pollDue(10_000, nodes, pool, ctx(1.0, screenOn = false), slots = 1)
+        assertEquals(listOf("u0" to false), off)
+        val on = ProbeScheduler(cfg, Random(1)).pollDue(10_000, nodes, pool, ctx(1.0, screenOn = true), slots = 1)
+        assertEquals(listOf("c0" to false), on)
     }
 
     @Test

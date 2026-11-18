@@ -86,6 +86,7 @@ object AutoPrefs {
                 carryingActiveMultiplier = h.dbl("carryingActiveMultiplier") ?: c.health.carryingActiveMultiplier,
                 idleActiveMultiplier = h.dbl("idleActiveMultiplier") ?: c.health.idleActiveMultiplier,
                 screenOffIdleActiveMultiplier = h.dbl("screenOffIdleActiveMultiplier") ?: c.health.screenOffIdleActiveMultiplier,
+                screenOffIdleUnstableActiveMultiplier = h.dbl("screenOffIdleUnstableActiveMultiplier") ?: c.health.screenOffIdleUnstableActiveMultiplier,
                 coldBudgetPerMin = h.dbl("coldBudgetPerMin") ?: c.health.coldBudgetPerMin,
                 coldBudgetScreenOffPerMin = h.dbl("coldBudgetScreenOffPerMin") ?: c.health.coldBudgetScreenOffPerMin,
                 coldBurst = h.int("coldBurst") ?: c.health.coldBurst,
@@ -106,6 +107,8 @@ object AutoPrefs {
                 lossMinSamples = s.int("lossMinSamples") ?: c.state.lossMinSamples,
                 backoffResetAfterHealthyMs = s.ms("backoffResetAfterHealthy") ?: c.state.backoffResetAfterHealthyMs,
                 cooldownMs = readDurationList(s, "cooldown") ?: c.state.cooldownMs,
+                cooldownCapMs = s.ms("cooldownCap") ?: c.state.cooldownCapMs,
+                cooldownExtendFactor = s.dbl("cooldownExtendFactor") ?: c.state.cooldownExtendFactor,
             ))
         }
 
@@ -220,6 +223,7 @@ object AutoPrefs {
             carryingActiveMultiplier = h0.carryingActiveMultiplier.coerceIn(1.0, 8.0),
             idleActiveMultiplier = h0.idleActiveMultiplier.coerceIn(1.0, 10.0),
             screenOffIdleActiveMultiplier = h0.screenOffIdleActiveMultiplier.coerceIn(1.0, 20.0),
+            screenOffIdleUnstableActiveMultiplier = h0.screenOffIdleUnstableActiveMultiplier.coerceIn(1.0, 20.0),
             coldBudgetPerMin = h0.coldBudgetPerMin.coerceIn(0.0, 30.0),
             coldBudgetScreenOffPerMin = h0.coldBudgetScreenOffPerMin.coerceIn(0.0, 10.0),
             coldBurst = h0.coldBurst.coerceIn(1, 64),
@@ -238,6 +242,8 @@ object AutoPrefs {
             lossMinSamples = st0.lossMinSamples.coerceIn(1, 100),
             cooldownMs = st0.cooldownMs.filter { it > 0 }.distinct().sorted().take(10).ifEmpty { StateConfig().cooldownMs },
             backoffResetAfterHealthyMs = st0.backoffResetAfterHealthyMs.coerceIn(5_000L, 24 * 60 * 60_000L),
+            cooldownCapMs = st0.cooldownCapMs.coerceIn(60_000L, 24 * 60 * 60_000L),
+            cooldownExtendFactor = st0.cooldownExtendFactor.coerceIn(1.0, 4.0),
         )
         val sc0 = input.scoring
         val sc = sc0.copy(

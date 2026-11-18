@@ -26,6 +26,15 @@ class AutoCore(
     /** guid -> time a failover asked for a priority verification probe (to tell FAILOVER_VERIFY from PRIORITY). */
     private val failoverVerifyRequestedAt = HashMap<String, Long>()
 
+    /**
+     * Step 2b: nodes that were network witnesses (active / healthy HOT / healthy WARM) when a network-wide degradation
+     * was handled. The handler resets them to UNKNOWN (roles are lost), but they were healthy before, so while they are
+     * UNKNOWN/CHECKING their probes still count as evidence about the network. Without this a sustained outage could not
+     * be re-detected after the reset, nodes would climb the back-off ladder and recovery after the outage would be slow.
+     * A node leaves the set when it is healthy again or its circuit opens. Dead servers are never in it.
+     */
+    private val signalMemory = HashSet<String>()
+
     var phase: AutoPhase = AutoPhase.IDLE
         private set
     private var screenOn = true
@@ -59,6 +68,7 @@ class AutoCore(
         wallNowMs: Long = now,
     ): List<AutoAction> {
         counters.begin(now)
+        signalMemory.clear()
         generation++
         phase = AutoPhase.DISCOVERING
         failoverVerifyRequestedAt.clear()
@@ -193,21 +203,27 @@ class AutoCore(
         val now = r.atMs
         val m = node.metrics
         val baseline = m.baselineRttMs()
-        probeOutcomes.add(now to r.ok)
-        while (probeOutcomes.size > 40) probeOutcomes.removeFirst()
+        // Step 2b: only probes of the active node and of healthy HOT/WARM contenders say anything about the user's network.
+        // Probes of dead / COOLDOWN / UNHEALTHY / EXCLUDED / cold / unproven nodes feed neither the failure ratio, nor the
+        // network-wide detector, nor lastInstabilityAt. Evaluated BEFORE the evidence changes the node's state.
+        val signal = isSignalNode(r.guid, node.state)
+        if (signal) {
+            probeOutcomes.add(now to r.ok)
+            while (probeOutcomes.size > 40) probeOutcomes.removeFirst()
+        }
 
         if (r.ok) {
             m.recordSuccess(r.rttMs ?: 0L, now)
-            net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline)
+            net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline, signal)
             record(node.machine.onEvidence(true, m, now, false), m)
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateVerified(r.guid)
         } else {
-            net.record(r.guid, now, false, 0.0, baseline)
-            if (net.evaluate(now)) onGlobalDegradation(now)
+            net.record(r.guid, now, false, 0.0, baseline, signal)
+            if (net.evaluate(now, signalNodeCount())) onGlobalDegradation(now)
             val suppress = net.suppressingFailures(now)
             if (!suppress) {
                 m.recordFailure(r.failure ?: FailureKind.TIMEOUT, now)
-                lastInstabilityAt = now
+                if (signal) lastInstabilityAt = now
                 record(node.machine.onEvidence(false, m, now, false), m)
             }
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateFailed(r.guid)
@@ -292,7 +308,7 @@ class AutoCore(
 
         for (n in nodes.values) record(n.machine.onTick(now), n.metrics)
         val wasGloballyDegraded = net.degraded
-        if (net.evaluate(now)) onGlobalDegradation(now)
+        if (net.evaluate(now, signalNodeCount())) onGlobalDegradation(now)
         else if (wasGloballyDegraded && !net.degraded) policy.startWarmup(now)
 
         pool.rebuild(nodes.values, scoring, config.strategy, conn.bestNode, config.failover.standbyCount, now)
@@ -411,6 +427,7 @@ class AutoCore(
 
     private fun onGlobalDegradation(now: Long) {
         counters.onGlobalDegradation(now, raised = net.degraded)
+        for (n in nodes.values) if (isSignalNode(n.guid, n.state)) signalMemory.add(n.guid)
         val since = net.degradedSince.takeIf { it > 0L } ?: now
         for (n in nodes.values) {
             if (n.machine.state != NodeState.UNKNOWN) {
@@ -464,7 +481,33 @@ class AutoCore(
     private fun record(c: StateChange?, @Suppress("UNUSED_PARAMETER") m: NodeMetrics) {
         if (c == null) return
         logState(c)
-        if (c.to == NodeState.DEGRADED || c.to == NodeState.UNHEALTHY) lastInstabilityAt = c.atMs
+        if (c.to == NodeState.HEALTHY || c.to == NodeState.UNHEALTHY) signalMemory.remove(c.guid)
+        // Step 2b: a dead / cold / unproven server tripping its own breaker is not instability of the connection.
+        if ((c.to == NodeState.DEGRADED || c.to == NodeState.UNHEALTHY) && isSignalRole(c.guid)) lastInstabilityAt = c.atMs
+    }
+
+    /** Role-based (as of the last pool rebuild, i.e. before the transition): the active node or a HOT/WARM standby. */
+    private fun isSignalRole(guid: String): Boolean {
+        if (guid == conn.bestNode) return true
+        val role = pool.roleOf(guid)
+        return role == NodeRole.HOT_STANDBY || role == NodeRole.WARM_STANDBY
+    }
+
+    /**
+     * Whether a probe result of [guid] (state BEFORE the result is applied) is evidence about the user's network:
+     * the active node (unless its circuit is open) or a HEALTHY HOT/WARM standby. Everything else is evidence about
+     * one server only.
+     */
+    private fun isSignalNode(guid: String, state: NodeState): Boolean =
+        if (guid == conn.bestNode) state != NodeState.UNHEALTHY && state != NodeState.COOLDOWN
+        else if (state == NodeState.HEALTHY) isSignalRole(guid)
+        else (state == NodeState.UNKNOWN || state == NodeState.CHECKING) && guid in signalMemory
+
+    /** How many nodes can currently act as network witnesses (the detector refuses to raise below its minimum). */
+    private fun signalNodeCount(): Int {
+        var n = 0
+        for (node in nodes.values) if (isSignalNode(node.guid, node.state)) n++
+        return n
     }
 
     private fun logState(c: StateChange) {

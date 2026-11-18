@@ -110,13 +110,31 @@ class ProbeIntervalTableTest {
         assertEquals(90_000, iv(n0, ctx(2.5, false, degraded = true)))
     }
 
-    /** STEP2 (2a): today the unstable factor disables ALL screen/idle multipliers for the active node. */
+    /** Step 2a: with the screen on, or while the node carries traffic, "unstable" keeps the tight 4.5 s leash. */
     @Test
-    fun activeUnstableIgnoresScreenAndIdle_STEP2() {
-        for (screenOn in listOf(true, false)) for (carrying in listOf(true, false)) for (ps in listOf(true, false)) {
-            val c = ctx(0.75, screenOn, if (carrying) setOf("n0") else emptySet(), powerSave = ps)
-            assertEquals("screenOn=$screenOn carrying=$carrying ps=$ps", 4_500, iv(n0, c))
+    fun activeUnstableScreenOnOrCarryingStaysTight() {
+        for (ps in listOf(true, false)) {
+            assertEquals(4_500, iv(n0, ctx(0.75, true, setOf("n0"), powerSave = ps)))
+            assertEquals(4_500, iv(n0, ctx(0.75, true, emptySet(), powerSave = ps)))
+            assertEquals(4_500, iv(n0, ctx(0.75, false, setOf("n0"), powerSave = ps)))   // screen off but carrying real traffic
         }
+    }
+
+    /** Step 2a: screen off + idle + unstable: never below base (factor floored at 1.0), x screenOffIdleUnstableActiveMultiplier (4.0). */
+    @Test
+    fun activeUnstableScreenOffIdleIsStretchedFromBase() {
+        assertEquals(4.0, cfg.screenOffIdleUnstableActiveMultiplier, 0.0)
+        for (ps in listOf(true, false)) assertEquals("ps=$ps", 24_000, iv(n0, ctx(0.75, false, emptySet(), powerSave = ps)))
+        assertTrue("never shorter than the 6 s base", iv(n0, ctx(0.75, false)) >= cfg.activeIntervalMs)
+        // the 0.5 change-grace factor is NOT "unstable": re-validation after a network change stays aggressive
+        assertEquals(3_000, iv(n0, ctx(0.5, false)))
+    }
+
+    /** Step 2a: the stretch is clamped by the tier max like everything else. */
+    @Test
+    fun activeUnstableStretchRespectsTierClamps() {
+        val big = ProbeScheduler(HealthCheckConfig(jitterFraction = 0.0, screenOffIdleUnstableActiveMultiplier = 20.0), Random(1))
+        assertEquals(90_000, big.intervalFor(n0, pool, ctx(0.75, false)))   // 120 s clamped to maxActiveMs
     }
 
     @Test
@@ -187,12 +205,23 @@ class ProbeIntervalTableTest {
         assertEquals(6_000, iv(unk, ctx(1.0, powerSave = true)))
     }
 
-    /** STEP2 (2c): COOLDOWN is always "due now": no screen / power-save / budget influence at all. */
+    /** Step 2c(ii): COOLDOWN is due as soon as its wait is over while the screen is on / the node carries traffic ... */
     @Test
-    fun cooldownIntervalIsZeroInEveryContext_STEP2() {
-        for (screenOn in listOf(true, false)) for (ps in listOf(true, false)) for (f in listOf(0.5, 0.75, 1.0, 3.0)) {
-            assertEquals(0, iv(cool, ctx(f, screenOn, powerSave = ps)))
+    fun cooldownIntervalIsZeroWithScreenOnOrCarrying() {
+        for (ps in listOf(true, false)) for (f in listOf(0.5, 0.75, 1.0, 3.0)) {
+            assertEquals(0, iv(cool, ctx(f, true, powerSave = ps)))
+            assertEquals(0, iv(cool, ctx(f, false, setOf("cool"), powerSave = ps)))
         }
+    }
+
+    /** ... and deferred by the cold-tier screen-off stretch (120 s x 3.0) when the screen is off and the node idle. */
+    @Test
+    fun cooldownIsDeferredByTheColdScreenOffStretch() {
+        for (ps in listOf(true, false)) for (f in listOf(0.5, 0.75, 1.0, 3.0)) {
+            assertEquals("f=$f ps=$ps", 360_000, iv(cool, ctx(f, false, powerSave = ps)))
+        }
+        val j = ProbeScheduler(HealthCheckConfig(), Random(42)).intervalFor(cool, pool, ctx(1.0, false))
+        assertTrue("$j within 360 s +/- 10%", j in 324_000L..396_000L)
     }
 
     @Test

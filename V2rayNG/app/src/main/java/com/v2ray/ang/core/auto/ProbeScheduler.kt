@@ -15,6 +15,9 @@ data class ProbeContext(
 enum class ProbeTier { ACTIVE, STANDBY, WARM, COLD, CHECKING, COOLDOWN }
 
 object AdaptiveProbing {
+    /** The "unstable" factor (recent failures / instability within 30 s). Named so the scheduler can tell it from the 0.5 change-grace factor. */
+    const val UNSTABLE_FACTOR = 0.75
+
     fun factor(
         globalDegraded: Boolean,
         inChangeGrace: Boolean,
@@ -23,7 +26,7 @@ object AdaptiveProbing {
     ): Double = when {
         globalDegraded -> 2.5
         inChangeGrace -> 0.5
-        recentFailureRatio >= 0.15 || sinceLastInstabilityMs < 30_000 -> 0.75
+        recentFailureRatio >= 0.15 || sinceLastInstabilityMs < 30_000 -> UNSTABLE_FACTOR
         sinceLastInstabilityMs >= 600_000 -> 3.0
         sinceLastInstabilityMs >= 180_000 -> 2.0
         sinceLastInstabilityMs >= 60_000 -> 1.5
@@ -78,8 +81,9 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
     }
 
     /** True when probing this node draws from the shared budget (it is not on the critical path). */
-    private fun budgeted(n: AutoNode, pool: CandidatePool): Boolean {
-        if (n.state == NodeState.COOLDOWN) return false
+    private fun budgeted(n: AutoNode, pool: CandidatePool, ctx: ProbeContext): Boolean {
+        // Step 2c(iii): with the screen on a COOLDOWN trial stays outside the budget (as before); with the screen off it draws a token.
+        if (n.state == NodeState.COOLDOWN) return !ctx.screenOn
         return when (pool.roleOf(n.guid)) {
             NodeRole.PRIMARY, NodeRole.HOT_STANDBY -> false
             else -> true
@@ -146,7 +150,7 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
             .mapNotNull { n ->
                 val last = lastDoneAt[n.guid]
                 val dueAt = if (last == null) now else last + intervalFor(n, pool, ctx)
-                if (dueAt <= now) Triple(n.guid, rank(pool.roleOf(n.guid), n.state), now - dueAt) else null
+                if (dueAt <= now) Triple(n.guid, rank(pool.roleOf(n.guid), n.state, ctx), now - dueAt) else null
             }
             .sortedWith(compareBy<Triple<String, Int, Long>> { it.second }.thenByDescending { it.third })
             .toList()
@@ -156,7 +160,7 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         for ((g, _, _) in due) {
             if (free <= 0) break
             val node = nodeMap[g] ?: continue
-            if (budgeted(node, pool)) {
+            if (budgeted(node, pool, ctx)) {
                 if (tokens < 1.0) continue
                 tokens -= 1.0
                 tokenDrawn.add(g)
@@ -182,7 +186,7 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
             if (n.guid in inFlight || n.machine.isCircuitOpen()) continue
             val last = lastDoneAt[n.guid]
             var wait = (if (last == null) now else last + intervalFor(n, pool, ctx)) - now
-            if (wait <= 0L && budgeted(n, pool)) wait = maxOf(wait, tokenWaitMs(now, ctx))
+            if (wait <= 0L && budgeted(n, pool, ctx)) wait = maxOf(wait, tokenWaitMs(now, ctx))
             best = minOf(best, wait)
         }
         return best.coerceAtLeast(0L)
@@ -205,10 +209,22 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         }
     }
 
+    /**
+     * Step 2c(ii): a COOLDOWN trial is due as soon as its circuit-open wait is over (0) while the screen is on or the
+     * node carries traffic. With the screen off and the node idle it is deferred by the cold-tier screen-off stretch
+     * (coldIntervalMs x screenOffMultiplier, jitter and cold min/max applied), counted from the node's last probe.
+     */
+    private fun cooldownIntervalFor(n: AutoNode, ctx: ProbeContext, carrying: Boolean): Long {
+        if (ctx.screenOn || carrying) return 0L
+        val seed = jitterSeed.getOrPut(n.guid) { rnd.nextDouble() }
+        val v = cfg.coldIntervalMs * cfg.screenOffMultiplier * (1.0 + (seed - 0.5) * 2.0 * cfg.jitterFraction)
+        return v.toLong().coerceIn(cfg.minColdMs, cfg.maxColdMs)
+    }
+
     fun intervalFor(n: AutoNode, pool: CandidatePool, ctx: ProbeContext): Long {
         val carrying = n.guid in ctx.carrying
         val tier = tierOf(n, pool, ctx)
-        if (tier == ProbeTier.COOLDOWN) return 0L
+        if (tier == ProbeTier.COOLDOWN) return cooldownIntervalFor(n, ctx, carrying)
         val base = when (tier) {
             ProbeTier.ACTIVE -> cfg.activeIntervalMs
             ProbeTier.STANDBY -> cfg.standbyIntervalMs
@@ -228,6 +244,10 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
             if (calm && !ctx.degraded) {
                 f = minOf(f, if (ctx.screenOn) (if (carrying) cfg.activeStableCap else 2.0) else 3.0)
             }
+            // Step 2a: "unstable" (0.75, not the 0.5 change-grace) must not make a node nobody is using, on a dark
+            // screen, get probed faster than its base interval. Screen on / carrying traffic keeps the tight interval.
+            val unstableIdleDark = !calm && ctx.factor >= AdaptiveProbing.UNSTABLE_FACTOR && !ctx.screenOn && !carrying
+            if (unstableIdleDark) f = f.coerceAtLeast(1.0)
             value = base * f
             if (calm) {
                 value *= when {
@@ -236,6 +256,8 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
                     !carrying -> cfg.idleActiveMultiplier
                     else -> cfg.carryingActiveMultiplier
                 }
+            } else if (unstableIdleDark) {
+                value *= cfg.screenOffIdleUnstableActiveMultiplier
             }
         } else {
             value = base * f
@@ -255,8 +277,10 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         return value.toLong().coerceIn(lo, hi)
     }
 
-    private fun rank(role: NodeRole, state: NodeState): Int = when {
-        state == NodeState.COOLDOWN -> 0
+    private fun rank(role: NodeRole, state: NodeState, ctx: ProbeContext): Int = when {
+        // Screen on: trial probes first, as before. Screen off they share the budget, so they go last and
+        // can never starve the discovery of unproven / cold nodes.
+        state == NodeState.COOLDOWN -> if (ctx.screenOn) 0 else 6
         role == NodeRole.PRIMARY -> 1
         role == NodeRole.HOT_STANDBY -> 2
         state == NodeState.UNKNOWN || state == NodeState.CHECKING -> 3

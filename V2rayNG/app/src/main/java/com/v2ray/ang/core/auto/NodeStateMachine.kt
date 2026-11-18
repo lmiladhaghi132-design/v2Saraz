@@ -112,9 +112,30 @@ class NodeStateMachine(val guid: String, private val cfg: StateConfig = StateCon
         return c
     }
 
+    /**
+     * Wait for trip number [level] (0-based). Levels inside [StateConfig.cooldownMs] are exactly the configured
+     * list (unchanged first trips). Beyond the list the last entry keeps growing by cooldownExtendFactor per trip,
+     * up to cooldownCapMs (never below the last list entry).
+     */
+    internal fun circuitOpenWaitMs(level: Int): Long {
+        val list = cfg.cooldownMs
+        val lastIndex = list.lastIndex
+        if (lastIndex < 0) return 60_000L
+        val lvl = level.coerceAtLeast(0)
+        if (lvl <= lastIndex) return list[lvl]
+        val last = list[lastIndex]
+        val cap = maxOf(cfg.cooldownCapMs, last)
+        var wait = last.toDouble()
+        for (i in 0 until (lvl - lastIndex)) {
+            wait *= cfg.cooldownExtendFactor
+            if (wait >= cap) return cap
+        }
+        return wait.toLong().coerceAtMost(cap)
+    }
+
     private fun trip(m: NodeMetrics, now: Long, reason: String): StateChange? {
-        val wait = cfg.cooldownMs.getOrElse(backoffLevel.coerceAtLeast(0).coerceAtMost(cfg.cooldownMs.lastIndex)) { 60_000L }
-        backoffLevel = (backoffLevel + 1).coerceAtMost(cfg.cooldownMs.size)
+        val wait = circuitOpenWaitMs(backoffLevel)
+        backoffLevel = (backoffLevel + 1).coerceAtMost(MAX_BACKOFF_LEVEL)
         cooldownUntil = now + wait
         m.noteDrop(now)
         return move(NodeState.UNHEALTHY, now, "$reason; circuit open for ${wait}ms")
@@ -129,4 +150,6 @@ class NodeStateMachine(val guid: String, private val cfg: StateConfig = StateCon
         if (to == NodeState.CHECKING) { checkingOk = 0; checkingFail = 0 }
         return change
     }
+
+    private companion object { const val MAX_BACKOFF_LEVEL = 64 }
 }
