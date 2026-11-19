@@ -17,6 +17,13 @@ class AutoCore(
     private val conn = ConnectionManager()
     private val passive = PassiveMonitor()
     private val probeTraffic = ProbeTrafficFilter(config.health)
+
+    /** Observability: the runtime sets this to the Auto logcat line writer. Never used for decisions. */
+    var logSink: ((String) -> Unit)? = null
+    private fun log(msg: String) { logSink?.invoke(msg) }
+
+    /** Numbers behind the pending ApplyBest (both nodes at decision time); logged when the switch is applied. */
+    private var pendingTrace: String = ""
     private val policy = PolicyEngine(config.switching)
     private val failover = FailoverManager(config.failover)
     private val net = NetworkConditionDetector(config.network)
@@ -238,7 +245,7 @@ class AutoCore(
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateVerified(r.guid)
         } else {
             net.record(r.guid, now, false, 0.0, baseline, signal)
-            if (net.evaluate(now, signalNodeCount())) onGlobalDegradation(now)
+            if (evaluateNetwork(now)) onGlobalDegradation(now)
             val suppress = net.suppressingFailures(now)
             if (!suppress) {
                 m.recordFailure(r.failure ?: FailureKind.TIMEOUT, now)
@@ -291,7 +298,9 @@ class AutoCore(
         val best = conn.bestNode
         if (wasIdle && best != null && !net.offline && real[best]?.let { it.upBytes > 0 || it.downBytes > 0 } == true) {
             val last = nodes[best]?.metrics?.lastSampleAt ?: 0L
-            if (now - last > 4_000L) requestPriority(best, PriorityCause.WAKE_ON_USE, now)
+            // Step 3b: screen on keeps the 4 s rule; screen off needs a really stale sample (see HealthCheckConfig).
+            val minAge = if (screenOn) 4_000L else config.health.wakeOnUseMinSampleAgeScreenOffMs
+            if (now - last > minAge) requestPriority(best, PriorityCause.WAKE_ON_USE, now)
         }
         for ((g, d) in perNode) {
             val node = nodes[g] ?: continue
@@ -315,9 +324,11 @@ class AutoCore(
             while (events.size > 20) events.removeFirst()
             policy.onSwitched(now)
             counters.onSwitchApplied(now, p.kind)
+            log("best node change: ${p.from ?: "<none>"} -> $guid kind=${p.kind} reason=\"${p.reason}\" | $pendingTrace")
             if (p.kind == SwitchKind.FAILOVER) { counters.onFailoverApplyResult(now, true); failover.onFinished(now); failoverCount++ }
             phase = AutoPhase.CONNECTED
         } else {
+            log("best node change FAILED to apply: ${p.from ?: "<none>"} -> $guid kind=${p.kind} | $pendingTrace")
             if (p.kind == SwitchKind.FAILOVER) { counters.onFailoverApplyResult(now, false); failover.cancel() }
             applyBackoffUntil = now + 2_000
             phase = AutoPhase.DEGRADED
@@ -344,7 +355,7 @@ class AutoCore(
 
         for (n in nodes.values) record(n.machine.onTick(now), n.metrics)
         val wasGloballyDegraded = net.degraded
-        if (net.evaluate(now, signalNodeCount())) onGlobalDegradation(now)
+        if (evaluateNetwork(now)) onGlobalDegradation(now)
         else if (wasGloballyDegraded && !net.degraded) policy.startWarmup(now)
 
         pool.rebuild(nodes.values, scoring, config.strategy, conn.bestNode, config.failover.standbyCount, now)
@@ -365,6 +376,7 @@ class AutoCore(
         } else {
             counters.advance(now, Double.NaN, screenOn, true)
         }
+        updatePoolGauge()
 
         if (phase == AutoPhase.PROBING && conn.bestNode != null && nodes[conn.bestNode]?.state == NodeState.HEALTHY) phase = AutoPhase.MONITORING
         if (phase == AutoPhase.CONNECTED && now - (lastSwitch?.atMs ?: now) > 2_000) phase = AutoPhase.MONITORING
@@ -417,12 +429,15 @@ class AutoCore(
             when (val step = failover.step(now, candidates)) {
                 is FailoverManager.Step.Switch -> {
                     pendingApply = AutoAction.ApplyBest(step.to, best, SwitchKind.FAILOVER, "${a.reason}; ${step.reason}")
+                    pendingTrace = "${traceNode("from", best, now)} | ${traceNode("to", step.to, now)} | failover failedCandidates=${a.failedCandidates.size}"
                     out.add(pendingApply!!)
                 }
                 is FailoverManager.Step.Verify -> step.guids.forEach { requestPriority(it, PriorityCause.FAILOVER_VERIFY, now) }
                 is FailoverManager.Step.Exhausted -> {
                     if (a.failedCandidates.size >= 2) {
+                        val wasDegraded = net.degraded
                         net.forceRaise(now)
+                        if (!wasDegraded) onDetectorFlip(now, false, signalNodeCount(), 0L)
                         onGlobalDegradation(now)
                     }
                     failover.rearm(now)
@@ -458,6 +473,7 @@ class AutoCore(
             val kind = if (verdict.initial) SwitchKind.INITIAL else SwitchKind.PERFORMANCE
             phase = AutoPhase.SELECTING
             pendingApply = AutoAction.ApplyBest(verdict.to, best, kind, verdict.reason)
+            pendingTrace = "${traceNode("from", best, now)} | ${traceNode("to", verdict.to, now)} | confirmations=${policy.confirmationCount} warmup=${policy.isWarmup(now)} disruptive=$disruptive"
             out.add(pendingApply!!)
         }
     }
@@ -466,15 +482,63 @@ class AutoCore(
         counters.onGlobalDegradation(now, raised = net.degraded)
         for (n in nodes.values) if (isSignalNode(n.guid, n.state)) signalMemory.add(n.guid)
         val since = net.degradedSince.takeIf { it > 0L } ?: now
+        var resets = 0
         for (n in nodes.values) {
             if (n.machine.state != NodeState.UNKNOWN) {
+                resets++
                 n.metrics.forgiveFailuresSince(since)
                 record(n.machine.resetForNetworkDegradation(now, "network-wide degradation; quality retained"), n.metrics)
             }
         }
+        counters.onNodesReset(now, raised = net.degraded, nodes = resets)
+        if (resets > 0) log("network-wide degradation handler: $resets node(s) reset to UNKNOWN (${if (net.degraded) "after a raise" else "detector already cleared"}), failover cancelled, policy reset + warmup")
         failover.cancel()
         policy.reset()
         policy.startWarmup(now)
+    }
+
+    /** evaluate() plus the observability and the one-off budget refill when it CLEARS. Behavior of the detector itself is untouched. */
+    private fun evaluateNetwork(now: Long): Boolean {
+        val was = net.degraded
+        val sinceBefore = net.degradedSince
+        val witnesses = signalNodeCount()
+        val r = net.evaluate(now, witnesses)
+        if (was != net.degraded) onDetectorFlip(now, was, witnesses, if (was) now - sinceBefore else 0L)
+        return r
+    }
+
+    private fun onDetectorFlip(now: Long, wasDegraded: Boolean, witnesses: Int, heldMs: Long) {
+        if (net.degraded) {
+            val numbers = if (net.lastRaiseSide == "failover-exhausted") "two failover candidates failed"
+            else "failures=${net.diagFailures}/${net.diagDistinct} ratio=${"%.2f".format(net.diagRatio)} dense=${net.diagDense} surged=${net.diagSurged}/${net.diagDistinct} surgeRatio=${"%.2f".format(net.diagSurgeRatio)}"
+            log("network-wide detector RAISED: side=${net.lastRaiseSide} $numbers witnesses=$witnesses (min ${config.network.minNodes})")
+        } else {
+            counters.onDetectorCleared(now)
+            log("network-wide detector CLEARED: reason=${net.lastClearReason} heldMs=$heldMs witnesses=$witnesses")
+            if (config.health.refillBurstOnDetectorClear && !net.offline) {
+                scheduler.refillBurst()
+                counters.onBurstRefillAfterClear(now)
+                log("probe budget refilled once after the clear (${config.health.coldBurst} tokens)")
+            }
+        }
+    }
+
+    private fun traceNode(label: String, guid: String?, now: Long): String {
+        val n = guid?.let { nodes[it] } ?: return "$label=<none>"
+        val r = rankedOf(n, now)
+        val sample = if (r.lastSampleAt > 0) "${(now - r.lastSampleAt) / 1000}s ago" else "never"
+        return "$label=${n.guid} lat=${"%.0f".format(r.effLatencyMs)}ms score=${"%.0f".format(r.score)} state=${r.state.name} healthy=${r.healthyForMs / 1000}s samples=${r.samples} lastSample=$sample"
+    }
+
+    private fun updatePoolGauge() {
+        var h = 0; var u = 0; var c = 0; var o = 0
+        for (n in nodes.values) when (n.state) {
+            NodeState.HEALTHY -> h++
+            NodeState.UNKNOWN -> u++
+            NodeState.CHECKING -> c++
+            else -> o++
+        }
+        counters.setPoolGauge(h, u, c, o)
     }
 
     /** Diagnostics only: classify and count a probe that is about to be launched. Must not influence decisions. */

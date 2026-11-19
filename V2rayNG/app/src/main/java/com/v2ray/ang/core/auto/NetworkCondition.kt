@@ -60,9 +60,24 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
      * cfg.minNodes the detector must not RAISE (too little evidence that it is not just a few servers). Thresholds,
      * windows and the clear logic are unchanged.
      */
+    // ---- observability only (Step 3b): numbers of the latest evaluation and why the state last flipped
+    var diagDistinct = 0; private set
+    var diagFailures = 0; private set
+    var diagRatio = 0.0; private set
+    var diagDense = false; private set
+    var diagSurged = 0; private set
+    var diagSurgeRatio = 0.0; private set
+    var diagEligible = 0; private set
+    /** "failure", "surge" or "failure+surge" for the last raise; "failover-exhausted" for forceRaise. */
+    var lastRaiseSide: String = ""; private set
+    /** Why the last clear happened. */
+    var lastClearReason: String = ""; private set
+
     fun evaluate(now: Long, eligibleNodes: Int = Int.MAX_VALUE): Boolean {
+        diagEligible = eligibleNodes
         if (offline) {
             val changed = degraded
+            if (changed) lastClearReason = "went offline"
             degraded = false
             degradedSince = 0L
             return changed
@@ -87,16 +102,23 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
                 (surged >= minNodes && surgeRatio >= cfg.surgeNodeRatio)
             )
         val shouldClear = ratio <= cfg.clearFailureRatio
+        diagDistinct = distinct; diagFailures = failures; diagRatio = ratio; diagDense = denseFailures
+        diagSurged = surged; diagSurgeRatio = surgeRatio
 
         return if (!degraded && shouldRaise) {
+            val failureSide = failures >= minNodes && ratio >= cfg.outageFailureRatio && denseFailures
+            val surgeSide = surged >= minNodes && surgeRatio >= cfg.surgeNodeRatio
+            lastRaiseSide = if (failureSide && surgeSide) "failure+surge" else if (failureSide) "failure" else "surge"
             degraded = true
             degradedSince = now
             true
         } else if (degraded && shouldClear && !inChangeGrace(now)) {
+            lastClearReason = "failure ratio ${"%.2f".format(ratio)} <= clear threshold ${cfg.clearFailureRatio}"
             degraded = false
             degradedSince = 0L
             false
         } else if (degraded && now - degradedSince > cfg.maxHoldMs && shouldClear) {
+            lastClearReason = "max hold exceeded, ratio ${"%.2f".format(ratio)}"
             degraded = false
             degradedSince = 0L
             false
@@ -104,6 +126,7 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
     }
 
     fun forceRaise(now: Long) {
+        if (!degraded) lastRaiseSide = "failover-exhausted"
         degraded = true
         if (degradedSince == 0L) degradedSince = now
     }
@@ -112,6 +135,7 @@ class NetworkConditionDetector(private val cfg: NetworkConfig = NetworkConfig())
 
     private fun clearIfNeeded(now: Long): Boolean {
         if (degraded && !inChangeGrace(now) && now - degradedSince > cfg.maxHoldMs) {
+            lastClearReason = "max hold exceeded, no recent probe evidence from enough nodes"
             degraded = false
             degradedSince = 0L
             return true

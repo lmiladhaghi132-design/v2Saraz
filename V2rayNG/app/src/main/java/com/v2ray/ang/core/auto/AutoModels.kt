@@ -190,6 +190,15 @@ data class HealthCheckConfig(
     val probeTrafficExtraBytes: Long = 2_048L,
     /** A probe "overlaps" a stats tick if it ran within this slack of the tick window (query/queue delay, split transfers). */
     val probeTrafficOverlapSlackMs: Long = 1_000L,
+    /**
+     * Step 3b: wake-on-use (real traffic after idle) asks for a priority probe of the active node only if its last sample is
+     * older than this. Screen ON keeps the fixed 4 s rule. Screen OFF uses this value (default 90 s = the longest calm
+     * screen-off active interval), so background chatter (DoT, push keep-alives) does not trigger a probe per burst.
+     * Failure re-checks, stall suspicion, screen-on and failover verification are not affected.
+     */
+    val wakeOnUseMinSampleAgeScreenOffMs: Long = 90_000L,
+    /** Step 3b: when the network-wide detector CLEARS, refill the probe budget once (up to coldBurst nodes get re-checked at once). */
+    val refillBurstOnDetectorClear: Boolean = true,
 )
 
 data class SwitchConfig(

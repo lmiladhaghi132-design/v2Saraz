@@ -25,6 +25,9 @@ class PolicyEngine(private val cfg: SwitchConfig = SwitchConfig()) {
     private var lastSwitchAt = Long.MIN_VALUE / 4
     private var warmupUntil = 0L
 
+    /** Observability only: confirmations counted for the current challenger. */
+    val confirmationCount: Int get() = confirmations
+
     fun startWarmup(now: Long) { warmupUntil = now + cfg.warmupMs }
     fun onSwitched(now: Long) { lastSwitchAt = now; clearPending() }
     fun reset() {

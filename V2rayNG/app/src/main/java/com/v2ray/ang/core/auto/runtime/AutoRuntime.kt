@@ -113,6 +113,8 @@ object AutoRuntime {
         }
         val ns = Session(service, groupGuid, AutoCore(cfg), NodeProber(service), publishLabel)
         ns.info = info
+        // Step 3b: best-node changes, detector raise/clear reasons and budget refills go to the same Auto log tag (observability only).
+        ns.core.logSink = { LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: $it") }
         ns.prober.setEndpoints(info.probePorts, info.probeAuth)
         session = ns
         // Real device state at session start (the pure core assumes screen on / no battery saver).

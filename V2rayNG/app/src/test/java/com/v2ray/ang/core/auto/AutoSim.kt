@@ -33,6 +33,10 @@ class AutoSim(
     var now = 0L
         private set
     val probes = ArrayList<ProbeRec>()
+
+    /** Lines the core wrote through its logSink (the same text AutoRuntime sends to logcat), prefixed with the fake time in s. */
+    val logLines = ArrayList<String>()
+    init { core.logSink = { logLines.add("[${now / 1000}s] $it") } }
     val applies = ArrayList<ApplyRec>()
     private val models = HashMap<String, Model>()
     private var default: Model = Models.ok(80)

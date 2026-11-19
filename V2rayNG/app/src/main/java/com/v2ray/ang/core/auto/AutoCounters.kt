@@ -76,6 +76,12 @@ class CounterSet {
     val switchesByKind = LongArray(SwitchKind.entries.size)
 
     /** Step 3: per-node stats ticks that overlapped a probe and were judged "probe only" (NOT counted as user activity). */
+    /** Step 3b: detector CLEARS (any reason), node resets caused by detector raises / by the other handler runs, and clear-time budget refills. */
+    var detectorClears = 0L
+    var nodeResetsOnRaise = 0L
+    var nodeResetsOnOther = 0L
+    var burstRefillsAfterClear = 0L
+
     var ticksIgnoredProbeOnly = 0L
     /** Total bytes (up+down) and probes of those ignored node-ticks: bytes / probes is an OBSERVED upper bound of one probe's size. */
     var probeOnlyTickBytes = 0L
@@ -192,6 +198,24 @@ class AutoCounters(
     fun onPriorityProbeIssued(now: Long, cause: PriorityCause) = each(now) { it.priorityProbesByCause[cause.ordinal]++ }
 
     fun onProbeOutcome(now: Long, outcome: ProbeOutcome) = each(now) { it.outcomes[outcome.ordinal]++ }
+
+    fun onDetectorCleared(now: Long) = each(now) { it.detectorClears++ }
+
+    fun onNodesReset(now: Long, raised: Boolean, nodes: Int) = each(now) { if (raised) it.nodeResetsOnRaise += nodes else it.nodeResetsOnOther += nodes }
+
+    fun onBurstRefillAfterClear(now: Long) = each(now) { it.burstRefillsAfterClear++ }
+
+    // ---- gauge (current value, not cumulative): how many nodes are in which state right now
+    var poolHealthy = 0; private set
+    var poolUnknown = 0; private set
+    var poolChecking = 0; private set
+    var poolOther = 0; private set
+
+    fun setPoolGauge(healthy: Int, unknown: Int, checking: Int, other: Int) {
+        poolHealthy = healthy; poolUnknown = unknown; poolChecking = checking; poolOther = other
+    }
+
+    private fun poolGauge() = "healthy=$poolHealthy unknown=$poolUnknown checking=$poolChecking other=$poolOther"
 
     fun onDispatchSkipped(now: Long) = each(now) { it.dispatchSkipped++ }
 
@@ -337,10 +361,10 @@ class AutoCounters(
     fun summaryLine(now: Long): String {
         val t = total
         val d = day(now)
-        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
+        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | pool[${poolGauge()}] | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
             "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | prio[${causes(t.priorityProbesByCause)}] req[${causes(t.priorityRequestsByCause)}] | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
             "snapshots=${t.snapshotWrites}w/${t.snapshotNodeEntries}n | failover[${failover(t)}] | " +
-            "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} | " +
+            "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} cleared=${t.detectorClears} nodeResets raise/other=${t.nodeResetsOnRaise}/${t.nodeResetsOnOther} refillAfterClear=${t.burstRefillsAfterClear} | " +
             "probeTicks ignored=${t.ticksIgnoredProbeOnly} keptReal=${t.ticksProbeOverlapReal} obsB/probe(avg/max)=${probeOnlyAvg(t)}/${t.probeOnlyTickMaxBytesPerProbe} | " +
             "time[screenOff=${fmtDur(t.screenOffMs)} offline=${fmtDur(t.offlineMs)}${factorTimes(t)}] | " +
             "today probes=${d.probes} | bytes~${fmtBytes(estimatedBytes(t.probes))}(est, ${estimatedProbeBytes}B/probe)"
@@ -364,10 +388,11 @@ class AutoCounters(
             sb.append("  failover ${failover(c)} switches[${SwitchKind.entries.joinToString(",") { "${it.name.lowercase()}=${c.switchesByKind[it.ordinal]}" }}]\n")
             sb.append("  probeTicks ignoredAsProbeOnly=${c.ticksIgnoredProbeOnly} keptAsRealOverlap=${c.ticksProbeOverlapReal} " +
                 "observedBytesPerProbe avg/max=${probeOnlyAvg(c)}/${c.probeOnlyTickMaxBytesPerProbe} (observed in ignored ticks; includes any user bytes in them)\n")
-            sb.append("  globalDegradation raised=${c.globalDegradationRaised} otherResets=${c.globalDegradationOther}\n")
+            sb.append("  globalDegradation raised=${c.globalDegradationRaised} otherResets=${c.globalDegradationOther} cleared=${c.detectorClears} nodeResets(raise/other)=${c.nodeResetsOnRaise}/${c.nodeResetsOnOther} burstRefillsAfterClear=${c.burstRefillsAfterClear}\n")
             sb.append("  time observed=${fmtDur(c.observedMs)} screenOff=${fmtDur(c.screenOffMs)} offline=${fmtDur(c.offlineMs)}${factorTimes(c)}\n")
             sb.append("  estimated probe traffic ~${fmtBytes(estimatedBytes(c.probes))} (ESTIMATE: ${c.probes} probes x ${estimatedProbeBytes} B; not measured)\n")
         }
+        sb.append("pool now: ${poolGauge()}\n")
         block("== since start (observed ${fmtDur(total.observedMs)}) ==", total)
         for ((idx, c) in retainedDays()) block("== day $idx${if (idx == dayIndex(now)) " (current)" else ""} ==", c)
         return sb.toString().trimEnd()

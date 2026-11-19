@@ -96,6 +96,8 @@ object AutoPrefs {
                 probeTrafficMarginFactor = h.dbl("probeTrafficMarginFactor") ?: c.health.probeTrafficMarginFactor,
                 probeTrafficExtraBytes = h.dbl("probeTrafficExtraBytes")?.toLong() ?: c.health.probeTrafficExtraBytes,
                 probeTrafficOverlapSlackMs = h.ms("probeTrafficOverlapSlack") ?: c.health.probeTrafficOverlapSlackMs,
+                wakeOnUseMinSampleAgeScreenOffMs = h.ms("wakeOnUseMinSampleAgeScreenOff") ?: c.health.wakeOnUseMinSampleAgeScreenOffMs,
+                refillBurstOnDetectorClear = h.bool("refillBurstOnDetectorClear") ?: c.health.refillBurstOnDetectorClear,
             ))
         }
 
@@ -236,6 +238,7 @@ object AutoPrefs {
             probeTrafficMarginFactor = h0.probeTrafficMarginFactor.coerceIn(1.0, 10.0),
             probeTrafficExtraBytes = h0.probeTrafficExtraBytes.coerceIn(0L, 1_000_000L),
             probeTrafficOverlapSlackMs = h0.probeTrafficOverlapSlackMs.coerceIn(0L, 10_000L),
+            wakeOnUseMinSampleAgeScreenOffMs = h0.wakeOnUseMinSampleAgeScreenOffMs.coerceIn(4_000L, 600_000L),
         )
         val st0 = input.state
         val st = st0.copy(
