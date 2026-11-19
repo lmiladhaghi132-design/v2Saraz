@@ -15,6 +15,30 @@ enum class ProbeKind {
     COOLDOWN,
 }
 
+/**
+ * Why an out-of-schedule (priority) probe was requested. One probe is attributed to ONE cause: if several requests for the
+ * same node coincide before the probe is issued, the first one wins (a FAILOVER_VERIFY request always takes over).
+ */
+enum class PriorityCause {
+    /** Real traffic started after an idle period and the node's last sample is older than 4 s. */
+    WAKE_ON_USE,
+
+    /** Passive monitor: data goes up, nothing comes back (suspected black hole). */
+    STALL_SUSPECT,
+
+    /** The active node just failed a probe: immediate second opinion. */
+    FAILURE_RECHECK,
+
+    /** The screen turned on: revalidate the active node at once. */
+    SCREEN_ON,
+
+    /** A failover asked for a fresh sample of a candidate. */
+    FAILOVER_VERIFY,
+
+    /** Priority probe without a recorded cause (request older than the priority expiry). Should stay 0. */
+    OTHER,
+}
+
 /** Result of a probe as seen by the core. FailureKind names are reused; STALE_DROPPED = result ignored (old generation / offline). */
 enum class ProbeOutcome { OK, TIMEOUT, REFUSED, RESET, HANDSHAKE, LOSS_SPIKE, ABORTED, LOCAL_ERROR, STALE_DROPPED }
 
@@ -26,6 +50,12 @@ class CounterSet {
     var probes = 0L
     val probesByRole = LongArray(NodeRole.entries.size)
     val probesByKind = LongArray(ProbeKind.entries.size)
+
+    /** Priority probes ISSUED per cause (sums to probesByKind[PRIORITY] + probesByKind[FAILOVER_VERIFY]). */
+    val priorityProbesByCause = LongArray(PriorityCause.entries.size)
+
+    /** Priority REQUESTS per cause (a request is dropped if the node is already being probed, and coalesced with others). */
+    val priorityRequestsByCause = LongArray(PriorityCause.entries.size)
 
     /** [tier][kind] */
     val probesByTierKind = Array(ProbeTier.entries.size) { LongArray(ProbeKind.entries.size) }
@@ -157,6 +187,10 @@ class AutoCounters(
         if (drewToken) it.probesDrewToken++
     }
 
+    fun onPriorityRequested(now: Long, cause: PriorityCause) = each(now) { it.priorityRequestsByCause[cause.ordinal]++ }
+
+    fun onPriorityProbeIssued(now: Long, cause: PriorityCause) = each(now) { it.priorityProbesByCause[cause.ordinal]++ }
+
     fun onProbeOutcome(now: Long, outcome: ProbeOutcome) = each(now) { it.outcomes[outcome.ordinal]++ }
 
     fun onDispatchSkipped(now: Long) = each(now) { it.dispatchSkipped++ }
@@ -279,6 +313,18 @@ class AutoCounters(
             "local=${o[ProbeOutcome.LOCAL_ERROR.ordinal]} stale=${o[ProbeOutcome.STALE_DROPPED.ordinal]}"
     }
 
+    private fun causes(a: LongArray): String =
+        PriorityCause.entries.joinToString(" ") { "${causeLabel(it)}=${a[it.ordinal]}" }
+
+    private fun causeLabel(c: PriorityCause) = when (c) {
+        PriorityCause.WAKE_ON_USE -> "wake"
+        PriorityCause.STALL_SUSPECT -> "stall"
+        PriorityCause.FAILURE_RECHECK -> "recheck"
+        PriorityCause.SCREEN_ON -> "screenOn"
+        PriorityCause.FAILOVER_VERIFY -> "verify"
+        PriorityCause.OTHER -> "other"
+    }
+
     private fun probeOnlyAvg(c: CounterSet): Long = if (c.probeOnlyTickProbes > 0) c.probeOnlyTickBytes / c.probeOnlyTickProbes else -1L
 
     private fun failover(c: CounterSet): String {
@@ -292,7 +338,7 @@ class AutoCounters(
         val t = total
         val d = day(now)
         return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
-            "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
+            "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | prio[${causes(t.priorityProbesByCause)}] req[${causes(t.priorityRequestsByCause)}] | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
             "snapshots=${t.snapshotWrites}w/${t.snapshotNodeEntries}n | failover[${failover(t)}] | " +
             "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} | " +
             "probeTicks ignored=${t.ticksIgnoredProbeOnly} keptReal=${t.ticksProbeOverlapReal} obsB/probe(avg/max)=${probeOnlyAvg(t)}/${t.probeOnlyTickMaxBytesPerProbe} | " +
@@ -308,6 +354,7 @@ class AutoCounters(
             sb.append("  probes=${c.probes} byRole[")
                 .append(NodeRole.entries.joinToString(",") { "${it.name.take(4)}=${c.probesByRole[it.ordinal]}" }).append("]\n")
             sb.append("  byKind[${kinds(c)}] screenOff=${c.probesScreenOff} drewToken=${c.probesDrewToken}\n")
+            sb.append("  priority probes by cause [${causes(c.priorityProbesByCause)}]  requests [${causes(c.priorityRequestsByCause)}]\n")
             for (t in ProbeTier.entries) {
                 val row = c.probesByTierKind[t.ordinal]
                 if (row.sum() > 0) sb.append("  tier ${t.name}: ").append(ProbeKind.entries.joinToString(" ") { "${it.name.lowercase()}=${row[it.ordinal]}" }).append('\n')

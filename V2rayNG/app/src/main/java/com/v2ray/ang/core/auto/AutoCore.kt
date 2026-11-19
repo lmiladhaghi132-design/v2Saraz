@@ -3,8 +3,8 @@ package com.v2ray.ang.core.auto
 import kotlin.random.Random
 
 /** Pure decision engine for Auto. Android/Xray I/O is performed by AutoRuntime. */
-/** A priority probe issued within this long after a failover asked for it is counted as FAILOVER_VERIFY (matches the scheduler's priority expiry). */
-private const val FAILOVER_VERIFY_ATTRIBUTION_MS = 15_000L
+/** A priority request older than this is not attributed to its cause (matches the scheduler's priority expiry). */
+private const val PRIORITY_CAUSE_EXPIRY_MS = 15_000L
 
 class AutoCore(
     val config: AutoConfig,
@@ -24,8 +24,18 @@ class AutoCore(
     /** Debug counters (in-memory, not persisted). Read from the runtime's 30 s log and the debug dump. */
     val counters = AutoCounters(config.health.estimatedProbeBytes)
 
-    /** guid -> time a failover asked for a priority verification probe (to tell FAILOVER_VERIFY from PRIORITY). */
-    private val failoverVerifyRequestedAt = HashMap<String, Long>()
+    /** guid -> why (and when) a priority probe was requested; consumed when that probe is issued. Diagnostics only. */
+    private class PendingCause(var cause: PriorityCause, var at: Long)
+    private val pendingCause = HashMap<String, PendingCause>()
+
+    /** Same as scheduler.requestPriority, plus the cause bookkeeping for the counters. Behavior is identical. */
+    private fun requestPriority(guid: String, cause: PriorityCause, now: Long) {
+        scheduler.requestPriority(guid, now)
+        counters.onPriorityRequested(now, cause)
+        val p = pendingCause[guid]
+        if (p == null) pendingCause[guid] = PendingCause(cause, now)
+        else if (now - p.at > PRIORITY_CAUSE_EXPIRY_MS || cause == PriorityCause.FAILOVER_VERIFY) { p.cause = cause; p.at = now }
+    }
 
     /**
      * Step 2b: nodes that were network witnesses (active / healthy HOT / healthy WARM) when a network-wide degradation
@@ -77,7 +87,7 @@ class AutoCore(
         probeTraffic.clear()
         generation++
         phase = AutoPhase.DISCOVERING
-        failoverVerifyRequestedAt.clear()
+        pendingCause.clear()
         screenOn = true
         powerSave = false
         disruptive = false
@@ -113,7 +123,7 @@ class AutoCore(
         screenOn = on
         // While the screen was off almost nothing was verified. The moment the user is back,
         // re-verify the node in use right away instead of waiting out a stretched interval.
-        if (on && !wasOn && !net.offline) conn.bestNode?.let { scheduler.requestPriority(it, now) }
+        if (on && !wasOn && !net.offline) conn.bestNode?.let { requestPriority(it, PriorityCause.SCREEN_ON, now) }
         return drive(now)
     }
 
@@ -236,7 +246,7 @@ class AutoCore(
                 record(node.machine.onEvidence(false, m, now, false), m)
             }
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateFailed(r.guid)
-            if (r.guid == conn.bestNode && !suppress) scheduler.requestPriority(r.guid, now)
+            if (r.guid == conn.bestNode && !suppress) requestPriority(r.guid, PriorityCause.FAILURE_RECHECK, now)
         }
         return drive(now)
     }
@@ -281,14 +291,14 @@ class AutoCore(
         val best = conn.bestNode
         if (wasIdle && best != null && !net.offline && real[best]?.let { it.upBytes > 0 || it.downBytes > 0 } == true) {
             val last = nodes[best]?.metrics?.lastSampleAt ?: 0L
-            if (now - last > 4_000L) scheduler.requestPriority(best, now)
+            if (now - last > 4_000L) requestPriority(best, PriorityCause.WAKE_ON_USE, now)
         }
         for ((g, d) in perNode) {
             val node = nodes[g] ?: continue
             if (real === perNode || real.containsKey(g)) conn.recordTraffic(g, d, now)
             val o = passive.observe(g, d, tickMs, now)
             o.throughputKbps?.let { node.metrics.recordThroughput(it, now) }
-            if (o.stallSuspected && node.state != NodeState.UNHEALTHY) scheduler.requestPriority(g, now)
+            if (o.stallSuspected && node.state != NodeState.UNHEALTHY) requestPriority(g, PriorityCause.STALL_SUSPECT, now)
         }
         return drive(now)
     }
@@ -409,7 +419,7 @@ class AutoCore(
                     pendingApply = AutoAction.ApplyBest(step.to, best, SwitchKind.FAILOVER, "${a.reason}; ${step.reason}")
                     out.add(pendingApply!!)
                 }
-                is FailoverManager.Step.Verify -> step.guids.forEach { scheduler.requestPriority(it, now); failoverVerifyRequestedAt[it] = now }
+                is FailoverManager.Step.Verify -> step.guids.forEach { requestPriority(it, PriorityCause.FAILOVER_VERIFY, now) }
                 is FailoverManager.Step.Exhausted -> {
                     if (a.failedCandidates.size >= 2) {
                         net.forceRaise(now)
@@ -472,8 +482,10 @@ class AutoCore(
         val node = nodes[guid] ?: return
         val kind = when {
             priority -> {
-                val asked = failoverVerifyRequestedAt.remove(guid)
-                if (asked != null && now - asked <= FAILOVER_VERIFY_ATTRIBUTION_MS) ProbeKind.FAILOVER_VERIFY else ProbeKind.PRIORITY
+                val p = pendingCause.remove(guid)
+                val cause = if (p != null && now - p.at <= PRIORITY_CAUSE_EXPIRY_MS) p.cause else PriorityCause.OTHER
+                counters.onPriorityProbeIssued(now, cause)
+                if (cause == PriorityCause.FAILOVER_VERIFY) ProbeKind.FAILOVER_VERIFY else ProbeKind.PRIORITY
             }
             node.state == NodeState.COOLDOWN -> ProbeKind.COOLDOWN
             else -> ProbeKind.SCHEDULED
