@@ -62,8 +62,9 @@ class ObservabilityTest {
     }
 
     // ---------------------------------------------------------------- detector raise / clear
-    private fun outage(restoreAfterMs: Long = 60_000): AutoSim {
-        val sim = AutoSim()
+    /** [keepHealthy] = false pins the Step 3b behaviour (reset every node on a raise) for the tests that document it. */
+    private fun outage(restoreAfterMs: Long = 60_000, keepHealthy: Boolean = true): AutoSim {
+        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = keepHealthy)))
         val ids = (0 until 12).map { "n$it" }
         val t0 = 10 * 60_000L
         ids.forEach { g -> sim.model(g, AutoSim.Model { _, issued, timeout -> if (issued in t0 until t0 + restoreAfterMs) AutoSim.Resp(timeout, null, FailureKind.TIMEOUT) else AutoSim.Resp(60, 60, null) }) }
@@ -96,7 +97,7 @@ class ObservabilityTest {
 
     @Test
     fun theHandlerLogsHowManyNodesItReset() {
-        val sim = outage()
+        val sim = outage(keepHealthy = false)       // Step 3b semantics: every node is reset
         val h = lines(sim, "network-wide degradation handler:")
         assertTrue(sim.logLines.toString(), h.isNotEmpty())
         assertTrue(h[0], Regex("handler: [0-9]+ node\\(s\\) reset to UNKNOWN").containsMatchIn(h[0]))
@@ -142,7 +143,7 @@ class ObservabilityTest {
 
     @Test
     fun poolGaugeShowsTheCollapseAndTheSlowRecoveryAfterADetectorReset() {
-        val sim = AutoSim()
+        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = false)))   // Step 3b semantics: the pool collapses
         val ids = (0 until 39).map { "n$it" }
         val t0 = 25 * 60_000L
         ids.forEach { g -> sim.model(g, AutoSim.Model { _, issued, timeout -> if (issued in t0 until t0 + 30_000) AutoSim.Resp(timeout, null, FailureKind.TIMEOUT) else AutoSim.Resp(60, 60, null) }) }

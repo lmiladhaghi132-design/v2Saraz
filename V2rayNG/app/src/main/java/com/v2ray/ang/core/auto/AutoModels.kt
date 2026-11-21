@@ -199,6 +199,14 @@ data class HealthCheckConfig(
     val wakeOnUseMinSampleAgeScreenOffMs: Long = 90_000L,
     /** Step 3b: when the network-wide detector CLEARS, refill the probe budget once (up to coldBurst nodes get re-checked at once). */
     val refillBurstOnDetectorClear: Boolean = true,
+    /**
+     * Step 4b: on a network-wide detector RAISE, nodes that were HEALTHY keep their state and metrics but are marked
+     * "needs revalidation" (their samples do not count as fresh: failover verifies them, the policy does not promote them
+     * until they produced a new sample, and their first failed probe demotes them at once). Nodes in any other state are
+     * reset to UNKNOWN as before. The handler also no longer resets nodes a second time when the detector clears via the
+     * max-hold / no-evidence path. false = exactly the previous behavior.
+     */
+    val keepHealthyOnGlobalDegradation: Boolean = true,
 )
 
 data class SwitchConfig(
@@ -214,6 +222,14 @@ data class SwitchConfig(
     val disruptiveImprovementFactor: Double = 2.0,
     val disruptiveExtraConfirmations: Int = 2,
     val disruptiveDwellFactor: Double = 3.0,
+    /**
+     * Step 4a: policy hardening. (1) a confirmation counts only if BOTH the active node and the challenger produced a
+     * sample after the previous confirmation (event time alone never advances it); (2) during warmup a PERFORMANCE
+     * switch needs at least [hardenedWarmupDwellMs] since the previous switch (INITIAL and FAILOVER switches themselves stay
+     * immediate). All thresholds and counts above are unchanged. false = exactly the previous behavior.
+     */
+    val policyHardeningEnabled: Boolean = true,
+    val hardenedWarmupDwellMs: Long = 15_000,
 )
 
 data class FailoverConfig(

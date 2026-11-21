@@ -3,6 +3,12 @@ package com.v2ray.ang.core.auto
 /** Everything the core tracks about one server. */
 class AutoNode(val guid: String, val metrics: NodeMetrics, val machine: NodeStateMachine) {
     val state: NodeState get() = machine.state
+
+    /**
+     * Step 4b: the node was HEALTHY when a network-wide degradation hit and was kept as is. Its pre-event samples must not be
+     * trusted: it ranks with lastSampleAt = 0 (never "fresh" for failover, no policy confirmations) until a new probe result arrives.
+     */
+    var needsRevalidation: Boolean = false
 }
 
 /** A node as seen by the ranking / policy / failover logic. */
@@ -54,7 +60,7 @@ class CandidatePool {
                 state = n.state,
                 healthyForMs = if (n.machine.healthySince > 0) now - n.machine.healthySince else 0L,
                 samples = n.metrics.sampleCount,
-                lastSampleAt = n.metrics.lastSampleAt,
+                lastSampleAt = if (n.needsRevalidation) 0L else n.metrics.lastSampleAt,
                 lastOutcomeOk = n.metrics.lastOutcomeOk,
                 failedFirstChecks = n.machine.failedFirstChecks,
             )

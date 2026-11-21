@@ -15,7 +15,7 @@ class RefillOnClearTest {
 
     /** 39 servers (30 good, 9 dead), screen off from minute 10, a short total outage at minute 25 -> one raise + one clear. */
     private fun scenario(refill: Boolean, withEvent: Boolean = true): Result {
-        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, refillBurstOnDetectorClear = refill)))
+        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, refillBurstOnDetectorClear = refill, keepHealthyOnGlobalDegradation = false)))
         val ids = (0 until 39).map { "n$it" }
         val t0 = 25 * 60_000L
         ids.forEachIndexed { i, g ->
@@ -33,7 +33,7 @@ class RefillOnClearTest {
     /** Re-runs the scenario up to [t] and returns the number of HEALTHY nodes (the sim is deterministic). */
     private object Probe {
         fun healthyAt(refill: Boolean, t: Long): Int {
-            val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, refillBurstOnDetectorClear = refill)))
+            val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, refillBurstOnDetectorClear = refill, keepHealthyOnGlobalDegradation = false)))
             val ids = (0 until 39).map { "n$it" }
             val t0 = 25 * 60_000L
             ids.forEachIndexed { i, g ->

@@ -239,6 +239,7 @@ class AutoCore(
         }
 
         if (r.ok) {
+            if (node.needsRevalidation) { node.needsRevalidation = false; counters.onRevalidated(now) }
             m.recordSuccess(r.rttMs ?: 0L, now)
             net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline, signal)
             record(node.machine.onEvidence(true, m, now, false), m)
@@ -248,6 +249,13 @@ class AutoCore(
             if (evaluateNetwork(now)) onGlobalDegradation(now)
             val suppress = net.suppressingFailures(now)
             if (!suppress) {
+                if (node.needsRevalidation) {
+                    // Step 4b: this node was kept HEALTHY across a network-wide degradation; its first real probe failed, so it is not
+                    // trusted any more: back to UNKNOWN, then the normal unproven path (CHECKING ... UNHEALTHY) takes over.
+                    node.needsRevalidation = false
+                    counters.onRevalidationDemotion(now)
+                    record(node.machine.resetForNetworkDegradation(now, "first probe after the network-wide degradation failed; not trusted"), m)
+                }
                 m.recordFailure(r.failure ?: FailureKind.TIMEOUT, now)
                 if (signal) lastInstabilityAt = now
                 record(node.machine.onEvidence(false, m, now, false), m)
@@ -455,6 +463,7 @@ class AutoCore(
         val challenger = ranked
             .asSequence()
             .filter { it.guid != best }
+            .filter { nodes[it.guid]?.needsRevalidation != true }       // Step 4b: not promoted on pre-event samples
             .filter { it.healthyForMs >= minHealthy && it.samples >= minSamples && it.lastOutcomeOk }
             .firstOrNull()
         val bestRanked = bestNode?.let { rankedOf(it, now) }
@@ -479,19 +488,36 @@ class AutoCore(
     }
 
     private fun onGlobalDegradation(now: Long) {
+        val keep = config.health.keepHealthyOnGlobalDegradation
+        if (keep && !net.degraded) {
+            // Step 4b: the detector CLEARED via the max-hold / no-evidence path. Like the normal clear it only restarts the warmup;
+            // nodes are not reset a second time (they were handled when the detector raised).
+            log("network-wide detector cleared (no-evidence path): nodes are NOT reset again, warmup restarted")
+            policy.startWarmup(now)
+            return
+        }
         counters.onGlobalDegradation(now, raised = net.degraded)
         for (n in nodes.values) if (isSignalNode(n.guid, n.state)) signalMemory.add(n.guid)
         val since = net.degradedSince.takeIf { it > 0L } ?: now
         var resets = 0
+        var kept = 0
         for (n in nodes.values) {
             if (n.machine.state != NodeState.UNKNOWN) {
-                resets++
                 n.metrics.forgiveFailuresSince(since)
+                if (keep && n.machine.state == NodeState.HEALTHY) {
+                    // Step 4b: keep state and metrics, but do not trust the pre-event samples any more.
+                    n.needsRevalidation = true
+                    kept++
+                    continue
+                }
+                resets++
                 record(n.machine.resetForNetworkDegradation(now, "network-wide degradation; quality retained"), n.metrics)
             }
         }
         counters.onNodesReset(now, raised = net.degraded, nodes = resets)
-        if (resets > 0) log("network-wide degradation handler: $resets node(s) reset to UNKNOWN (${if (net.degraded) "after a raise" else "detector already cleared"}), failover cancelled, policy reset + warmup")
+        if (kept > 0) counters.onNodesKept(now, kept)
+        if (keep) log("network-wide degradation handler: $kept HEALTHY node(s) kept (marked for revalidation), $resets other node(s) reset to UNKNOWN, failover cancelled, policy reset + warmup")
+        else if (resets > 0) log("network-wide degradation handler: $resets node(s) reset to UNKNOWN (${if (net.degraded) "after a raise" else "detector already cleared"}), failover cancelled, policy reset + warmup")
         failover.cancel()
         policy.reset()
         policy.startWarmup(now)
@@ -531,14 +557,17 @@ class AutoCore(
     }
 
     private fun updatePoolGauge() {
-        var h = 0; var u = 0; var c = 0; var o = 0
-        for (n in nodes.values) when (n.state) {
-            NodeState.HEALTHY -> h++
-            NodeState.UNKNOWN -> u++
-            NodeState.CHECKING -> c++
-            else -> o++
+        var h = 0; var u = 0; var c = 0; var o = 0; var rv = 0
+        for (n in nodes.values) {
+            if (n.needsRevalidation) rv++
+            when (n.state) {
+                NodeState.HEALTHY -> h++
+                NodeState.UNKNOWN -> u++
+                NodeState.CHECKING -> c++
+                else -> o++
+            }
         }
-        counters.setPoolGauge(h, u, c, o)
+        counters.setPoolGauge(h, u, c, o, rv)
     }
 
     /** Diagnostics only: classify and count a probe that is about to be launched. Must not influence decisions. */
@@ -577,7 +606,7 @@ class AutoCore(
         return RankedNode(
             n.guid, s.total, s.effectiveLatencyMs, n.state,
             if (n.machine.healthySince > 0) now - n.machine.healthySince else 0L,
-            n.metrics.sampleCount, n.metrics.lastSampleAt, n.metrics.lastOutcomeOk, n.machine.failedFirstChecks,
+            n.metrics.sampleCount, if (n.needsRevalidation) 0L else n.metrics.lastSampleAt, n.metrics.lastOutcomeOk, n.machine.failedFirstChecks,
         )
     }
 

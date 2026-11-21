@@ -67,20 +67,28 @@ class PolicyEngine(private val cfg: SwitchConfig = SwitchConfig()) {
         val qualityPath = b.score > 0 && c.score - b.score >= rel * b.score
         if (!latencyPath && !qualityPath) return hold("advantage too small", false)
 
+        val hardened = cfg.policyHardeningEnabled
+        var waitingForSamples = false
         if (pending != c.guid) {
             pending = c.guid
             confirmations = 1
             lastConfirmAt = i.now
         } else if (i.now - lastConfirmAt >= cfg.confirmSpacingMs) {
-            confirmations++
-            lastConfirmAt = i.now
+            // Step 4a: a confirmation is a MEASUREMENT, not a clock tick: both nodes must have a sample newer than the previous one.
+            if (!hardened || (b.lastSampleAt > lastConfirmAt && c.lastSampleAt > lastConfirmAt)) {
+                confirmations++
+                lastConfirmAt = i.now
+            } else waitingForSamples = true
         }
 
         val needed = (if (warm) cfg.warmupConfirmations else cfg.confirmations) +
             (if (i.disruptive) cfg.disruptiveExtraConfirmations else 0)
-        if (confirmations < needed) return Verdict.Hold("confirming $confirmations/$needed")
+        if (confirmations < needed) return Verdict.Hold("confirming $confirmations/$needed" + if (waitingForSamples) " (waiting for fresh samples of both nodes)" else "")
 
-        val dwell = if (warm) 0L else (cfg.minDwellMs * if (i.disruptive) cfg.disruptiveDwellFactor else 1.0).toLong()
+        // Step 4a: outside warmup the normal dwell already applies; during warmup a PERFORMANCE switch may not follow another switch
+        // (e.g. an INITIAL one) by less than hardenedWarmupDwellMs. INITIAL / FAILOVER switches never reach this line.
+        val dwellFactor = if (i.disruptive) cfg.disruptiveDwellFactor else 1.0
+        val dwell = if (warm) (if (hardened) (cfg.hardenedWarmupDwellMs * dwellFactor).toLong() else 0L) else (cfg.minDwellMs * dwellFactor).toLong()
         if (i.now - lastSwitchAt < dwell) return hold("minimum dwell time not reached", true)
         if (i.disruptive && !i.idle) return hold("waiting for idle: switching would cut live connections", true)
 

@@ -82,6 +82,11 @@ class CounterSet {
     var nodeResetsOnOther = 0L
     var burstRefillsAfterClear = 0L
 
+    /** Step 4b: HEALTHY nodes kept (marked for revalidation) by raises; revalidated by a successful probe; demoted by a failed first probe. */
+    var nodesKeptOnRaise = 0L
+    var revalidated = 0L
+    var revalidationDemotions = 0L
+
     var ticksIgnoredProbeOnly = 0L
     /** Total bytes (up+down) and probes of those ignored node-ticks: bytes / probes is an OBSERVED upper bound of one probe's size. */
     var probeOnlyTickBytes = 0L
@@ -205,14 +210,21 @@ class AutoCounters(
 
     fun onBurstRefillAfterClear(now: Long) = each(now) { it.burstRefillsAfterClear++ }
 
+    fun onNodesKept(now: Long, n: Int) = each(now) { it.nodesKeptOnRaise += n }
+
+    fun onRevalidated(now: Long) = each(now) { it.revalidated++ }
+
+    fun onRevalidationDemotion(now: Long) = each(now) { it.revalidationDemotions++ }
+
     // ---- gauge (current value, not cumulative): how many nodes are in which state right now
     var poolHealthy = 0; private set
     var poolUnknown = 0; private set
     var poolChecking = 0; private set
     var poolOther = 0; private set
+    var poolNeedsRevalidation = 0; private set
 
-    fun setPoolGauge(healthy: Int, unknown: Int, checking: Int, other: Int) {
-        poolHealthy = healthy; poolUnknown = unknown; poolChecking = checking; poolOther = other
+    fun setPoolGauge(healthy: Int, unknown: Int, checking: Int, other: Int, needsRevalidation: Int = 0) {
+        poolHealthy = healthy; poolUnknown = unknown; poolChecking = checking; poolOther = other; poolNeedsRevalidation = needsRevalidation
     }
 
     private fun poolGauge() = "healthy=$poolHealthy unknown=$poolUnknown checking=$poolChecking other=$poolOther"
@@ -361,7 +373,7 @@ class AutoCounters(
     fun summaryLine(now: Long): String {
         val t = total
         val d = day(now)
-        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | pool[${poolGauge()}] | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
+        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | pool[${poolGauge()}] reval=$poolNeedsRevalidation keptOnRaise=${t.nodesKeptOnRaise} revalOk/demoted=${t.revalidated}/${t.revalidationDemotions} | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
             "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | prio[${causes(t.priorityProbesByCause)}] req[${causes(t.priorityRequestsByCause)}] | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
             "snapshots=${t.snapshotWrites}w/${t.snapshotNodeEntries}n | failover[${failover(t)}] | " +
             "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} cleared=${t.detectorClears} nodeResets raise/other=${t.nodeResetsOnRaise}/${t.nodeResetsOnOther} refillAfterClear=${t.burstRefillsAfterClear} | " +

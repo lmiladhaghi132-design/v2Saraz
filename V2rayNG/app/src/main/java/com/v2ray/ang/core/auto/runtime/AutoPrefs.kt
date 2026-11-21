@@ -98,6 +98,7 @@ object AutoPrefs {
                 probeTrafficOverlapSlackMs = h.ms("probeTrafficOverlapSlack") ?: c.health.probeTrafficOverlapSlackMs,
                 wakeOnUseMinSampleAgeScreenOffMs = h.ms("wakeOnUseMinSampleAgeScreenOff") ?: c.health.wakeOnUseMinSampleAgeScreenOffMs,
                 refillBurstOnDetectorClear = h.bool("refillBurstOnDetectorClear") ?: c.health.refillBurstOnDetectorClear,
+                keepHealthyOnGlobalDegradation = h.bool("keepHealthyOnGlobalDegradation") ?: c.health.keepHealthyOnGlobalDegradation,
             ))
         }
 
@@ -160,6 +161,8 @@ object AutoPrefs {
                     minSamplesBeforePromote = s.int("minSamplesBeforePromote") ?: c.switching.minSamplesBeforePromote,
                     warmupMs = s.ms("warmup") ?: c.switching.warmupMs,
                     warmupConfirmations = s.int("warmupConfirmations") ?: c.switching.warmupConfirmations,
+                    policyHardeningEnabled = s.bool("policyHardeningEnabled") ?: c.switching.policyHardeningEnabled,
+                    hardenedWarmupDwellMs = s.ms("hardenedWarmupDwell") ?: c.switching.hardenedWarmupDwellMs,
                     disruptiveImprovementFactor = s.dbl("disruptiveImprovementFactor") ?: c.switching.disruptiveImprovementFactor,
                     disruptiveExtraConfirmations = s.int("disruptiveExtraConfirmations") ?: c.switching.disruptiveExtraConfirmations,
                     disruptiveDwellFactor = s.dbl("disruptiveDwellFactor") ?: c.switching.disruptiveDwellFactor,
@@ -280,6 +283,7 @@ object AutoPrefs {
             minSamplesBeforePromote = sw0.minSamplesBeforePromote.coerceIn(1, 50),
             warmupMs = sw0.warmupMs.coerceIn(0L, 5 * 60_000L),
             warmupConfirmations = sw0.warmupConfirmations.coerceIn(1, 10),
+            hardenedWarmupDwellMs = sw0.hardenedWarmupDwellMs.coerceIn(0L, 10 * 60_000L),
             disruptiveImprovementFactor = sw0.disruptiveImprovementFactor.coerceIn(1.0, 5.0),
             disruptiveExtraConfirmations = sw0.disruptiveExtraConfirmations.coerceIn(0, 10),
             disruptiveDwellFactor = sw0.disruptiveDwellFactor.coerceIn(1.0, 10.0),

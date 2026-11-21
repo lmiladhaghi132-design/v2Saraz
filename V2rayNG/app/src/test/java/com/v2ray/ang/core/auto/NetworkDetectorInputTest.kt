@@ -181,9 +181,10 @@ class NetworkDetectorInputTest {
             val limit = if (screenOff && pool == 45) 70_000L else 15_000L
             assertTrue("$label: raised after ${o.firstRaiseAfterMs} ms, limit $limit", o.firstRaiseAfterMs <= limit)
             assertTrue("$label: no node was put into UNHEALTHY by the outage: ${o.statesAtRaise}", o.statesAtRaise.values.none { it == NodeState.UNHEALTHY || it == NodeState.COOLDOWN })
-            // identical on the pre-Step-2 code: every node is reset to UNKNOWN/CHECKING and keeps at most the ONE failure
-            // that was recorded just before detection (the handler forgives failures from the detection time on).
-            assertTrue("$label: nodes reset by the handler: ${o.statesAtRaise}", o.statesAtRaise.values.all { it == NodeState.UNKNOWN || it == NodeState.CHECKING })
+            // Step 4b: HEALTHY nodes are KEPT (marked for revalidation), every other state is reset to UNKNOWN/CHECKING as before
+            // (before Step 4b this assertion required every node to be UNKNOWN/CHECKING). Failures are still forgiven: at most the ONE
+            // failure that was recorded just before detection remains.
+            assertTrue("$label: only HEALTHY (kept) or UNKNOWN/CHECKING (reset) nodes remain: ${o.statesAtRaise}", o.statesAtRaise.values.all { it == NodeState.HEALTHY || it == NodeState.UNKNOWN || it == NodeState.CHECKING })
             assertTrue("$label: failures forgiven, none near the degrade threshold: ${o.failuresAtRaise}", o.failuresAtRaise.values.all { it <= 1 })
             assertTrue("$label: handler ran", o.sim.core.counters.total.globalDegradationRaised >= 1)
         }
