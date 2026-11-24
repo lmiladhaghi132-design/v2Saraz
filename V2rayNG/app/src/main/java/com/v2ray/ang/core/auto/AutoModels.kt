@@ -207,6 +207,16 @@ data class HealthCheckConfig(
      * max-hold / no-evidence path. false = exactly the previous behavior.
      */
     val keepHealthyOnGlobalDegradation: Boolean = true,
+    /**
+     * Step 4c: with the screen OFF a node counts as "carrying" for the ACTIVE-tier interval only if its REAL traffic (probe-only ticks
+     * excluded) reached [screenOffCarryingMinBytesPerSec] on average over the last [screenOffCarryingWindowMs]; otherwise the
+     * screen-off idle multiplier applies. Before, any byte within 15 s made the node "carrying" (x2.5 instead of x8), so a trickle of
+     * background traffic (DoT, push keep-alives) kept the active node on a ~2-3x tighter leash. Screen ON is unchanged; wake-on-use,
+     * stall suspicion, failure re-checks and failover do not use this rule. false = exactly the previous behavior.
+     */
+    val screenOffCarryingByRateEnabled: Boolean = true,
+    val screenOffCarryingWindowMs: Long = 30_000L,
+    val screenOffCarryingMinBytesPerSec: Long = 4_096L,
 )
 
 data class SwitchConfig(

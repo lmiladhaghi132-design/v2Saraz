@@ -70,6 +70,9 @@ class AutoCore(
 
     val bestNode: String? get() = conn.bestNode
 
+    /** Step 4c diagnostics: nodes whose real traffic RATE over the configured window reaches the threshold. */
+    fun rateCarryingNodes(now: Long): Set<String> = conn.rateCarrying(now, config.health.screenOffCarryingWindowMs, config.health.screenOffCarryingMinBytesPerSec)
+
     /** Nodes whose real traffic was seen within [withinMs] (probe-only ticks do not count). Diagnostics / tests. */
     fun carryingNodes(now: Long, withinMs: Long = 15_000): Set<String> = conn.carrying(now, withinMs)
     fun isIdle(now: Long): Boolean = conn.isIdle(now)
@@ -583,7 +586,9 @@ class AutoCore(
             node.state == NodeState.COOLDOWN -> ProbeKind.COOLDOWN
             else -> ProbeKind.SCHEDULED
         }
-        counters.onProbeIssued(now, pool.roleOf(guid), scheduler.tierOf(node, pool, ctx), kind, ctx.screenOn, scheduler.drewTokenInLastPoll(guid))
+        val tier = scheduler.tierOf(node, pool, ctx)
+        counters.onProbeIssued(now, pool.roleOf(guid), tier, kind, ctx.screenOn, scheduler.drewTokenInLastPoll(guid))
+        if (tier == ProbeTier.ACTIVE) counters.onActiveProbe(now, guid in ctx.carrying, guid in ctx.rateCarrying, ctx.screenOn)
     }
 
     private fun timeoutFor(guid: String, priority: Boolean): Long {
@@ -598,7 +603,9 @@ class AutoCore(
         val recent = probeOutcomes.filter { now - it.first <= 30_000 }
         val failRatio = if (recent.size < 5) 0.0 else recent.count { !it.second }.toDouble() / recent.size
         val factor = AdaptiveProbing.factor(net.degraded, net.inChangeGrace(now), failRatio, now - lastInstabilityAt)
-        return ProbeContext(factor, screenOn, conn.carrying(now), net.offline, powerSave, net.degraded)
+        val rateCarrying = if (!screenOn && config.health.screenOffCarryingByRateEnabled)
+            conn.rateCarrying(now, config.health.screenOffCarryingWindowMs, config.health.screenOffCarryingMinBytesPerSec) else emptySet()
+        return ProbeContext(factor, screenOn, conn.carrying(now), net.offline, powerSave, net.degraded, rateCarrying)
     }
 
     private fun rankedOf(n: AutoNode, now: Long): RankedNode {

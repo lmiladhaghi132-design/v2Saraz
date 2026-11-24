@@ -99,6 +99,9 @@ object AutoPrefs {
                 wakeOnUseMinSampleAgeScreenOffMs = h.ms("wakeOnUseMinSampleAgeScreenOff") ?: c.health.wakeOnUseMinSampleAgeScreenOffMs,
                 refillBurstOnDetectorClear = h.bool("refillBurstOnDetectorClear") ?: c.health.refillBurstOnDetectorClear,
                 keepHealthyOnGlobalDegradation = h.bool("keepHealthyOnGlobalDegradation") ?: c.health.keepHealthyOnGlobalDegradation,
+                screenOffCarryingByRateEnabled = h.bool("screenOffCarryingByRateEnabled") ?: c.health.screenOffCarryingByRateEnabled,
+                screenOffCarryingWindowMs = h.ms("screenOffCarryingWindow") ?: c.health.screenOffCarryingWindowMs,
+                screenOffCarryingMinBytesPerSec = h.dbl("screenOffCarryingMinBytesPerSec")?.toLong() ?: c.health.screenOffCarryingMinBytesPerSec,
             ))
         }
 
@@ -242,6 +245,8 @@ object AutoPrefs {
             probeTrafficExtraBytes = h0.probeTrafficExtraBytes.coerceIn(0L, 1_000_000L),
             probeTrafficOverlapSlackMs = h0.probeTrafficOverlapSlackMs.coerceIn(0L, 10_000L),
             wakeOnUseMinSampleAgeScreenOffMs = h0.wakeOnUseMinSampleAgeScreenOffMs.coerceIn(4_000L, 600_000L),
+            screenOffCarryingWindowMs = h0.screenOffCarryingWindowMs.coerceIn(5_000L, ConnectionManager.RATE_RETENTION_MS),
+            screenOffCarryingMinBytesPerSec = h0.screenOffCarryingMinBytesPerSec.coerceIn(0L, 10_000_000L),
         )
         val st0 = input.state
         val st = st0.copy(

@@ -86,6 +86,26 @@ object Step4Scenarios {
         return sim
     }
 
+    /**
+     * 12 healthy nodes, real traffic through the active node n0. [pattern]: "trickle" = about 1 KB every 15 s, "sustained" = 32 KB/s
+     * (2 KB up + 30 KB down per second), "none". Used by the Step 4c tests; uses only APIs that exist in the Step 4 code too.
+     */
+    fun traffic(cfg: AutoConfig, pattern: String, screenOff: Boolean = true, hours: Long = 2, killActiveAt: Long? = null): AutoSim {
+        val sim = AutoSim(cfg)
+        val ids = (0 until 12).map { "n$it" }
+        ids.forEachIndexed { i, g -> sim.model(g, if (g == "n0" && killActiveAt != null) Models.deadFrom(killActiveAt, 40) else Models.ok(40L + i * 7)) }
+        sim.start(ids, "n0")
+        if (screenOff) sim.screen(60_000, false)
+        sim.enableTrafficMonitor(0)
+        val end = hours * 3_600_000L
+        when (pattern) {
+            "trickle" -> { var t = 10 * 60_000L + 3_700; while (t < end) { sim.userFlow("n0", t, t + 1_000, 200, 800); t += 15_000 } }
+            "sustained" -> sim.userFlow("n0", 10 * 60_000L, end, 2_048, 30_720)
+        }
+        sim.runUntil(end)
+        return sim
+    }
+
     /** A failover on a small pool: the active node dies, standbys are stale. */
     fun failover(cfg: AutoConfig): AutoSim {
         val sim = AutoSim(cfg)
@@ -124,6 +144,17 @@ object Step4Scenarios {
         m["churn7min"] = fingerprint(churn(cfg, hours = 3, everyMs = 7 * 60_000), ids39)
         m["bursts"] = fingerprint(bursts(cfg), (0 until 12).map { "n$it" })
         m["failover"] = fingerprint(failover(cfg), listOf("A", "B", "C"))
+        return m
+    }
+
+    /** Step 4c equivalence set: the four Step 4 scenarios plus screen-off / screen-on trickle and sustained traffic. */
+    fun goldenRuns4c(cfg: AutoConfig): LinkedHashMap<String, String> {
+        val m = goldenRuns(cfg)
+        val ids12 = (0 until 12).map { "n$it" }
+        m["trickleScreenOff"] = fingerprint(traffic(cfg, "trickle", screenOff = true), ids12)
+        m["sustainedScreenOff"] = fingerprint(traffic(cfg, "sustained", screenOff = true), ids12)
+        m["trickleScreenOn"] = fingerprint(traffic(cfg, "trickle", screenOff = false), ids12)
+        m["sustainedScreenOn"] = fingerprint(traffic(cfg, "sustained", screenOff = false), ids12)
         return m
     }
 }

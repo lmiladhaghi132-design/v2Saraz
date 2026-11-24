@@ -15,7 +15,8 @@ import kotlin.random.Random
  */
 class ProbeIntervalTableTest {
 
-    private val cfg = HealthCheckConfig(jitterFraction = 0.0)
+    // Step 4c pinned OFF here: this table documents the "any recent byte = carrying" rule (Step 4c has its own tests)
+    private val cfg = HealthCheckConfig(jitterFraction = 0.0, screenOffCarryingByRateEnabled = false)
     private val sched = ProbeScheduler(cfg, Random(1))
 
     // n0 PRIMARY, n1 HOT_STANDBY, n2/n3 WARM, n4/n5 COLD (ranked by rtt), plus special states.

@@ -16,6 +16,8 @@ package com.v2ray.ang.core.auto
  */
 class ConnectionManager {
 
+    private val rate = HashMap<String, ArrayDeque<LongArray>>()
+
     private class Activity {
         var lastActiveAt = 0L
         var upBytes = 0L
@@ -59,6 +61,27 @@ class ConnectionManager {
         a.lastActiveAt = now
         a.upBytes += d.upBytes
         a.downBytes += d.downBytes
+        // Step 4c: remember (time, bytes) so the average RATE over a window can be asked for (diagnostic for the screen-off interval rule).
+        val q = rate.getOrPut(guid) { ArrayDeque() }
+        q.addLast(longArrayOf(now, d.upBytes + d.downBytes))
+        while (q.isNotEmpty() && now - q.first()[0] > RATE_RETENTION_MS) q.removeFirst()
+    }
+
+    /** Real bytes (up + down) recorded for [guid] in the last [windowMs]. Only ticks that were recorded as activity are in here (probe-only ticks are not). */
+    fun bytesIn(guid: String, now: Long, windowMs: Long): Long {
+        val q = rate[guid] ?: return 0L
+        var sum = 0L
+        for (e in q) if (now - e[0] <= windowMs) sum += e[1]
+        return sum
+    }
+
+    /** Nodes whose average real traffic over [windowMs] is at least [minBytesPerSec]. */
+    fun rateCarrying(now: Long, windowMs: Long, minBytesPerSec: Long): Set<String> {
+        if (rate.isEmpty()) return emptySet()
+        val need = minBytesPerSec * windowMs / 1000
+        var out: MutableSet<String>? = null
+        for (g in rate.keys) if (bytesIn(g, now, windowMs) >= need) { if (out == null) out = HashSet(); out.add(g) }
+        return out ?: emptySet()
     }
 
     fun carrying(now: Long, withinMs: Long = 15_000): Set<String> =
@@ -73,7 +96,12 @@ class ConnectionManager {
         activity.filterValues { now - it.lastActiveAt <= 15_000 }
             .map { (g, a) -> ActivityView(g, a.lastActiveAt, a.upBytes, a.downBytes) }
 
-    fun clearActivity() = activity.clear()
+    fun clearActivity() { activity.clear(); rate.clear() }
+
+    companion object {
+        /** How long (time, bytes) samples are kept: the largest window the config may ask for (AutoPrefs.sanitize). */
+        const val RATE_RETENTION_MS = 300_000L
+    }
 }
 
 /**

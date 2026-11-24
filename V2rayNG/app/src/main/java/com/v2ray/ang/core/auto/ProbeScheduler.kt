@@ -9,6 +9,8 @@ data class ProbeContext(
     val offline: Boolean,
     val powerSave: Boolean = false,
     val degraded: Boolean = false,
+    /** Step 4c: nodes whose real traffic RATE over the configured window reaches the threshold (only filled with the screen off and the flag on). */
+    val rateCarrying: Set<String> = emptySet(),
 )
 
 /** Interval tier of a node (see ProbeScheduler.tierOf). COOLDOWN nodes are always due. */
@@ -239,6 +241,8 @@ class ProbeScheduler(private val cfg: HealthCheckConfig, random: Random = Random
         if (tier == ProbeTier.CHECKING && !ctx.degraded) f = minOf(f, 1.0)
         var value: Double
         if (tier == ProbeTier.ACTIVE) {
+            // Step 4c: with the screen off, "carrying" for this interval needs a real traffic RATE, not just any byte in the last 15 s.
+            val carrying = carrying && (ctx.screenOn || !cfg.screenOffCarryingByRateEnabled || n.guid in ctx.rateCarrying)
             // The node in use stays on a fairly tight leash while the user can feel it; the
             // slow-down for long stability is capped so a dead node is noticed in seconds.
             if (calm && !ctx.degraded) {

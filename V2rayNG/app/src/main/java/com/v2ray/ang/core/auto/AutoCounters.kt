@@ -84,6 +84,14 @@ class CounterSet {
 
     /** Step 4b: HEALTHY nodes kept (marked for revalidation) by raises; revalidated by a successful probe; demoted by a failed first probe. */
     var nodesKeptOnRaise = 0L
+
+    /** Step 4c: ACTIVE-tier probes by the node's traffic state at issue time (screen-off ones separately). */
+    var activeProbes = 0L
+    var activeProbesCarrying15s = 0L
+    var activeProbesRateCarrying = 0L
+    var activeProbesScreenOff = 0L
+    var activeProbesScreenOffCarrying15s = 0L
+    var activeProbesScreenOffRateCarrying = 0L
     var revalidated = 0L
     var revalidationDemotions = 0L
 
@@ -209,6 +217,17 @@ class AutoCounters(
     fun onNodesReset(now: Long, raised: Boolean, nodes: Int) = each(now) { if (raised) it.nodeResetsOnRaise += nodes else it.nodeResetsOnOther += nodes }
 
     fun onBurstRefillAfterClear(now: Long) = each(now) { it.burstRefillsAfterClear++ }
+
+    fun onActiveProbe(now: Long, carrying15s: Boolean, rateCarrying: Boolean, screenOn: Boolean) = each(now) {
+        it.activeProbes++
+        if (carrying15s) it.activeProbesCarrying15s++
+        if (rateCarrying) it.activeProbesRateCarrying++
+        if (!screenOn) {
+            it.activeProbesScreenOff++
+            if (carrying15s) it.activeProbesScreenOffCarrying15s++
+            if (rateCarrying) it.activeProbesScreenOffRateCarrying++
+        }
+    }
 
     fun onNodesKept(now: Long, n: Int) = each(now) { it.nodesKeptOnRaise += n }
 
@@ -373,7 +392,7 @@ class AutoCounters(
     fun summaryLine(now: Long): String {
         val t = total
         val d = day(now)
-        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | pool[${poolGauge()}] reval=$poolNeedsRevalidation keptOnRaise=${t.nodesKeptOnRaise} revalOk/demoted=${t.revalidated}/${t.revalidationDemotions} | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
+        return "counters day=${dayIndex(now)} observed=${fmtDur(t.observedMs)} | pool[${poolGauge()}] reval=$poolNeedsRevalidation keptOnRaise=${t.nodesKeptOnRaise} revalOk/demoted=${t.revalidated}/${t.revalidationDemotions} | act[total=${t.activeProbes} carry15s=${t.activeProbesCarrying15s} rate=${t.activeProbesRateCarrying} screenOff=${t.activeProbesScreenOff}/${t.activeProbesScreenOffCarrying15s}/${t.activeProbesScreenOffRateCarrying}] | probes=${t.probes} tier[${tiers(t)}] kind[${kinds(t)}] " +
             "screenOff=${t.probesScreenOff} token=${t.probesDrewToken} | prio[${causes(t.priorityProbesByCause)}] req[${causes(t.priorityRequestsByCause)}] | outcome[${outcomesStr(t)}] skipped=${t.dispatchSkipped} | " +
             "snapshots=${t.snapshotWrites}w/${t.snapshotNodeEntries}n | failover[${failover(t)}] | " +
             "netDegr raised=${t.globalDegradationRaised} other=${t.globalDegradationOther} cleared=${t.detectorClears} nodeResets raise/other=${t.nodeResetsOnRaise}/${t.nodeResetsOnOther} refillAfterClear=${t.burstRefillsAfterClear} | " +

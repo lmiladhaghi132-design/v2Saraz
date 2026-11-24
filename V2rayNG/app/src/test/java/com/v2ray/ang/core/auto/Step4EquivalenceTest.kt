@@ -21,7 +21,8 @@ class Step4EquivalenceTest {
     )
 
     private fun flagsOff() = AutoConfig(
-        health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = false),
+        // Step 4c is pinned OFF in this Step 3b-vs-Step 4 comparison (its own equivalence test is Step4cTest)
+        health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = false, screenOffCarryingByRateEnabled = false),
         switching = SwitchConfig(policyHardeningEnabled = false),
     )
 
@@ -50,11 +51,11 @@ class Step4EquivalenceTest {
     @Test
     fun eachFlagAloneChangesBehaviorAndOnlyItsOwnAreaWhenItsAreaIsNotExercised() {
         // hardening alone must not change a scenario in which no raise happens and no PERFORMANCE decision is pending
-        val hardOnly = Step4Scenarios.goldenRuns(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = false)))
+        val hardOnly = Step4Scenarios.goldenRuns(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, keepHealthyOnGlobalDegradation = false, screenOffCarryingByRateEnabled = false)))
         assertEquals(golden["bursts"], hardOnly["bursts"])
         assertEquals(golden["failover"], hardOnly["failover"])
         // keep-healthy alone must not change scenarios without a detector raise
-        val keepOnly = Step4Scenarios.goldenRuns(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0), switching = SwitchConfig(policyHardeningEnabled = false)))
+        val keepOnly = Step4Scenarios.goldenRuns(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, screenOffCarryingByRateEnabled = false), switching = SwitchConfig(policyHardeningEnabled = false)))
         assertEquals(golden["bursts"], keepOnly["bursts"])
         assertEquals(golden["failover"], keepOnly["failover"])
     }
