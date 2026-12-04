@@ -3,17 +3,20 @@ package com.v2ray.ang.core
 import android.content.Context
 import android.text.TextUtils
 import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.ConfigResult
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.V2rayConfig
 import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.dto.entities.ServerHealthRecord
 import com.v2ray.ang.dto.entities.RulesetItem
+import com.v2ray.ang.core.auto.runtime.AutoBuildInfo
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.enums.BalancerStrategyType
 import com.v2ray.ang.enums.CoreResolvedType
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.handler.GeoResolver
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.HttpUtil
@@ -36,9 +39,9 @@ object CoreConfigManager {
             val configContext = CoreConfigContextBuilder.build(context, guid)
                 ?: return ConfigResult(status = false, guid = guid, errorMessage = "Failed to build config context")
             if (configContext.isCustom) {
-                return buildV2rayCustomConfig(configContext)
+                return withGeoFix(buildV2rayCustomConfig(configContext), guid)
             }
-            return toConfigResult(configContext, buildUnifiedConfig(configContext))
+            return withGeoFix(toConfigResult(configContext, buildUnifiedConfig(configContext)), guid)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config", e)
             return ConfigResult(
@@ -47,6 +50,14 @@ object CoreConfigManager {
                 errorMessage = "Failed to get V2ray config: ${e.message ?: e.javaClass.simpleName}"
             )
         }
+    }
+
+    /** Fixes geo categories missing from the default geo files (see [GeoResolver]). */
+    private fun withGeoFix(result: ConfigResult, guid: String): ConfigResult {
+        if (!result.status || result.content.isBlank()) return result
+        val subId = MmkvManager.decodeServerConfig(guid)?.subscriptionId
+        result.content = GeoResolver.fix(result.content, subId)
+        return result
     }
 
     /**
@@ -59,12 +70,12 @@ object CoreConfigManager {
             val configContext = CoreConfigContextBuilder.build(context, guid)
                 ?: return ConfigResult(status = false, guid = guid, errorMessage = "Failed to build config context")
             if (configContext.isCustom) {
-                return buildV2rayCustomConfig(configContext)
+                return withGeoFix(buildV2rayCustomConfig(configContext, forSpeedtest = true), guid)
             }
             val v2rayConfig = buildUnifiedConfig(configContext)
             postProcessForSpeedtest(v2rayConfig)
 
-            return toConfigResult(configContext, v2rayConfig)
+            return withGeoFix(toConfigResult(configContext, v2rayConfig), guid)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config for speedtest", e)
             return ConfigResult(
@@ -78,16 +89,28 @@ object CoreConfigManager {
     /**
      * Build configuration for custom profiles.
      */
-    private fun buildV2rayCustomConfig(configContext: CoreConfigContext): ConfigResult {
+    private fun buildV2rayCustomConfig(configContext: CoreConfigContext, forSpeedtest: Boolean = false): ConfigResult {
         val context = configContext.context
         val raw = MmkvManager.decodeServerRaw(configContext.guid)
             ?: return ConfigResult(status = false, guid = configContext.guid, errorMessage = "Custom config is empty")
         val result = ConfigResult(true, configContext.guid, raw)
-        if (!needTun()) {
-            return result
-        }
 
         val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return result
+
+        // Imported custom configs often lack the traffic counters, so the speed readout stays 0/0.
+        // Inject them (only the missing parts; existing values are never overridden).
+        val statsAdded = ensureTrafficStats(json)
+
+        // The app talks to the core through a local HTTP inbound (check-IP, subscription updates,
+        // update checker...). Custom configs often lack it (-> "unknown") or route it DIRECT
+        // (-> the real, e.g. Iranian, IP is reported). Make sure it exists and goes via the proxy.
+        val httpAdded = !forSpeedtest && ensureLocalHttpAccess(json)
+        val modified = statsAdded || httpAdded
+
+        if (!needTun()) {
+            if (!modified) return result
+            return JsonUtil.toJsonPretty(json)?.let { ConfigResult(true, configContext.guid, it) } ?: result
+        }
 
         // Check whether package names need to be replaced with UIDs
         if (SettingsManager.canUseProcessRouting()) {
@@ -126,6 +149,140 @@ object CoreConfigManager {
         }
 
         return JsonUtil.toJsonPretty(json)?.let { ConfigResult(true, configContext.guid, it) } ?: result
+    }
+
+    /**
+     * Make sure a custom config has a local HTTP inbound on [SettingsManager.getHttpPort] and that
+     * the IP-check request entering through it is routed to the proxy outbound regardless of the
+     * config's own routing rules. Existing user rules for that inbound are never overridden.
+     * Returns true if the JSON was modified.
+     */
+    private fun ensureLocalHttpAccess(json: JsonObject): Boolean {
+        // Xray build: the HTTP port is the SOCKS port itself, nothing to add.
+        if (Utils.isXray()) return false
+
+        val enableLocalProxy = (SettingsManager.isVpnMode() && SettingsManager.isUsingHevTun())
+                || SettingsManager.isRootMode()
+                || MmkvManager.decodeSettingsBool(AppConfig.PREF_ROOT_LAN_SHARING)
+                || MmkvManager.decodeSettingsBool(AppConfig.PREF_ENABLE_LOCAL_PROXY, true)
+        if (!enableLocalProxy) return false
+
+        val httpPort = SettingsManager.getHttpPort()
+        if (httpPort <= 0 || httpPort == SettingsManager.getSocksPort()) return false
+
+        fun JsonObject.str(key: String): String? =
+            get(key)?.takeIf { it.isJsonPrimitive }?.asString
+
+        var changed = false
+
+        // 1) HTTP inbound
+        val inbounds = json.get("inbounds")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?: JsonArray().also { json.add("inbounds", it); changed = true }
+
+        val inboundObjs = inbounds.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
+        fun JsonObject.portOrNull(): Int? = runCatching { get("port").asInt }.getOrNull()
+
+        // Port already taken by a non-HTTP inbound of the config: adding ours would stop the core
+        // from starting, so leave the config alone.
+        if (inboundObjs.any { it.portOrNull() == httpPort && it.str("protocol") != "http" }) return changed
+
+        val existing = inboundObjs.firstOrNull { ib ->
+            ib.str("protocol") == "http" && ib.portOrNull() == httpPort
+        }
+
+        val httpTag: String
+        if (existing != null) {
+            httpTag = existing.str("tag") ?: "app-http".also {
+                existing.addProperty("tag", it)
+                changed = true
+            }
+        } else {
+            httpTag = "app-http"
+            val inbound = JsonObject().apply {
+                addProperty("tag", httpTag)
+                addProperty("listen", AppConfig.LOOPBACK)
+                addProperty("port", httpPort)
+                addProperty("protocol", "http")
+                add("settings", JsonObject().apply {
+                    addProperty("userLevel", 8)
+                    val user = SettingsManager.getSocksUsername()
+                    val pass = SettingsManager.getSocksPassword()
+                    if (user != null && pass != null) {
+                        add("accounts", JsonArray().apply {
+                            add(JsonObject().apply {
+                                addProperty("user", user)
+                                addProperty("pass", pass)
+                            })
+                        })
+                    }
+                })
+            }
+            inbounds.add(inbound)
+            changed = true
+        }
+
+        // 2) Route that inbound to the proxy outbound (first rule, so it wins)
+        val outbounds = json.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray
+        val outboundObjs = outbounds?.mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }.orEmpty()
+        val proxyTag = outboundObjs.firstOrNull { it.str("tag") == AppConfig.TAG_PROXY }?.str("tag")
+            ?: outboundObjs.firstOrNull()?.str("tag")
+            ?: return changed
+
+        val routing = json.get("routing")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: JsonObject().also { json.add("routing", it); changed = true }
+        val oldRules = routing.get("rules")?.takeIf { it.isJsonArray }?.asJsonArray
+
+        val alreadyRouted = oldRules?.any { elem ->
+            elem.isJsonObject && elem.asJsonObject.get("inboundTag")
+                ?.takeIf { it.isJsonArray }?.asJsonArray
+                ?.any { it.isJsonPrimitive && it.asString == httpTag } == true
+        } == true
+        if (alreadyRouted) return changed
+
+        // Only the IP-check request is forced through the proxy; any other traffic entering via
+        // the HTTP port (e.g. the system HTTP proxy) still follows the config's own routing.
+        val ipApiUrl = MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
+            .takeIf { !it.isNullOrBlank() } ?: AppConfig.IP_API_URL
+        val ipApiHost = runCatching { java.net.URI(ipApiUrl).host }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: return changed
+
+        val newRules = JsonArray()
+        newRules.add(JsonObject().apply {
+            addProperty("type", "field")
+            add("inboundTag", JsonArray().apply { add(httpTag) })
+            add("domain", JsonArray().apply { add("full:$ipApiHost") })
+            addProperty("outboundTag", proxyTag)
+        })
+        oldRules?.forEach { newRules.add(it) }
+        routing.add("rules", newRules)
+        return true
+    }
+
+    /**
+     * Make sure a custom config exposes outbound traffic counters to the core:
+     * a top-level "stats" object and policy.system.statsOutboundUplink/Downlink = true.
+     * Only missing pieces are added. Returns true if the JSON was modified.
+     */
+    private fun ensureTrafficStats(json: JsonObject): Boolean {
+        var changed = false
+
+        if (!json.has("stats") || json.get("stats").isJsonNull) {
+            json.add("stats", JsonObject())
+            changed = true
+        }
+
+        val policy = json.get("policy")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: JsonObject().also { json.add("policy", it); changed = true }
+        val system = policy.get("system")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: JsonObject().also { policy.add("system", it); changed = true }
+
+        for (key in listOf("statsOutboundUplink", "statsOutboundDownlink")) {
+            if (!system.has(key)) {
+                system.addProperty(key, true)
+                changed = true
+            }
+        }
+        return changed
     }
 
     /**
@@ -353,6 +510,13 @@ object CoreConfigManager {
         policyGroupBalancerTags: MutableMap<String, String>,
         balancerStrategies: MutableList<BalancerStrategy>,
     ) {
+        // The main group owned by the Auto system is built by its own, simpler path: the
+        // Auto runtime (not xray's observatory) decides which member serves new connections.
+        if (resolvedOutbound.tag == AppConfig.TAG_PROXY && AutoGroupManager.isAutoManaged(resolvedOutbound.profile)) {
+            if (handleAutoGroupResolvedOutbound(resolvedOutbound, prepend, existingTags, v2rayConfig, policyGroupBalancerTags, balancerStrategies)) {
+                return
+            }
+        }
         // A CUSTOM ("Custom Tag") profile can itself be a self-contained
         // multi-node bundle with its own internal auto-select logic (its raw
         // config declares several proxy outbounds). Flattening it down to a
@@ -434,19 +598,14 @@ object CoreConfigManager {
         val fallbackTag = if (strategyType.supportsObservatory && resolvedOutbound.profile.policyGroupTestOutbounds != false) {
             resolvedOutbound.profile.policyGroupFallbackTag
                 ?.takeIf { it.isNotEmpty() && it != AppConfig.TAG_PROXY }
-            // Xray excludes dead random/roundRobin candidates only when fallbackTag is set;
-            // without this default, an enabled empty field creates no observatory.
+            // For strategies backed by Observatory (including leastPing in Auto),
+            // always provide a health-aware fallback. Xray uses it when all
+            // observed candidates are currently unavailable; without it, leastPing
+            // can fall back to the first outbound in the generated config.
             //
-            // Traffic is routed to fallbackTag for every NEW connection until
-            // Observatory has positively confirmed some other candidate
-            // healthy — so picking badly here isn't cosmetic, it's "which
-            // node does Auto actually use at first". `addedMembers.first()`
-            // used to mean "whichever server this subscription happened to
-            // import/list first", with zero regard for whether it has ever
-            // worked. pickHealthiestFallbackTag prefers a member with a
-            // clean, recent success record instead, and only falls back to
-            // "first" when no health data exists yet for anything (e.g. a
-            // brand-new subscription) — same as before in that case.
+            // The fallback is deliberately selected from a server outside the
+            // normal member set when AutoEngine supplied one, so one failed
+            // candidate does not simply get retried as the emergency route.
                 ?: pickHealthiestFallbackTag(addedMembers)
                 ?: membersToAdd.first().tag
         } else null
@@ -477,6 +636,70 @@ object CoreConfigManager {
     }
 
     /**
+     * Builds the main Auto group: every eligible member becomes an outbound tagged
+     * `proxy-proxy-<guid>`. No observatory is configured: probing and selection are owned by
+     * the Auto runtime. The balancer target is initially the first persisted best node and is
+     * changed at runtime through RoutingService.OverrideBalancerTarget.
+     * The runtime later repoints the balancer at another member without a restart
+     * (RoutingService.OverrideBalancerTarget), which affects new connections only.
+     *
+     * @return false if no member could be built (caller falls back to the generic path).
+     */
+    private fun handleAutoGroupResolvedOutbound(
+        resolvedOutbound: CoreConfigContext.ResolvedOutbound,
+        prepend: Boolean,
+        existingTags: MutableSet<String>,
+        v2rayConfig: V2rayConfig,
+        policyGroupBalancerTags: MutableMap<String, String>,
+        balancerStrategies: MutableList<BalancerStrategy>,
+    ): Boolean {
+        val members = mutableListOf<V2rayConfig.OutboundBean>()
+        val liveGuids = mutableListOf<String>()
+        // Normally every stored member; with an Auto live limit only the best N (see AutoGroupManager.liveMembers).
+        for (guid in AutoGroupManager.liveMembers(resolvedOutbound.profile)) {
+            val profile = MmkvManager.decodeServerConfig(guid) ?: continue
+            if (!AutoGroupManager.isEligible(profile)) continue
+            val tag = AutoGroupManager.memberTag(guid)
+            if (tag in existingTags) continue
+            val outbound = convertProfile2Outbound(profile) ?: continue
+            outbound.tag = tag
+            members.add(outbound)
+            liveGuids.add(guid)
+            existingTags.add(tag)
+        }
+        if (members.isEmpty()) {
+            LogUtil.w(AppConfig.TAG, "Auto group has no usable member, using the generic policy-group path")
+            return false
+        }
+        if (prepend) v2rayConfig.outbounds.addAll(0, members) else v2rayConfig.outbounds.addAll(members)
+
+        val first = members.first().tag
+        // Keep every Auto member in the selector. The runtime uses RoutingService.OverrideBalancerTarget
+        // for deterministic selection, while the full selector also makes every generated outbound a
+        // valid balancer member and prevents a switch target from existing outside the balancer's domain.
+        val balancer = V2rayConfig.RoutingBean.BalancerBean(
+            tag = AppConfig.TAG_BALANCER,
+            selector = members.mapNotNull { it.tag },
+            fallbackTag = null,
+            strategy = V2rayConfig.RoutingBean.StrategyObject(type = "random")
+        )
+        val existingBalancers = v2rayConfig.routing.balancers?.toMutableList() ?: mutableListOf()
+        if (existingBalancers.none { it.tag == balancer.tag }) {
+            existingBalancers.add(balancer)
+            v2rayConfig.routing.balancers = existingBalancers
+        }
+        balancerStrategies.add(BalancerStrategy(balancer))
+        policyGroupBalancerTags[resolvedOutbound.tag] = AppConfig.TAG_BALANCER
+        AutoBuildInfo.publish(AutoBuildInfo.Info(liveGuids, AppConfig.TAG_BALANCER))
+        LogUtil.i(
+            AppConfig.TAG,
+            "AUTO group: ${members.size}/${AutoGroupManager.memberGuids(resolvedOutbound.profile).size} live members " +
+                "(limit=${AutoGroupManager.sessionLiveLimit}), start on '$first'"
+        )
+        return true
+    }
+
+    /**
      * Picks the member tag to use as Xray's `fallbackTag` when the policy
      * group doesn't have one explicitly configured.
      *
@@ -491,9 +714,7 @@ object CoreConfigManager {
      * looks like), traffic can stay pinned to it indefinitely even while
      * other members in the same group are perfectly healthy.
      *
-     * This picks the member whose last cached [ServerHealthRecord] (from a
-     * manual test, RealPingWorkerService, or AutoEngine — whichever last
-     * touched it) looks best: no consecutive failures, lowest known latency.
+     * This picks the member whose last persisted Auto snapshot looks best: no consecutive failures, lowest known latency.
      * Members with no record yet, or with recorded failures, are simply
      * skipped. If nothing has a usable record — e.g. a subscription that was
      * never tested — this returns null and the caller keeps its old
@@ -504,9 +725,9 @@ object CoreConfigManager {
         return addedMembers
             .mapNotNull { (tag, profile) ->
                 val guid = SettingsManager.getServerGuidViaRemarks(profile.remarks) ?: return@mapNotNull null
-                val record = MmkvManager.decodeServerHealthRecord(guid) ?: return@mapNotNull null
-                if (record.consecutiveFailures > 0 || record.latencyMs < 0) return@mapNotNull null
-                Triple(tag, record.latencyMs, record.lastTestTime)
+                val record = MmkvManager.decodeAutoSnapshot(guid) ?: return@mapNotNull null
+                if (record.lastFailureMs > record.lastSeenMs || record.ewmaRttMs < 0) return@mapNotNull null
+                Triple(tag, record.ewmaRttMs, record.lastSeenMs)
             }
             // Lowest latency first; on a tie prefer the most recently tested
             // record, since it best reflects the current network.
@@ -1228,6 +1449,27 @@ object CoreConfigManager {
             MmkvManager.decodeSettingsString(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY)
                 ?: "AsIs"
 
+        // The in-app "check IP" request goes through the local HTTP inbound. If its host happens to
+        // be in a direct list (e.g. geosite:cn), the check would report the real IP instead of the
+        // tunnel's exit IP. Pin that one host to the proxy, for that inbound only.
+        val ipCheckHost = runCatching {
+            val url = MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
+                .takeIf { !it.isNullOrBlank() } ?: AppConfig.IP_API_URL
+            java.net.URI(url.trim()).host
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (ipCheckHost != null) {
+            val pinned = V2rayConfig.RoutingBean.RulesBean(
+                inboundTag = arrayListOf("http"),
+                domain = arrayListOf("full:$ipCheckHost"),
+                outboundTag = AppConfig.TAG_PROXY,
+            )
+            policyGroupBalancerTags[AppConfig.TAG_PROXY]?.let { balancer ->
+                pinned.outboundTag = null
+                pinned.balancerTag = balancer
+            }
+            v2rayConfig.routing.rules.add(pinned)
+        }
+
         // Ad blocker: drop known ad/tracker domains before any other routing rule is evaluated.
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AD_BLOCKER_ENABLED) == true) {
             v2rayConfig.routing.rules.add(
@@ -1261,12 +1503,15 @@ object CoreConfigManager {
         val rule = JsonUtil.fromJson(JsonUtil.toJson(item), V2rayConfig.RoutingBean.RulesBean::class.java) ?: return
 
         // Replace specific geoip rules with ext versions
+        // (only when that file is installed; otherwise the core would refuse to start)
+        val cnPrivateFile = java.io.File(Utils.userAssetPath(context), AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT)
+        val useCnPrivateExt = cnPrivateFile.isFile && cnPrivateFile.length() > 0
         rule.ip?.let { ipList ->
             val updatedIpList = ArrayList<String>()
             ipList.forEach { ip ->
-                when (ip) {
-                    AppConfig.GEOIP_CN -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:cn")
-                    AppConfig.GEOIP_PRIVATE -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
+                when {
+                    useCnPrivateExt && ip == AppConfig.GEOIP_CN -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:cn")
+                    useCnPrivateExt && ip == AppConfig.GEOIP_PRIVATE -> updatedIpList.add("ext:${AppConfig.GEOIP_ONLY_CN_PRIVATE_DAT}:private")
                     else -> updatedIpList.add(ip)
                 }
             }

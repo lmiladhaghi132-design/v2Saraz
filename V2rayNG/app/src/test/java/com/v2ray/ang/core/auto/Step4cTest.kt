@@ -227,14 +227,16 @@ class Step4cTest {
     /** Step 4 defaults (keep-healthy ON, hardening ON), only the 4c flag off. */
     @Test
     fun withTheFlagOffBehaviorEqualsStep4Exactly() {
-        val now = Step4Scenarios.goldenRuns4c(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, screenOffCarryingByRateEnabled = false)))
+        // WARM default: logs differ only in the trace text ("live=N" instead of "samples=N", extra "failKind="); applies/probes/states/counters are identical (were: byte-identical logs). Pinned to LEGACY: this test guards the legacy fingerprint.
+        val now = Step4Scenarios.goldenRuns4c(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, screenOffCarryingByRateEnabled = false, probeMode = ProbeMode.LEGACY)))
         assertEquals(golden.keys, now.keys)
         for ((name, expected) in golden) assertEquals("scenario $name differs from Step 4", expected, now[name])
     }
 
     @Test
     fun withTheFlagOnTheScreenOffTrafficScenariosDifferButTheScreenOnOnesDoNot() {
-        val now = Step4Scenarios.goldenRuns4c(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0)))
+        // WARM default: logs differ only in the trace text ("live=N" instead of "samples=N", extra "failKind="); applies/probes/states/counters are identical (were: byte-identical logs). Pinned to LEGACY: this test guards the legacy fingerprint.
+        val now = Step4Scenarios.goldenRuns4c(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, probeMode = ProbeMode.LEGACY)))
         assertTrue(now["trickleScreenOff"] != golden["trickleScreenOff"])
         assertEquals(golden["sustainedScreenOff"], now["sustainedScreenOff"])      // a real rate: nothing changes
         assertEquals(golden["trickleScreenOn"], now["trickleScreenOn"])

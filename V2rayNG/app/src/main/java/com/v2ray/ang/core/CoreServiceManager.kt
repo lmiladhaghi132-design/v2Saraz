@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.SystemClock
 import android.system.OsConstants
 import androidx.core.content.ContextCompat
@@ -15,17 +16,19 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.contracts.IDialerService
 import com.v2ray.ang.contracts.ServiceControl
-import com.v2ray.ang.core.autoengine.AutoEngineSessionMonitor
-import com.v2ray.ang.core.autoengine.HealthRecordUpdater
+import com.v2ray.ang.core.auto.AutoLiveFreeze
+import com.v2ray.ang.core.auto.runtime.AutoApiConfig
+import com.v2ray.ang.core.auto.runtime.AutoBuildInfo
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
+import com.v2ray.ang.core.auto.runtime.AutoRuntime
 import com.v2ray.ang.dto.entities.ProfileItem
-import com.v2ray.ang.dto.entities.ServerHealthRecord
 import com.v2ray.ang.enums.BrowserDialerMode
 import com.v2ray.ang.enums.EConfigType
+import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
 import com.v2ray.ang.handler.SettingsManager
-import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.service.DialerNativeService
 import com.v2ray.ang.service.DialerWebviewService
@@ -52,12 +55,24 @@ object CoreServiceManager {
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
     private val mMsgReceive = ReceiveMessageHandler()
     private var currentConfig: ProfileItem? = null
+
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
     private var networkMonitor: NetworkMonitor? = null
 
     @Volatile
     private var isReloading = false
+
+    /** True from stopCoreLoop() until the asynchronous core stop has completed. */
+    @Volatile
+    private var isStopping = false
+
+    /** Set by stopCoreLoop() so an in-flight reload never restarts a core the user just stopped. */
+    @Volatile
+    private var stopRequested = false
+
+    @Volatile
+    private var wasOffline = false
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
@@ -77,35 +92,9 @@ object CoreServiceManager {
     private val trafficScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var trafficMonitorJob: Job? = null
 
-    // ---------- Auto Engine session monitor ----------
-    // Separate scope from trafficScope so a slow/failed AutoEngine tick (which
-    // does real network probing, unlike the traffic monitor's local stats
-    // reads) can never delay or starve the traffic monitor's 1s cadence.
-    private val autoEngineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var autoEngineMonitorJob: Job? = null
-
-    // ---------- Zero-throughput watchdog ----------
-    // Runs for EVERY Auto/SMART (POLICYGROUP) session, unlike autoEngineMonitorJob
-    // above which only runs when AutoEngine (pref_auto_engine_enabled) actually
-    // pinned the membership. This is the generic, always-on safety net: if the
-    // member Xray currently has traffic pinned to (fallbackTag, or whatever the
-    // balancer picked) produces no real traffic for a sustained window, that
-    // member is marked unhealthy and the core is reloaded — which, combined with
-    // CoreConfigManager.pickHealthiestFallbackTag now consulting that same health
-    // record, means the next attempt won't pin back to the same dead member.
-    private var zeroThroughputWatchdogJob: Job? = null
-
-    /** Room given after connect before the watchdog starts judging throughput,
-     *  to cover DNS/handshake/Observatory warm-up on a slow link. */
-    private const val ZERO_THROUGHPUT_GRACE_MILLIS = 25_000L
-    /** Watchdog tick cadence. */
-    private const val ZERO_THROUGHPUT_TICK_MILLIS = 15_000L
-    /** Below this in BOTH directions, a tick counts as "no real traffic". */
-    private const val ZERO_THROUGHPUT_THRESHOLD_KBPS = 1.0
-    /** Consecutive zero ticks required before acting — i.e. roughly
-     *  ZERO_THROUGHPUT_REQUIRED_TICKS * ZERO_THROUGHPUT_TICK_MILLIS of
-     *  sustained silence, not one momentary lull. */
-    private const val ZERO_THROUGHPUT_REQUIRED_TICKS = 2
+    /** Mirrors the screen state; the traffic monitor slows down while the screen is off. */
+    @Volatile
+    private var screenIsOn = true
 
     // Accumulates raw per-tag/direction byte counts between trafficMonitorJob ticks so that
     // NotificationManager can read them without issuing its own read-and-reset query against
@@ -114,48 +103,70 @@ object CoreServiceManager {
     private val accumulatedStatsLock = Any()
     private val accumulatedStats = HashMap<Pair<String, String>, Long>()
 
-    // Separate from accumulatedStats/consumeAccumulatedTrafficStats on purpose:
-    // that one is already drained by NotificationManager's own periodic timer,
-    // and consumeAccumulatedTrafficStats() clears its map on every call — a
-    // second independent consumer sharing it would race NotificationManager for
-    // the same bytes, each stealing samples from the other. This bucket is fed
-    // from the exact same per-tick `stats` read below (no extra native calls),
-    // just accumulated and drained separately for AutoEngineSessionMonitor.
-    private val autoEngineStatsLock = Any()
-    private val autoEngineAccumulatedStats = HashMap<Pair<String, String>, Long>()
-
-    // Third independent bucket, same reasoning as autoEngineAccumulatedStats
-    // above: zeroThroughputWatchdogJob polls on its own ~15s cadence,
-    // independent of (and often concurrent with, for an AutoEngine-managed
-    // session) AutoEngineSessionMonitor's own 5-minute one. Sharing either
-    // existing accumulator would mean whichever consumer happens to call
-    // first in a given window silently steals the other's bytes, corrupting
-    // both signals rather than erroring loudly.
-    private val watchdogStatsLock = Any()
-    private val watchdogAccumulatedStats = HashMap<Pair<String, String>, Long>()
-
     // Cumulative proxy bytes for the current VPN session (see PREF_TOTAL_DOWNLOAD_BYTES /
     // PREF_TOTAL_UPLOAD_BYTES). Lives in this service-process singleton, so it survives the
     // app UI closing; persisted every tick so it also survives the ViewModel being recreated.
     private var totalDownloadBytes = 0L
     private var totalUploadBytes = 0L
 
-    // Tag of whichever policy-group (Auto/SMART) member most recently carried real
-    // traffic this session — the closest thing available to "which server AUTO
-    // currently has picked", since there is no direct API to read that decision out
-    // of xray-core's balancer (see AutoEngineSessionMonitor's doc comment). Fed from
-    // the exact same per-tick `stats` read the traffic monitor already does below, so
-    // this costs no extra native calls. Sticky across quiet ticks (only overwritten
-    // when a member actually carries traffic) so a momentary lull doesn't blank the
-    // label; reset on disconnect in stopTrafficMonitor().
-    @Volatile
-    private var lastActiveGroupMemberTag: String? = null
-
     /**
      * Checks if the V2Ray service is running.
      * @return True if the service is running, false otherwise.
      */
     fun isRunning() = coreController.isRunning
+
+    enum class TrafficKind { PROXY, DIRECT, OTHER }
+
+    // For custom (raw JSON) profiles the outbound tags are chosen by the config author, so they
+    // can't be matched against "proxy"/"direct". They are classified once per start by protocol.
+    // null = not a custom session (the standard tag rules apply).
+    @Volatile private var customProxyTags: Set<String>? = null
+    @Volatile private var customDirectTags: Set<String>? = null
+
+    private fun classifyCustomOutbounds(content: String) {
+        customProxyTags = null
+        customDirectTags = null
+        val outbounds = runCatching {
+            JsonUtil.parseString(content)?.takeIf { it.isJsonObject }?.asJsonObject
+                ?.get("outbounds")?.takeIf { it.isJsonArray }?.asJsonArray
+        }.getOrNull() ?: return
+        val proxy = HashSet<String>()
+        val direct = HashSet<String>()
+        for (elem in outbounds) {
+            val ob = elem.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val tag = ob.get("tag")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotEmpty() } ?: continue
+            val protocol = ob.get("protocol")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()
+            when (protocol) {
+                null, "blackhole", "dns", "loopback" -> Unit
+                "freedom" -> direct.add(tag)
+                else -> proxy.add(tag)
+            }
+        }
+        customProxyTags = proxy
+        customDirectTags = direct
+    }
+
+    /** Classifies an outbound tag from the stats query as proxy, direct or neither. */
+    fun classifyTraffic(tag: String): TrafficKind {
+        val proxy = customProxyTags
+        val direct = customDirectTags
+        if (proxy != null && direct != null) {
+            return when (tag) {
+                in proxy -> TrafficKind.PROXY
+                in direct -> TrafficKind.DIRECT
+                else -> TrafficKind.OTHER
+            }
+        }
+        return when {
+            tag == AppConfig.TAG_DIRECT -> TrafficKind.DIRECT
+            tag.startsWith(AppConfig.TAG_PROXY) -> TrafficKind.PROXY
+            else -> TrafficKind.OTHER
+        }
+    }
+
+    /** True while the running config is the main group owned by the Auto system. */
+    private val isAutoSession: Boolean
+        get() = currentConfig?.let { AutoGroupManager.isAutoManaged(it) } == true
 
     /**
      * Gets the name of the currently running server.
@@ -164,37 +175,21 @@ object CoreServiceManager {
     fun getRunningServerName() = currentConfig?.remarks.orEmpty()
 
     /**
-     * Best-effort label of the specific server a live Auto/SMART session is actually
-     * routing traffic through right now (e.g. "DE - Frankfurt #2"), parsed from the
-     * per-member outbound tag ("proxy-proxy-<index>-<remarks>", see
-     * CoreConfigManager.handlePolicyGroupResolvedOutbound) most recently seen carrying
-     * traffic.
-     *
-     * Returns null before any traffic has been attributed yet, when the current
-     * session isn't through an Auto/SMART policy group at all (a manual single-server
-     * session never produces a "proxy-proxy-N-..." tag), or once the session ends.
-     */
-    fun getActiveAutoMemberRemarks(): String? {
-        val tag = lastActiveGroupMemberTag ?: return null
-        val prefix = "${AppConfig.TAG_PROXY}-${AppConfig.TAG_PROXY}-"
-        if (!tag.startsWith(prefix)) return null
-        // The prefix above is fixed at generation time; what follows is always
-        // "<index>-<remarks>". Split on the FIRST '-' after the prefix, not the
-        // last, since remarks itself may contain hyphens.
-        val afterPrefix = tag.removePrefix(prefix)
-        val dash = afterPrefix.indexOf('-')
-        if (dash < 0) return null
-        return afterPrefix.substring(dash + 1).takeIf { it.isNotBlank() }
-    }
-
-    /**
      * Refer to the official documentation for [registerReceiver](https://developer.android.com/reference/androidx/core/content/ContextCompat#registerReceiver(android.content.Context,android.content.BroadcastReceiver,android.content.IntentFilter,int):
      * `registerReceiver(Context, BroadcastReceiver, IntentFilter, int)`.
      * Starts the V2Ray core service.
      */
     fun startCoreLoop(vpnInterface: ParcelFileDescriptor?): Boolean {
         if (isRunning()) {
-            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running")
+            if (!isStopping) {
+                // Duplicate start request (e.g. a stale UI asked to connect again while the core is
+                // already up). This is not a failure: returning false made the service tear the
+                // working connection down. Just re-announce the real state to the UI.
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core already running, ignoring duplicate start")
+                getService()?.let { MessageHelper.sendMsg2UI(it, AppConfig.MSG_STATE_RUNNING, "") }
+                return true
+            }
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Core still stopping")
             return false
         }
 
@@ -218,18 +213,18 @@ object CoreServiceManager {
 
     @Throws(Exception::class)
     private fun doStartCoreLoop(service: Service, vpnInterface: ParcelFileDescriptor?) {
+        stopRequested = false
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_SERVICE)
         mFilter.addAction(Intent.ACTION_SCREEN_ON)
         mFilter.addAction(Intent.ACTION_SCREEN_OFF)
         mFilter.addAction(Intent.ACTION_USER_PRESENT)
+        mFilter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         ContextCompat.registerReceiver(service, mMsgReceive, mFilter, Utils.receiverFlags())
 
         currentVpnInterface = vpnInterface
         launchCore(service, vpnInterface)
         startNetworkMonitor(service)
         startTrafficMonitor()
-        startAutoEngineMonitor(service)
-        startZeroThroughputWatchdog(service)
     }
 
     @Throws(Exception::class)
@@ -238,13 +233,31 @@ object CoreServiceManager {
         val config = MmkvManager.decodeServerConfig(guid) ?: error("Failed to decode server config")
 
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Starting core loop for ${config.remarks}")
-        val result = CoreConfigManager.getV2rayConfig(service, guid)
+        val autoGroup = AutoGroupManager.isAutoManaged(config)
+        if (autoGroup && !isReload) {
+            // The live-member limit is fixed for the whole session: reloads (network handover) rebuild the
+            // config and must not pick up a limit the user changed in Settings meanwhile.
+            AutoGroupManager.sessionLiveLimit = AutoGroupManager.savedLiveLimit()
+            // A limited session starts from a clean Auto session: a leftover one (e.g. the service was destroyed
+            // without stopCoreLoop) would be treated as a "restart" and keep tracking a different member set.
+            if (AutoGroupManager.sessionLiveLimit > 0) AutoRuntime.stop()
+            // Order the members from quick reachability data (a wider sweep when a live limit is set) before building.
+            runCatching { AutoGroupManager.prepareForConnect(guid) }
+        }
+        AutoBuildInfo.clear()
+        // Reload inside a limited Auto session: rebuild exactly the members the running session tracks.
+        // limit=0 (and every non-reload start) passes null, which runs the build untouched.
+        val frozenLive = if (autoGroup && isReload && AutoGroupManager.sessionLiveLimit > 0) AutoRuntime.liveGuidsOf(guid) else null
+        val result = AutoLiveFreeze.around(frozenLive) { CoreConfigManager.getV2rayConfig(service, guid) }
+        val autoInfo = if (autoGroup) AutoBuildInfo.take() else null
         LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
 
         currentConfig = config
+        if (config.configType == EConfigType.CUSTOM) classifyCustomOutbounds(result.content)
+        else { customProxyTags = null; customDirectTags = null }
         var tunFd = vpnInterface?.fd ?: 0
         val dialerMode = BrowserDialerMode.from(config.browserDialerMode)
         val dialerAddr = if (dialerMode != null) {
@@ -260,10 +273,67 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
-        coreController.startLoop(result.content, tunFd)
+        // Auto exposes RoutingService plus per-node loopback HTTP probe inbounds inside the
+        // SAME running Core. If a randomly allocated local port collides or the generated live
+        // config is rejected, retry with fresh ports a small number of times, then start the
+        // plain config once. Never fall back to a temporary Core per probe.
+        var content = result.content
+        var started = false
+        var liveInfo: AutoRuntime.LiveInfo? = null
+
+        if (autoInfo != null) {
+            repeat(3) { attempt ->
+                if (started) return@repeat
+                val apiPort = Utils.findRandomFreePort()
+                val sharedProbePort = Utils.findRandomFreePort()
+                val probePorts = autoInfo.liveGuids.associateWith { sharedProbePort }
+                val injected = AutoApiConfig.inject(content, apiPort, probePorts)
+                if (injected == null) {
+                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config injection failed on attempt ${attempt + 1}")
+                    return@repeat
+                }
+                try {
+                    // Deterministic default: until RoutingService overrides it (or if it never can),
+                    // new connections go to the node in use, never `random` over the whole pool.
+                    val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in autoInfo.liveGuids } ?: autoInfo.liveGuids.first()
+                    val startContent = AutoApiConfig.pinBalancer(injected.content, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
+                        ?: injected.content
+                    coreController.startLoop(startContent, tunFd)
+                    started = isRunning()
+                    if (started) {
+                        liveInfo = AutoRuntime.LiveInfo(apiPort, autoInfo.liveGuids, autoInfo.balancerTag, probePorts, injected.probeAuth)
+                    }
+                } catch (e: Exception) {
+                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config start failed on attempt ${attempt + 1}: ${e.message}")
+                    runCatching { if (isRunning()) coreController.stopLoop() }
+                }
+            }
+        }
+
+        if (!started) {
+            content = result.content
+            if (autoInfo != null && autoInfo.liveGuids.isNotEmpty()) {
+                // Without live control a `random` balancer would scatter new connections over
+                // every server (exit IP changes constantly). Pin it to the best-first member.
+                val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in autoInfo.liveGuids } ?: autoInfo.liveGuids.first()
+                AutoApiConfig.pinBalancer(content, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
+                    ?.let { content = it }
+            }
+            coreController.startLoop(content, tunFd)
+            started = isRunning()
+            if (autoInfo != null) {
+                // Safe degradation: Auto remains observational/passive until the next real Core
+                // restart produces a working RoutingService. No isolated health Core is created.
+                liveInfo = AutoRuntime.LiveInfo(0, autoInfo.liveGuids, autoInfo.balancerTag, emptyMap(), emptyMap())
+                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live control unavailable; started plain Core without probe endpoints")
+            }
+        }
 
         if (!isRunning()) {
             error("Core failed to start")
+        }
+        if (autoGroup) {
+            LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: core up reload=$isReload apiPort=${liveInfo?.apiPort} autoInfo=${autoInfo != null} members=${autoInfo?.liveGuids?.size}")
         }
 
         if (browserDialer != null) {
@@ -292,6 +362,21 @@ object CoreServiceManager {
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
         }
         NotificationManager.startSpeedNotification()
+        if (autoGroup) {
+            // ALWAYS tell the Auto runtime about every Core start of an Auto profile. If the
+            // builder produced no Auto metadata (no usable member / generic path), the empty
+            // LiveInfo makes the runtime drop its old session instead of talking to the API port
+            // of a Core that no longer exists.
+            AutoRuntime.onCoreStarted(
+                service, guid,
+                liveInfo ?: AutoRuntime.LiveInfo(
+                    0, autoInfo?.liveGuids.orEmpty(), autoInfo?.balancerTag ?: AppConfig.TAG_BALANCER,
+                    emptyMap(), emptyMap(),
+                ),
+            ) { label -> NotificationManager.updateAutoStatus(label) }
+        } else {
+            AutoRuntime.stop()
+        }
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
     }
 
@@ -303,9 +388,9 @@ object CoreServiceManager {
     fun stopCoreLoop(): Boolean {
         val service = getService() ?: return false
 
+        stopRequested = true
         stopTrafficMonitor()
-        stopAutoEngineMonitor()
-        stopZeroThroughputWatchdog()
+        AutoRuntime.stop()
 
         // Persist at the source, independent of whether any UI/broadcast receiver
         // is alive to hear about it. See PREF_LAST_KNOWN_SERVICE_RUNNING. Written
@@ -319,11 +404,14 @@ object CoreServiceManager {
         currentVpnInterface = null
 
         if (isRunning()) {
+            isStopping = true
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     coreController.stopLoop()
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop V2Ray loop", e)
+                } finally {
+                    isStopping = false
                 }
             }
         }
@@ -360,7 +448,16 @@ object CoreServiceManager {
         networkMonitor = NetworkMonitor(
             connectivity = connectivity,
             onUnderlyingNetworksChanged = { networks -> serviceControl?.get()?.setUnderlyingNetworks(networks) },
-            onHandover = { reloadCore() },
+            onHandover = {
+                reloadCore()
+                AutoRuntime.onNetworkChanged()
+            },
+            onNetworkAvailability = { available ->
+                AutoRuntime.onNetworkOffline(!available)
+                // Connectivity came back on a network we had none on: re-learn from scratch.
+                if (available && wasOffline) AutoRuntime.onNetworkChanged()
+                wasOffline = !available
+            },
         ).also { it.register() }
     }
 
@@ -384,7 +481,12 @@ object CoreServiceManager {
             isReloading = true
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
 
+            AutoRuntime.onCoreStopping()
             coreController.stopLoop()
+            if (stopRequested) {
+                LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop requested during reload, not restarting core")
+                return false
+            }
             launchCore(service, tunFd, isReload = true)
 
             LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
@@ -392,12 +494,20 @@ object CoreServiceManager {
         } catch (e: Exception) {
             val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
-            MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
+            // The old core is already stopped here, so the session really is over. Shut the service
+            // down cleanly (the UI gets STOP_SUCCESS) instead of leaving a VPN interface up with no
+            // core behind it while the UI shows a start failure.
+            if (!stopRequested) {
+                runCatching { serviceControl?.get()?.stopService() }
+            }
             false
         } finally {
             isReloading = false
         }
     }
+
+    /** Restarts the core in place so a re-ordered Auto group takes effect (disruptive fallback). */
+    fun reloadForAuto(): Boolean = reloadCore()
 
     /**
      * Queries and resets all outbound traffic counters in one core call.
@@ -448,82 +558,10 @@ object CoreServiceManager {
     }
 
     /**
-     * Real, measured throughput for the current session's proxy traffic since
-     * the last call to this function (or since the session started, on the
-     * first call) — the input [com.v2ray.ang.core.autoengine.AutoEngineSessionMonitor]
-     * uses to detect quality degradation the same way a person would notice
-     * it: not "did the ping succeed" but "is data actually moving."
-     *
-     * [elapsedMillis] is supplied by the caller (its own tick interval)
-     * rather than tracked internally here, since the caller already knows
-     * that interval precisely and this keeps this function a simple,
-     * stateless conversion from bytes to a rate.
-     *
-     * @return null when not currently connected, or when [elapsedMillis] is
-     *   non-positive (nothing meaningful to divide by).
-     */
-    fun sampleRecentThroughputKbps(elapsedMillis: Long): Pair<Double, Double>? {
-        if (!isRunning() || elapsedMillis <= 0L) return null
-
-        val stats = synchronized(autoEngineStatsLock) {
-            val result = autoEngineAccumulatedStats.map { (key, value) ->
-                com.v2ray.ang.dto.OutboundTrafficStat(tag = key.first, direction = key.second, value = value)
-            }
-            autoEngineAccumulatedStats.clear()
-            result
-        }
-
-        // Same startsWith(TAG_PROXY) convention as the traffic monitor filter
-        // above and NotificationManager — see the comment there for why an
-        // exact match would silently read zero for every Auto/SMART session.
-        val downBytes = stats
-            .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.DOWNLINK }
-            .sumOf { it.value }
-        val upBytes = stats
-            .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.UPLINK }
-            .sumOf { it.value }
-
-        val elapsedSeconds = elapsedMillis / 1000.0
-        val downKbps = (downBytes * 8.0 / 1000.0) / elapsedSeconds
-        val upKbps = (upBytes * 8.0 / 1000.0) / elapsedSeconds
-        return downKbps to upKbps
-    }
-
-    /**
-     * Same idea as [sampleRecentThroughputKbps] but drains
-     * [watchdogAccumulatedStats] instead — its own independent accumulator,
-     * so [startZeroThroughputWatchdog]'s ~15s polling never races
-     * [AutoEngineSessionMonitor]'s 5-minute one for the same bytes (see the
-     * comment on watchdogAccumulatedStats).
-     */
-    private fun sampleRecentWatchdogThroughputKbps(elapsedMillis: Long): Pair<Double, Double>? {
-        if (!isRunning() || elapsedMillis <= 0L) return null
-
-        val stats = synchronized(watchdogStatsLock) {
-            val result = watchdogAccumulatedStats.map { (key, value) ->
-                com.v2ray.ang.dto.OutboundTrafficStat(tag = key.first, direction = key.second, value = value)
-            }
-            watchdogAccumulatedStats.clear()
-            result
-        }
-
-        val downBytes = stats
-            .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.DOWNLINK }
-            .sumOf { it.value }
-        val upBytes = stats
-            .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.UPLINK }
-            .sumOf { it.value }
-
-        val elapsedSeconds = elapsedMillis / 1000.0
-        val downKbps = (downBytes * 8.0 / 1000.0) / elapsedSeconds
-        val upKbps = (upBytes * 8.0 / 1000.0) / elapsedSeconds
-        return downKbps to upKbps
-    }
-
-    /**
      * Measures the connection delay for the current V2Ray configuration.
      * Tests with primary URL first, then falls back to alternative URL if needed.
-     * Also fetches remote IP information if the delay test was successful.
+     * The ping result is published immediately after the delay measurement; remote IP
+     * lookup is handled independently by the explicit Check-IP action.
      */
     private fun measureV2rayDelay(requestId: String) {
         if (!isRunning()) {
@@ -556,14 +594,9 @@ object CoreServiceManager {
                 service.getString(R.string.connection_test_error, errorStr)
             }
 
-            // Build and publish one final response. The request token lets the
-            // UI reject late results belonging to an older Connect Pill test.
-            if (time >= 0) {
-                SpeedtestManager.getRemoteIPInfo()?.let { ip ->
-                    result = "$result\n$ip"
-                }
-            }
-
+            // Publish the ping result immediately. Remote IP lookup must not block
+            // the ping response (its timeout can add several seconds on a slow/unavailable
+            // IP API); Check-IP already performs that lookup independently.
             val tokenizedResult = if (requestId.isBlank()) {
                 result
             } else {
@@ -589,7 +622,13 @@ object CoreServiceManager {
         MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_DOWNLOAD_BYTES, 0L)
         MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_UPLOAD_BYTES, 0L)
 
+        screenIsOn = runCatching {
+            (getService()?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive
+        }.getOrNull() ?: true
+
         trafficMonitorJob = trafficScope.launch {
+            var lastTickAt = SystemClock.elapsedRealtime()
+            var lastLogAt = 0L
             while (isActive) {
                 try {
                     if (!isRunning()) {
@@ -608,10 +647,10 @@ object CoreServiceManager {
                     // proxy, would also match — an existing, accepted limitation of tag-
                     // prefix filtering elsewhere in this codebase, not a new one).
                     val proxyDown = stats
-                        .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.DOWNLINK }
+                        .filter { classifyTraffic(it.tag) == TrafficKind.PROXY && it.direction == AppConfig.DOWNLINK }
                         .sumOf { it.value }
                     val proxyUp = stats
-                        .filter { it.tag.startsWith(AppConfig.TAG_PROXY) && it.direction == AppConfig.UPLINK }
+                        .filter { classifyTraffic(it.tag) == TrafficKind.PROXY && it.direction == AppConfig.UPLINK }
                         .sumOf { it.value }
 
                     synchronized(accumulatedStatsLock) {
@@ -620,32 +659,12 @@ object CoreServiceManager {
                             accumulatedStats[key] = (accumulatedStats[key] ?: 0L) + stat.value
                         }
                     }
-                    synchronized(autoEngineStatsLock) {
-                        stats.forEach { stat ->
-                            val key = stat.tag to stat.direction
-                            autoEngineAccumulatedStats[key] = (autoEngineAccumulatedStats[key] ?: 0L) + stat.value
-                        }
-                    }
-                    synchronized(watchdogStatsLock) {
-                        stats.forEach { stat ->
-                            val key = stat.tag to stat.direction
-                            watchdogAccumulatedStats[key] = (watchdogAccumulatedStats[key] ?: 0L) + stat.value
-                        }
-                    }
-
-                    // Same per-tick stats, no extra native call: whichever Auto/SMART
-                    // member tag carried the most traffic THIS tick is treated as the
-                    // one currently in use. Only overwritten on a tick with actual
-                    // traffic, so a momentarily idle connection keeps showing the last
-                    // known active member instead of flickering to "unknown".
-                    val memberTagPrefix = "${AppConfig.TAG_PROXY}-${AppConfig.TAG_PROXY}-"
-                    stats
-                        .filter { it.tag.startsWith(memberTagPrefix) }
-                        .groupBy { it.tag }
-                        .mapValues { (_, v) -> v.sumOf { it.value } }
-                        .maxByOrNull { it.value }
-                        ?.takeIf { it.value > 0 }
-                        ?.let { (tag, _) -> lastActiveGroupMemberTag = tag }
+                    // Real elapsed time since the previous query: counters are read-and-reset, so
+                    // the delta covers exactly this interval (1s with screen on, 5s with it off).
+                    val tickNow = SystemClock.elapsedRealtime()
+                    val tickMs = (tickNow - lastTickAt).coerceAtLeast(1L)
+                    lastTickAt = tickNow
+                    if (isAutoSession) AutoRuntime.onTraffic(stats, tickMs)
 
                     // Runs inside the (foreground) VPN service, independent of any Activity/UI,
                     // so this keeps accumulating even while the app is closed. Persisted on every
@@ -656,27 +675,28 @@ object CoreServiceManager {
                     MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_DOWNLOAD_BYTES, totalDownloadBytes)
                     MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_UPLOAD_BYTES, totalUploadBytes)
 
-                    LogUtil.i(
-                        AppConfig.TAG,
-                        "TrafficMonitor: totalDown=$totalDownloadBytes totalUp=$totalUploadBytes (tickDown=$proxyDown tickUp=$proxyUp)"
-                    )
+                    // Idle ticks are not worth a log line; log activity, plus a heartbeat every 30s.
+                    if (proxyDown + proxyUp > 0L || tickNow - lastLogAt >= 30_000L) {
+                        lastLogAt = tickNow
+                        LogUtil.i(
+                            AppConfig.TAG,
+                            "TrafficMonitor: totalDown=$totalDownloadBytes totalUp=$totalUploadBytes (tickDown=$proxyDown tickUp=$proxyUp)"
+                        )
+                    }
 
+                    // Nobody is looking at the speed readout while the screen is off.
                     val service = getService()
-                    if (service != null) {
-                        // Third field is free-text server remarks, URL-encoded since it
-                        // could otherwise contain '|' and break MainRepository's split.
-                        val activeMemberLabel = getActiveAutoMemberRemarks().orEmpty()
-                        val encodedActiveMemberLabel = java.net.URLEncoder.encode(activeMemberLabel, "UTF-8")
+                    if (service != null && screenIsOn) {
                         MessageHelper.sendMsg2UI(
                             service,
                             AppConfig.MSG_SPEED_UPDATE,
-                            "$totalDownloadBytes|$totalUploadBytes|$encodedActiveMemberLabel"
+                            "$totalDownloadBytes|$totalUploadBytes"
                         )
                     }
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "Traffic monitor error", e)
                 }
-                delay(1000L)
+                delay(if (screenIsOn) 1000L else 5000L)
             }
         }
     }
@@ -684,150 +704,11 @@ object CoreServiceManager {
     private fun stopTrafficMonitor() {
         trafficMonitorJob?.cancel()
         trafficMonitorJob = null
-        lastActiveGroupMemberTag = null
         synchronized(accumulatedStatsLock) { accumulatedStats.clear() }
-        synchronized(autoEngineStatsLock) { autoEngineAccumulatedStats.clear() }
-        synchronized(watchdogStatsLock) { watchdogAccumulatedStats.clear() }
         totalDownloadBytes = 0L
         totalUploadBytes = 0L
         MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_DOWNLOAD_BYTES, 0L)
         MmkvManager.encodeSettings(AppConfig.PREF_TOTAL_UPLOAD_BYTES, 0L)
-    }
-
-    /**
-     * Starts the periodic Auto Engine re-evaluation loop for this session, if
-     * (and only if) the server we just connected to is an Auto-managed SMART
-     * group: a POLICYGROUP profile whose membership was pinned by
-     * [com.v2ray.ang.core.autoengine.AutoEngine] (i.e.
-     * `policyGroupMemberGuids` is set). A manually-configured or
-     * legacy full-scan SMART group has no marker to opt in with and is left
-     * untouched, exactly as it behaves today. A plain (non-policy-group)
-     * server naturally has no subscriptionId/memberGuids either and is
-     * skipped the same way.
-     *
-     * See [AutoEngineSessionMonitor] for what the loop actually does; this
-     * function is only responsible for deciding whether one should run at
-     * all and wiring its `onReload` callback to this object's own
-     * [reloadCore].
-     */
-    private fun startAutoEngineMonitor(service: Service) {
-        stopAutoEngineMonitor()
-
-        val config = currentConfig ?: return
-        if (config.configType != EConfigType.POLICYGROUP) return
-
-        val subscriptionId = config.policyGroupSubscriptionId?.takeIf { it.isNotBlank() } ?: return
-        if (config.policyGroupMemberGuids.isNullOrBlank()) return
-
-        autoEngineMonitorJob = AutoEngineSessionMonitor.launchIn(
-            scope = autoEngineScope,
-            context = service,
-            subscriptionId = subscriptionId,
-            resolveSubRemarks = { MmkvManager.decodeSubscription(subscriptionId)?.remarks.orEmpty() },
-            sampleThroughputKbps = { elapsedMillis -> sampleRecentThroughputKbps(elapsedMillis) },
-            onReload = { reloadCore() },
-        )
-    }
-
-    private fun stopAutoEngineMonitor() {
-        autoEngineMonitorJob?.cancel()
-        autoEngineMonitorJob = null
-    }
-
-    /**
-     * Generic safety net for ANY live Auto/SMART (POLICYGROUP) session,
-     * regardless of whether AutoEngine (pref_auto_engine_enabled) is on.
-     *
-     * Why this exists in addition to [startAutoEngineMonitor]: that monitor
-     * only runs when the group's membership was pinned by AutoEngine. The
-     * far more common default configuration (pref_auto_engine_enabled is
-     * OFF) uses the legacy full-subscription-scan SMART group, which has
-     * *no* re-evaluation of any kind today — Xray's own Observatory is the
-     * only thing deciding which member gets traffic, and per
-     * CoreConfigManager.handlePolicyGroupResolvedOutbound's docs, every new
-     * connection goes to `fallbackTag` until Observatory actively confirms
-     * a different member healthy. If the network can't reach fallbackTag's
-     * probe target at all (so Observatory itself is stuck timing out) that
-     * never happens, and the session is silently dead in the water with a
-     * "Connected" status and zero throughput — exactly the symptom reported
-     * against a real device on a network where the previously-pinned
-     * member/protocol is blocked.
-     *
-     * This watchdog is protocol- and mode-agnostic: it doesn't know or care
-     * which server/protocol is pinned, it only asks "is any real traffic
-     * moving through this Auto session." A sustained zero answer marks
-     * whichever member [getActiveAutoMemberRemarks] last attributed traffic
-     * to (or, before any traffic at all, effectively the fallback member,
-     * since nothing else has been attributed yet) as a failure in its
-     * [ServerHealthRecord] and reloads the core. The reload rebuilds the
-     * group's config from scratch, and [CoreConfigManager]'s fallback pick
-     * (now health-record-aware) skips a member with recent failures, so a
-     * second consecutive dead pick would land on a *different* member
-     * rather than looping back to the same one — the reload is not a no-op
-     * even though nothing else about the group's member list changed.
-     */
-    private fun startZeroThroughputWatchdog(service: Service) {
-        stopZeroThroughputWatchdog()
-
-        val config = currentConfig ?: return
-        if (config.configType != EConfigType.POLICYGROUP) return
-
-        zeroThroughputWatchdogJob = autoEngineScope.launch {
-            // Give the first connection (DNS/handshake/observatory warm-up)
-            // real room before judging it — this is deliberately longer than
-            // any single tick below.
-            delay(ZERO_THROUGHPUT_GRACE_MILLIS)
-
-            var lastTickTime = System.currentTimeMillis()
-            var consecutiveZeroTicks = 0
-
-            while (isActive) {
-                delay(ZERO_THROUGHPUT_TICK_MILLIS)
-                val now = System.currentTimeMillis()
-                val elapsed = (now - lastTickTime).coerceAtLeast(1L)
-                lastTickTime = now
-
-                val (downKbps, upKbps) = sampleRecentWatchdogThroughputKbps(elapsed) ?: break // session ended
-
-                if (downKbps < ZERO_THROUGHPUT_THRESHOLD_KBPS && upKbps < ZERO_THROUGHPUT_THRESHOLD_KBPS) {
-                    consecutiveZeroTicks++
-                } else {
-                    consecutiveZeroTicks = 0
-                }
-
-                if (consecutiveZeroTicks < ZERO_THROUGHPUT_REQUIRED_TICKS) continue
-                consecutiveZeroTicks = 0
-
-                val remarks = getActiveAutoMemberRemarks()
-                val guid = remarks?.let { SettingsManager.getServerGuidViaRemarks(it) }
-                if (guid == null) {
-                    LogUtil.w(
-                        AppConfig.TAG,
-                        "ZeroThroughputWatchdog: no traffic for " +
-                            "${ZERO_THROUGHPUT_REQUIRED_TICKS * ZERO_THROUGHPUT_TICK_MILLIS / 1000}s but no member " +
-                            "attributed yet (remarks='$remarks'), skipping this round"
-                    )
-                    continue
-                }
-
-                val existing = MmkvManager.decodeServerHealthRecord(guid) ?: ServerHealthRecord(guid = guid)
-                val updated = HealthRecordUpdater.recordFailure(existing, now, timeout = true)
-                MmkvManager.encodeServerHealthRecord(guid, updated)
-
-                LogUtil.w(
-                    AppConfig.TAG,
-                    "ZeroThroughputWatchdog: member '$remarks' (guid=$guid) produced no traffic for " +
-                        "${ZERO_THROUGHPUT_REQUIRED_TICKS * ZERO_THROUGHPUT_TICK_MILLIS / 1000}s, " +
-                        "marked unhealthy and reloading core"
-                )
-                reloadCore()
-            }
-        }
-    }
-
-    private fun stopZeroThroughputWatchdog() {
-        zeroThroughputWatchdogJob?.cancel()
-        zeroThroughputWatchdogJob = null
     }
 
     /**
@@ -856,6 +737,8 @@ object CoreServiceManager {
          * @return 0 for success, any other value for failure.
          */
         override fun shutdown(): Long {
+            // stopLoop() during an in-place reload reports shutdown too; that must not stop the service.
+            if (isReloading) return 0
             val serviceControl = serviceControl?.get() ?: return -1
             return try {
                 serviceControl.stopService()
@@ -930,6 +813,7 @@ object CoreServiceManager {
                 AppConfig.MSG_REGISTER_CLIENT -> {
                     if (isRunning()) {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
+                        AutoRuntime.republish()
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }
@@ -958,17 +842,30 @@ object CoreServiceManager {
                 AppConfig.MSG_MEASURE_DELAY -> {
                     measureV2rayDelay(intent.getStringExtra("content").orEmpty())
                 }
+
+                AppConfig.MSG_AUTO_MEMBERS_CHANGED -> {
+                    intent.getStringExtra("content")?.takeIf { it.isNotBlank() }?.let(AutoRuntime::onGroupMembersChanged)
+                }
             }
 
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Screen off")
+                    screenIsOn = false
                     NotificationManager.stopSpeedNotification()
+                    AutoRuntime.onScreen(false)
                 }
 
                 Intent.ACTION_SCREEN_ON -> {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Screen on")
+                    screenIsOn = true
                     NotificationManager.startSpeedNotification()
+                    AutoRuntime.onScreen(true)
+                }
+
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    val pm = ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    AutoRuntime.onPowerSave(pm?.isPowerSaveMode == true)
                 }
             }
         }

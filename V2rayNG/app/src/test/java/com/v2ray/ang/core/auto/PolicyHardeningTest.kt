@@ -176,9 +176,9 @@ class PolicyHardeningTest {
         return a.core.snapshots(a.now, 1_700_000_000_000L)
     }
 
-    private fun frozenSamplesCfg(hardened: Boolean) = AutoConfig(
+    private fun frozenSamplesCfg(hardened: Boolean, probeMode: ProbeMode = ProbeMode.WARM) = AutoConfig(
         health = HealthCheckConfig(
-            jitterFraction = 0.0,
+            jitterFraction = 0.0, probeMode = probeMode,
             activeIntervalMs = 600_000, maxActiveMs = 900_000, standbyIntervalMs = 600_000, maxStandbyMs = 600_000,
             warmIntervalMs = 600_000, maxWarmMs = 600_000, coldIntervalMs = 900_000, maxColdMs = 900_000,
         ),
@@ -189,9 +189,9 @@ class PolicyHardeningTest {
      * Core level: the nodes are restored from persisted snapshots (many retained samples, but no fresh sample time), the pick is a poor
      * node, and every node is probed once and then never again for the next minutes while events keep arriving every second.
      */
-    private fun frozenRun(hardened: Boolean): AutoSim {
+    private fun frozenRun(hardened: Boolean, probeMode: ProbeMode = ProbeMode.WARM): AutoSim {
         val snaps = snapshotsOfAHistory()
-        val sim = AutoSim(frozenSamplesCfg(hardened))
+        val sim = AutoSim(frozenSamplesCfg(hardened, probeMode))
         val ids = (0 until 8).map { "n$it" }
         ids.forEachIndexed { i, g -> sim.model(g, Models.ok(if (i == 0) 300L else 40L + i * 5)) }
         sim.start(ids, "n0", snaps)
@@ -211,8 +211,16 @@ class PolicyHardeningTest {
 
     @Test
     fun coreLevel_theOldBehaviorSwitchedOnTheSameFrozenData() {
-        val sim = frozenRun(hardened = false)
+        // WARM default: observed no switch at all, restored samples do not count as live samples (liveSampleCount gate) (was: a PERFORMANCE switch
+        // on the frozen restored data). Pinned to LEGACY: this test documents the pre-hardening legacy behavior; the WARM side is the next test.
+        val sim = frozenRun(hardened = false, probeMode = ProbeMode.LEGACY)
         assertTrue("pre-hardening: ${sim.applies.map { it.action.kind to it.at }}", Step4Scenarios.changes(sim, SwitchKind.PERFORMANCE) >= 1)
+    }
+
+    @Test
+    fun coreLevel_warmLiveSampleGateAlsoBlocksFrozenRestoredDataWithoutHardening() {
+        val sim = frozenRun(hardened = false, probeMode = ProbeMode.WARM)
+        assertEquals("WARM: no PERFORMANCE switch on frozen restored data even with hardening off", 0, Step4Scenarios.changes(sim, SwitchKind.PERFORMANCE))
     }
 
     /** Required: fresh samples still produce PERFORMANCE switches in the real core, flags on. */

@@ -23,12 +23,23 @@ enum class FailureKind(val weight: Double) {
     LOCAL_ERROR(0.0),
 }
 
+/** LEGACY = every probe is a cold, one-shot chain (old behavior). WARM = per-node keep-alive pool, see NodeProber. */
+enum class ProbeMode { LEGACY, WARM }
+
+/** A single failure of this kind is strong evidence that the node itself is broken (not just slow). */
+val FailureKind.isDefinitive: Boolean
+    get() = this == FailureKind.REFUSED || this == FailureKind.RESET || this == FailureKind.HANDSHAKE
+
 data class ProbeResult(
     val guid: String,
     val atMs: Long,
     val rttMs: Long?,
     val failure: FailureKind? = null,
     val generation: Long = 0L,
+    /** Cold (fresh connection chain) round trip, when this probe was a cold one in WARM mode. */
+    val coldMs: Long? = null,
+    /** True when the probe reused an already-open connection (warm RTT). */
+    val warm: Boolean = false,
 ) {
     val ok: Boolean get() = rttMs != null && failure == null
 }
@@ -54,15 +65,6 @@ enum class AutoPhase {
 
 enum class SwitchKind { INITIAL, PERFORMANCE, FAILOVER }
 enum class HealthGrade { EXCELLENT, GOOD, FAIR, POOR, DOWN, UNKNOWN }
-
-enum class ProbeMode {
-    LEGACY, WARM;
-
-    companion object {
-        fun from(value: String?): ProbeMode =
-            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: LEGACY
-    }
-}
 
 sealed class AutoAction {
     data class Probe(
@@ -121,6 +123,10 @@ data class NodeSnapshot(
     var sampleCount: Int = 0,
     var throughputKbps: Double? = null,
     var throughputLastMs: Long = 0L,
+    /** Cold-chain RTT EWMA (-1 = none). */
+    var ewmaColdMs: Double = -1.0,
+    /** Records written before this field existed read as 1 (the default) and are ignored by NodeMetrics.seed(). */
+    var schemaVersion: Int = 1,
 )
 
 /**
@@ -134,7 +140,6 @@ data class NodeSnapshot(
  *  - Screen off / battery saver stretch everything; screen on revalidates the active node at once.
  */
 data class HealthCheckConfig(
-    val probeMode: ProbeMode = ProbeMode.LEGACY,
     val activeIntervalMs: Long = 6_000,
     val standbyIntervalMs: Long = 20_000,
     val warmIntervalMs: Long = 60_000,
@@ -185,7 +190,7 @@ data class HealthCheckConfig(
      * CONNECT + TLS handshake with the test host + the 204; a fresh connection every time). Used only to
      * turn probe counts into a clearly-labelled byte estimate in the debug counters. Never measured.
      */
-    val estimatedProbeBytes: Long = AutoCounters.LEGACY_COLD_PROBE_BYTES,
+    val estimatedProbeBytes: Long = 6_000L,
     /**
      * Step 3: probe traffic goes through the node's own outbound, so the outbound byte counters include it. The
      * native API only exposes per-outbound totals (no per-user / per-inbound counters), so a stats tick of a node that
@@ -227,6 +232,11 @@ data class HealthCheckConfig(
     val screenOffCarryingByRateEnabled: Boolean = true,
     val screenOffCarryingWindowMs: Long = 30_000L,
     val screenOffCarryingMinBytesPerSec: Long = 4_096L,
+    /**
+     * LEGACY = unchanged behavior. WARM = warm keep-alive probes (NodeProber), cold-based timeouts, live-sample gates and the
+     * stricter single-failure failover rules. Default stays LEGACY until the AutoSim tests have been run on a build machine.
+     */
+    val probeMode: ProbeMode = ProbeMode.WARM,
 )
 
 data class SwitchConfig(

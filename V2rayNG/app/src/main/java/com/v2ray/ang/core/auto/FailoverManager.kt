@@ -80,7 +80,7 @@ class FailoverManager(private val cfg: FailoverConfig = FailoverConfig()) {
         val usable = candidates.filter { it.guid != a.failed && it.guid !in a.failedCandidates }
         if (usable.isEmpty()) return Step.Exhausted(a.failedCandidates.size)
 
-        fun fresh(n: RankedNode) = n.state == NodeState.HEALTHY && n.lastOutcomeOk && n.samples >= 2 && now - n.lastSampleAt <= cfg.freshSampleMs
+        fun fresh(n: RankedNode) = n.state == NodeState.HEALTHY && n.lastOutcomeOk && n.liveSamples >= 2 && now - n.lastSampleAt <= cfg.freshSampleMs
         fun usableStale(n: RankedNode) = n.state == NodeState.HEALTHY && n.lastOutcomeOk && now - n.lastSampleAt <= cfg.staleSampleMaxMs
 
         val top = usable.first()

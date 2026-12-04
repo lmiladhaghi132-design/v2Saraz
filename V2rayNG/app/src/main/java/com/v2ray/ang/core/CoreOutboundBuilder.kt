@@ -31,7 +31,6 @@ object CoreOutboundBuilder {
             EConfigType.VLESS -> toOutboundVless(profileItem)
             EConfigType.TROJAN -> toOutboundTrojan(profileItem)
             EConfigType.WIREGUARD -> toOutboundWireguard(profileItem)
-            EConfigType.HYSTERIA2 -> toOutboundHysteria2(profileItem)
             EConfigType.HTTP -> toOutboundHttp(profileItem)
             EConfigType.CUSTOM -> toOutboundCustom(profileItem)
             else -> null
@@ -83,7 +82,7 @@ object CoreOutboundBuilder {
      * its raw config declares, instead of just the first one.
      *
      * Why this exists: a Custom Tag config can itself be a self-contained
-     * multi-node "auto select" bundle (its own several vless/vmess/hysteria
+     * multi-node "auto select" bundle (its own several vless/vmess
      * outbounds plus its own internal balancer/burstObservatory, exactly like
      * the ones users import as "🤖 Auto-select ..."). [toOutboundCustom] /
      * [convert] intentionally keep returning only the FIRST such outbound
@@ -157,8 +156,6 @@ object CoreOutboundBuilder {
                 || protocol.equals(EConfigType.HTTP.name, true)
                 || protocol.equals(EConfigType.TROJAN.name, true)
                 || protocol.equals(EConfigType.WIREGUARD.name, true)
-                || protocol.equals(EConfigType.HYSTERIA2.name, true)
-                || protocol.equals(EConfigType.HYSTERIA.name, true)
             ) {
                 muxEnabled = false
             } else if (outbound.streamSettings?.network == NetworkType.XHTTP.type) {
@@ -205,13 +202,6 @@ object CoreOutboundBuilder {
                     secretKey = "",
                     peers = listOf(OutboundBean.OutSettingsBean.WireGuardBean())
                 )
-            )
-
-            EConfigType.HYSTERIA,
-            EConfigType.HYSTERIA2 -> OutboundBean(
-                protocol = EConfigType.HYSTERIA.name.lowercase(),
-                settings = OutboundBean.OutSettingsBean(),
-                streamSettings = OutboundBean.StreamSettingsBean()
             )
 
             else -> null
@@ -380,28 +370,6 @@ object CoreOutboundBuilder {
         return outboundBean
     }
 
-    private fun toOutboundHysteria2(profileItem: ProfileItem): OutboundBean? {
-        val outboundBean = createInitOutbound(EConfigType.HYSTERIA2) ?: return null
-        profileItem.network = NetworkType.HYSTERIA.type
-        profileItem.alpn = "h3"
-
-        outboundBean.settings?.let { server ->
-            server.address = getServerAddress(profileItem)
-            server.port = profileItem.serverPort.orEmpty().toInt()
-            server.version = 2
-        }
-
-        val sni = outboundBean.streamSettings?.let {
-            populateTransportSettings(it, profileItem)
-        }
-
-        outboundBean.streamSettings?.let {
-            populateTlsSettings(it, profileItem, sni)
-        }
-
-        return outboundBean
-    }
-
     private fun createTcpHttpRequest(
         host: String?,
         path: String?
@@ -559,67 +527,6 @@ object CoreOutboundBuilder {
                 grpcSetting.health_check_timeout = 20
                 sni = authority
                 streamSettings.grpcSettings = grpcSetting
-            }
-
-            NetworkType.HYSTERIA.type -> {
-                val hysteriaSetting = OutboundBean.StreamSettingsBean.HysteriaSettingsBean(
-                    version = 2,
-                    auth = profileItem.password.orEmpty(),
-                )
-                val quicParams = OutboundBean.StreamSettingsBean.FinalMaskBean.QuicParamsBean(
-                    brutalUp = profileItem.bandwidthUp?.nullIfBlank(),
-                    brutalDown = profileItem.bandwidthDown?.nullIfBlank(),
-                )
-                quicParams.congestion = if (quicParams.brutalUp != null || quicParams.brutalDown != null) "brutal" else null
-                if (profileItem.portHopping.isNotNullEmpty()) {
-                    val rawInterval = profileItem.portHoppingInterval?.trim().nullIfBlank()
-                    val interval = if (rawInterval == null) {
-                        "30"
-                    } else {
-                        val singleValue = rawInterval.toIntOrNull()
-                        if (singleValue != null) {
-                            if (singleValue < 5) {
-                                "30"
-                            } else {
-                                rawInterval
-                            }
-                        } else {
-                            val parts = rawInterval.split('-')
-                            if (parts.size == 2) {
-                                val start = parts[0].trim().toIntOrNull()
-                                val end = parts[1].trim().toIntOrNull()
-                                if (start != null && end != null) {
-                                    val minStart = maxOf(5, start)
-                                    val minEnd = maxOf(minStart, end)
-                                    "$minStart-$minEnd"
-                                } else {
-                                    "30"
-                                }
-                            } else {
-                                "30"
-                            }
-                        }
-                    }
-                    quicParams.udpHop = OutboundBean.StreamSettingsBean.FinalMaskBean.QuicParamsBean.UdpHopBean(
-                        ports = profileItem.portHopping,
-                        interval = interval
-                    )
-                }
-                val finalmask = OutboundBean.StreamSettingsBean.FinalMaskBean(
-                    quicParams = quicParams
-                )
-                if (profileItem.obfsPassword.isNotNullEmpty()) {
-                    finalmask.udp = listOf(
-                        OutboundBean.StreamSettingsBean.FinalMaskBean.MaskBean(
-                            type = "salamander",
-                            settings = OutboundBean.StreamSettingsBean.FinalMaskBean.MaskBean.MaskSettingsBean(
-                                password = profileItem.obfsPassword.orEmpty()
-                            )
-                        )
-                    )
-                }
-                streamSettings.hysteriaSettings = hysteriaSetting
-                streamSettings.finalmask = finalmask
             }
         }
         finalMask?.let {

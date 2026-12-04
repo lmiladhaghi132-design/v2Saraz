@@ -183,6 +183,41 @@ class AutoCore(
         return drive(now)
     }
 
+    /**
+     * Members left the group while the session runs (a node was deleted, or a restarted Core no longer has it): forget
+     * every tracked node that is not in [liveGuids]. If the active node was one of them there is no best any more, so
+     * the normal "no best yet" selection (INITIAL switch to the best healthy member) takes over; nothing is kept
+     * waiting for a probe that can never answer. Members are never added here: the running Core only has the old set.
+     * Returns the actions of the next decision step.
+     */
+    fun onMembersChanged(liveGuids: Collection<String>, now: Long): List<AutoAction> {
+        reconcileMembers(liveGuids, now)
+        return drive(now)
+    }
+
+    /** Same as [onMembersChanged] without the decision step (used while a Core restart is handled). @return true when the active node was removed. */
+    fun reconcileMembers(liveGuids: Collection<String>, now: Long): Boolean {
+        val keep = liveGuids.toSet()
+        val gone = nodes.keys.filter { it !in keep }
+        if (gone.isEmpty()) return false
+        for (g in gone) {
+            nodes.remove(g)
+            pendingCause.remove(g)
+            signalMemory.remove(g)
+        }
+        val bestGone = conn.bestNode?.let { it in gone } == true
+        if (pendingApply?.guid?.let { it in gone } == true) pendingApply = null
+        if (bestGone) {
+            conn.clearBest()
+            failover.cancel()
+            policy.reset()
+            policy.startWarmup(now)
+            if (phase != AutoPhase.IDLE) phase = AutoPhase.PROBING
+        }
+        log("members removed: ${gone.size} node(s)${if (bestGone) ", the active node was among them -> re-selecting" else ""}")
+        return bestGone
+    }
+
     /** Core restarted without a network change: keep measured quality but invalidate all in-flight work. */
     fun onCoreRestarted(now: Long): List<AutoAction> {
         generation++
@@ -231,7 +266,8 @@ class AutoCore(
 
         val now = r.atMs
         val m = node.metrics
-        val baseline = m.baselineRttMs()
+        // A cold probe is compared with the cold history only (against the warm baseline every cold probe would look like a surge).
+        val baseline = if (r.ok && !r.warm && m.hasWarmSamples()) m.ewmaColdMs else m.baselineRttMs()
         // Step 2b: only probes of the active node and of healthy HOT/WARM contenders say anything about the user's network.
         // Probes of dead / COOLDOWN / UNHEALTHY / EXCLUDED / cold / unproven nodes feed neither the failure ratio, nor the
         // network-wide detector, nor lastInstabilityAt. Evaluated BEFORE the evidence changes the node's state.
@@ -243,7 +279,7 @@ class AutoCore(
 
         if (r.ok) {
             if (node.needsRevalidation) { node.needsRevalidation = false; counters.onRevalidated(now) }
-            m.recordSuccess(r.rttMs ?: 0L, now)
+            m.recordSuccess(r.rttMs ?: 0L, now, warm = r.warm, coldMs = r.coldMs)
             net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline, signal)
             record(node.machine.onEvidence(true, m, now, false), m)
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateVerified(r.guid)
@@ -369,7 +405,7 @@ class AutoCore(
         if (evaluateNetwork(now)) onGlobalDegradation(now)
         else if (wasGloballyDegraded && !net.degraded) policy.startWarmup(now)
 
-        pool.rebuild(nodes.values, scoring, config.strategy, conn.bestNode, config.failover.standbyCount, now)
+        pool.rebuild(nodes.values, scoring, config.strategy, conn.bestNode, config.failover.standbyCount, now, liveGates = warmGates)
         if (pendingApply == null && now >= applyBackoffUntil) decide(now, out)
         if (pendingApply != null) phase = AutoPhase.RECONNECTING
 
@@ -403,16 +439,23 @@ class AutoCore(
             failover.cancel()
         }
 
-        // Failover is intentionally allowed after two consecutive failures, before the state machine
-        // reaches DEGRADED at three. This makes failure recovery independent of the normal 5s health tier.
+        // Failover may start before the state machine reaches DEGRADED (three failures), independent of the normal 5s health tier:
+        //  - LEGACY: one failed probe with a fresh standby, or two consecutive failures.
+        //  - WARM: one DEFINITIVE failure (REFUSED/RESET/HANDSHAKE) with a standby that has a live sample this session; a single TIMEOUT
+        //    is not enough, it needs a second consecutive failure (the FAILURE_RECHECK probe) or a DEGRADED/UNHEALTHY/... state.
         if (bestNode != null && failover.attempt == null && failover.canStart(now) && !net.suppressingFailures(now) && !failover.inStorm(now)) {
             val freshStandbyAvailable = pool.healthyRanked.any { candidate ->
                 candidate.guid != best &&
                     candidate.lastOutcomeOk &&
-                    candidate.samples >= 2 &&
+                    candidate.liveSamples >= (if (warmGates) 1 else 2) &&
                     now - candidate.lastSampleAt <= config.failover.freshSampleMs
             }
-            val fastFailure = bestNode.metrics.consecutiveFailures >= 1 && freshStandbyAvailable
+            val failureCount = bestNode.metrics.consecutiveFailures
+            val fastFailure = if (warmGates) {
+                failureCount == 1 && freshStandbyAvailable && bestNode.metrics.lastFailureKind()?.isDefinitive == true
+            } else {
+                failureCount >= 1 && freshStandbyAvailable
+            }
             val hardFailure = bestNode.state == NodeState.DEGRADED ||
                 bestNode.state == NodeState.UNHEALTHY ||
                 bestNode.state == NodeState.COOLDOWN ||
@@ -440,12 +483,14 @@ class AutoCore(
             when (val step = failover.step(now, candidates)) {
                 is FailoverManager.Step.Switch -> {
                     pendingApply = AutoAction.ApplyBest(step.to, best, SwitchKind.FAILOVER, "${a.reason}; ${step.reason}")
-                    pendingTrace = "${traceNode("from", best, now)} | ${traceNode("to", step.to, now)} | failover failedCandidates=${a.failedCandidates.size}"
+                    pendingTrace = "${traceNode("from", best, now)} | ${traceNode("to", step.to, now)} | failover failedCandidates=${a.failedCandidates.size}${if (warmGates) " failKind=${bestNode?.metrics?.lastFailureKind()?.name ?: "-"}" else ""}"
                     out.add(pendingApply!!)
                 }
                 is FailoverManager.Step.Verify -> step.guids.forEach { requestPriority(it, PriorityCause.FAILOVER_VERIFY, now) }
                 is FailoverManager.Step.Exhausted -> {
-                    if (a.failedCandidates.size >= 2) {
+                    // WARM: a verify probe that timed out sooner than the node's own cold timeout is no proof that the node is dead.
+                    val deadCandidates = if (warmGates) a.failedCandidates.count { countsAsDeadCandidate(it) } else a.failedCandidates.size
+                    if (deadCandidates >= 2) {
                         val wasDegraded = net.degraded
                         net.forceRaise(now)
                         if (!wasDegraded) onDetectorFlip(now, false, signalNodeCount(), 0L)
@@ -467,7 +512,7 @@ class AutoCore(
             .asSequence()
             .filter { it.guid != best }
             .filter { nodes[it.guid]?.needsRevalidation != true }       // Step 4b: not promoted on pre-event samples
-            .filter { it.healthyForMs >= minHealthy && it.samples >= minSamples && it.lastOutcomeOk }
+            .filter { it.healthyForMs >= minHealthy && it.liveSamples >= minSamples && it.lastOutcomeOk }
             .firstOrNull()
         val bestRanked = bestNode?.let { rankedOf(it, now) }
         val verdict = policy.evaluate(
@@ -556,7 +601,7 @@ class AutoCore(
         val n = guid?.let { nodes[it] } ?: return "$label=<none>"
         val r = rankedOf(n, now)
         val sample = if (r.lastSampleAt > 0) "${(now - r.lastSampleAt) / 1000}s ago" else "never"
-        return "$label=${n.guid} lat=${"%.0f".format(r.effLatencyMs)}ms score=${"%.0f".format(r.score)} state=${r.state.name} healthy=${r.healthyForMs / 1000}s samples=${r.samples} lastSample=$sample"
+        return "$label=${n.guid} lat=${"%.0f".format(r.effLatencyMs)}ms score=${"%.0f".format(r.score)} state=${r.state.name} healthy=${r.healthyForMs / 1000}s samples=${r.samples}${if (warmGates) " live=${r.liveSamples}" else ""} lastSample=$sample"
     }
 
     private fun updatePoolGauge() {
@@ -591,7 +636,28 @@ class AutoCore(
         if (tier == ProbeTier.ACTIVE) counters.onActiveProbe(now, guid in ctx.carrying, guid in ctx.rateCarrying, ctx.screenOn)
     }
 
+    private val warmGates: Boolean get() = config.health.probeMode == ProbeMode.WARM
+
+    /** Timeout derived from the node's cold-chain EWMA (the only kind of probe that can be as slow as a full handshake). */
+    private fun coldTimeoutFor(guid: String): Long? {
+        val m = nodes[guid]?.metrics ?: return null
+        if (!m.hasCold()) return null
+        return (m.ewmaColdMs * config.health.timeoutRttMultiple).toLong()
+            .coerceIn(config.health.minProbeTimeoutMs, config.health.probeTimeoutMs)
+    }
+
+    private fun countsAsDeadCandidate(guid: String): Boolean {
+        val m = nodes[guid]?.metrics ?: return true
+        if (m.lastFailureKind() != FailureKind.TIMEOUT) return true
+        return timeoutFor(guid, true) >= timeoutFor(guid, false)
+    }
+
     private fun timeoutFor(guid: String, priority: Boolean): Long {
+        if (warmGates) {
+            val cold = coldTimeoutFor(guid)
+            if (priority) return maxOf(config.health.priorityProbeTimeoutMs, cold ?: 0L).coerceAtMost(config.health.probeTimeoutMs)
+            return cold ?: config.health.probeTimeoutMs
+        }
         if (priority) return config.health.priorityProbeTimeoutMs
         val m = nodes[guid]?.metrics ?: return config.health.probeTimeoutMs
         if (!m.hasRtt()) return config.health.probeTimeoutMs
@@ -614,6 +680,7 @@ class AutoCore(
             n.guid, s.total, s.effectiveLatencyMs, n.state,
             if (n.machine.healthySince > 0) now - n.machine.healthySince else 0L,
             n.metrics.sampleCount, if (n.needsRevalidation) 0L else n.metrics.lastSampleAt, n.metrics.lastOutcomeOk, n.machine.failedFirstChecks,
+            liveSamples = if (warmGates) n.metrics.liveSampleCount else n.metrics.sampleCount,
         )
     }
 
@@ -671,13 +738,15 @@ class AutoCore(
             else -> HealthGrade.POOR
         }
         val standby = pool.healthyRanked.firstOrNull { it.guid != best }?.guid
+        // WARM: restored (seeded) numbers are history, not a measurement of this session: show "—" until the first live sample.
+        val live = n?.metrics?.takeIf { !warmGates || it.liveSampleCount >= 1 }
         return AutoStatus(
             phase = phase,
             currentGuid = best,
             currentState = n?.state,
-            latencyMs = n?.metrics?.takeIf(NodeMetrics::hasRtt)?.ewmaRttMs?.toLong(),
-            jitterMs = n?.metrics?.jitterMs?.toLong(),
-            lossPercent = n?.metrics?.lossRatio()?.times(100.0),
+            latencyMs = live?.takeIf(NodeMetrics::hasRtt)?.ewmaRttMs?.toLong(),
+            jitterMs = live?.jitterMs?.toLong(),
+            lossPercent = live?.lossRatio()?.times(100.0),
             health = grade,
             standbyGuid = standby,
             failovers = failoverCount,

@@ -46,6 +46,14 @@ class ConnectionManager {
         return prev
     }
 
+    /** The best node left the group: no selection until a new one is applied. Activity is left alone (see class doc). */
+    fun clearBest() {
+        if (bestNode == null) return
+        bestNode = null
+        bestSince = 0L
+        epoch++
+    }
+
     /** Reset selection/activity when a new Core session is created. */
     fun reset(initialBest: String?, now: Long) {
         bestNode = null

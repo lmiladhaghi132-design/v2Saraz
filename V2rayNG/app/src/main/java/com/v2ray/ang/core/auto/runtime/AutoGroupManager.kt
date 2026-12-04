@@ -10,6 +10,7 @@ import com.v2ray.ang.core.auto.BootstrapSweep
 import com.v2ray.ang.core.auto.LiveMemberSelector
 import com.v2ray.ang.core.auto.NodeSnapshot
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -188,10 +189,13 @@ object AutoGroupManager {
         config.subscriptionId = subscriptionId
         config.autoManaged = true
         config.description = "Auto - $subRemarks"
+        val previousMembers = existingGuid?.let { memberGuids(config) }.orEmpty()
         config.policyGroupMemberGuids = rankBySnapshots(pool).joinToString(",")
 
         val guid = MmkvManager.encodeServerConfig(existingGuid.orEmpty(), config)
         MmkvManager.pinServerConfig(guid)
+        // A running Auto session still tracks the old members: tell it when some are gone.
+        if (existingGuid != null && previousMembers.any { it !in pool }) notifyMembersRemoved(guid)
         LogUtil.i(AppConfig.TAG, "Auto group ${if (existingGuid == null) "created" else "updated"} for $subRemarks with ${memberGuids(config).size} eligible nodes")
         return existingGuid == null
     }
@@ -200,6 +204,13 @@ object AutoGroupManager {
         val guid = find(subscriptionId) ?: return
         MmkvManager.removeServer(guid)
         LogUtil.i(AppConfig.TAG, "Auto group removed for subscription $subscriptionId")
+        notifyMembersRemoved(guid)
+    }
+
+    /** Tells the Auto runtime (service process) to re-read the group's members. A no-op when no session runs. */
+    private fun notifyMembersRemoved(groupGuid: String) {
+        runCatching { MessageHelper.sendMsg2Service(AngApplication.application, AppConfig.MSG_AUTO_MEMBERS_CHANGED, groupGuid) }
+            .onFailure { LogUtil.w(AppConfig.TAG, "Auto: could not notify the runtime about removed members: ${it.message}") }
     }
 
     fun persistBestFirst(groupGuid: String, bestGuid: String) {

@@ -54,6 +54,14 @@ object AppConfig {
     const val PREF_FRAGMENT_LENGTH = "pref_fragment_length"
     const val PREF_FRAGMENT_INTERVAL = "pref_fragment_interval"
     const val PREF_FRAGMENT_MAXSPLIT = "pref_fragment_maxsplit"
+    // Auto system (core.auto)
+    const val PREF_AUTO_STRATEGY = "pref_auto_strategy"
+    const val PREF_AUTO_STABLE_EXIT = "pref_auto_stable_exit"
+    const val PREF_AUTO_CONFIG_JSON = "pref_auto_config_json"
+    /** Auto uses warm keep-alive probes (probeMode=WARM). Unset = WARM (default); false = legacy probes (Settings > Auto > "Legacy probes"). Read once per Auto session. */
+    const val PREF_AUTO_WARM_PROBE = "pref_auto_warm_probe"
+    /** Max Auto members kept live in Core, as a string: "0" = all (default), else one of AutoGroupManager.ALLOWED_LIVE_LIMITS. */
+    const val PREF_AUTO_LIVE_LIMIT = "pref_auto_live_limit"
     const val PREF_OBSERVATORY_LEAST_PING_INTERVAL = "pref_observatory_least_ping_interval"
     const val PREF_OBSERVATORY_LEAST_LOAD_INTERVAL = "pref_observatory_least_load_interval"
     const val PREF_OBSERVATORY_LEAST_LOAD_METHOD = "pref_observatory_least_load_method"
@@ -67,6 +75,7 @@ object AppConfig {
     const val PREF_GROUP_ALL_DISPLAY = "pref_group_all_display"
     const val PREF_LANGUAGE = "pref_language"
     const val PREF_UI_MODE_NIGHT = "pref_ui_mode_night"
+    const val PREF_REDUCE_EFFECTS = "pref_reduce_effects"
     const val PREF_IPV6_ENABLED = "pref_ipv6_enabled"
     const val PREF_PREFER_IPV6 = "pref_prefer_ipv6"
     const val PREF_PROXY_SHARING = "pref_proxy_sharing_enabled"
@@ -108,6 +117,7 @@ object AppConfig {
     const val BROADCAST_ACTION_SERVICE = "$ANG_PACKAGE.action.service"
     const val BROADCAST_ACTION_ACTIVITY = "$ANG_PACKAGE.action.activity"
     const val BROADCAST_ACTION_WIDGET_CLICK = "$ANG_PACKAGE.action.widget.click"
+    const val BROADCAST_ACTION_AWG_SERVICE = "$ANG_PACKAGE.action.awg_service"
 
     /** Tasker extras. */
     const val TASKER_EXTRA_BUNDLE = "com.twofortyfouram.locale.intent.extra.BUNDLE"
@@ -144,7 +154,7 @@ object AppConfig {
     const val TG_CHANNEL_URL = "https://t.me/github_2dust"
     const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
     const val DELAY_TEST_URL2 = "https://www.google.com/generate_204"
-    const val OBSERVATORY_LEAST_PING_INTERVAL = "3m"
+    const val OBSERVATORY_LEAST_PING_INTERVAL = "2s"
     const val OBSERVATORY_LEAST_LOAD_INTERVAL = "5m"
     const val OBSERVATORY_LEAST_LOAD_METHOD = "HEAD"
     const val OBSERVATORY_LEAST_LOAD_SAMPLING = "2"
@@ -197,6 +207,14 @@ object AppConfig {
     const val MSG_MEASURE_CONFIG_FINISH = 74
 
     const val MSG_SPEED_UPDATE = 91
+    // Full Auto status as JSON (core.auto.runtime.AutoStatusUi); empty when Auto is not running.
+    const val MSG_AUTO_STATUS_UPDATE = 93
+    // UI -> service: members of an Auto group were removed; content = the group's guid.
+    const val MSG_AUTO_MEMBERS_CHANGED = 94
+
+    /** Message constants for the standalone WireGuard/AmneziaWG notification actions. */
+    const val MSG_AWG_STOP = 201
+    const val MSG_AWG_RESTART = 202
 
     const val MSG_SUB_UPDATE_START = 8
     const val MSG_SUB_UPDATE_CANCEL = 81
@@ -218,9 +236,6 @@ object AppConfig {
     const val TROJAN = "trojan://"
     const val WIREGUARD = "wireguard://"
     const val TUIC = "tuic://"
-    const val HYSTERIA = "hysteria://"
-    const val HYSTERIA2 = "hysteria2://"
-    const val HY2 = "hy2://"
     const val V2RAYNFMTS = "v2rayn://"
 
     /** Give a good name to this, IDK*/

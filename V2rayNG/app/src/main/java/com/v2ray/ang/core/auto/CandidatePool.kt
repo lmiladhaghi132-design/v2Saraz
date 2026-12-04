@@ -22,6 +22,8 @@ data class RankedNode(
     val lastSampleAt: Long,
     val lastOutcomeOk: Boolean,
     val failedFirstChecks: Int = 0,
+    /** Samples taken this session (seeded history excluded); defaults to [samples] for callers that do not distinguish. */
+    val liveSamples: Int = samples,
 )
 
 /**
@@ -50,6 +52,7 @@ class CandidatePool {
         best: String?,
         standbyCount: Int,
         now: Long,
+        liveGates: Boolean = false,
     ) {
         val ranked = nodes.map { n ->
             val s = scoring.score(n.metrics, n.state, now, strategy)
@@ -63,6 +66,7 @@ class CandidatePool {
                 lastSampleAt = if (n.needsRevalidation) 0L else n.metrics.lastSampleAt,
                 lastOutcomeOk = n.metrics.lastOutcomeOk,
                 failedFirstChecks = n.machine.failedFirstChecks,
+                liveSamples = if (liveGates) n.metrics.liveSampleCount else n.metrics.sampleCount,
             )
         }
         val order = compareByDescending<RankedNode> { it.score }

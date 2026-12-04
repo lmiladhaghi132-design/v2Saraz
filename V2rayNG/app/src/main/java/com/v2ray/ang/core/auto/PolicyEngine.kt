@@ -58,7 +58,7 @@ class PolicyEngine(private val cfg: SwitchConfig = SwitchConfig()) {
         val absGain = cfg.minRttGainMs * factor
         val minHealthy = if (warm) 0L else cfg.minHealthyBeforePromoteMs
         val minSamples = if (warm) minOf(cfg.minSamplesBeforePromote, 2) else cfg.minSamplesBeforePromote
-        if (c.state != NodeState.HEALTHY || c.healthyForMs < minHealthy || c.samples < minSamples) {
+        if (c.state != NodeState.HEALTHY || c.healthyForMs < minHealthy || c.liveSamples < minSamples) {
             return hold("challenger not yet proven stable", true)
         }
 

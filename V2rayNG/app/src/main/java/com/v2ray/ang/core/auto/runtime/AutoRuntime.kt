@@ -39,6 +39,7 @@ object AutoRuntime {
         data class CoreRestarted(val info: LiveInfo?) : Event()
         data class PowerSave(val on: Boolean) : Event()
         object Republish : Event()
+        data class MembersChanged(val members: List<String>) : Event()
         object ProbeSlotFreed : Event()
     }
 
@@ -71,7 +72,7 @@ object AutoRuntime {
 
     @Volatile private var session: Session? = null
 
-    const val BUILD = "auto-lowload-r4"
+    const val BUILD = "auto-lowload-r5"
 
     fun now(): Long = SystemClock.elapsedRealtime()
     fun currentBestGuid(): String? = session?.core?.bestNode
@@ -114,8 +115,9 @@ object AutoRuntime {
             }
             return
         }
-        val ns = Session(service, groupGuid, AutoCore(cfg), NodeProber(service, cfg.health.probeMode), publishLabel)
+        val ns = Session(service, groupGuid, AutoCore(cfg), NodeProber(service, cfg.health.probeMode == ProbeMode.WARM), publishLabel)
         ns.info = info
+        LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: probeMode=${cfg.health.probeMode}")
         // Step 3b: best-node changes, detector raise/clear reasons and budget refills go to the same Auto log tag (observability only).
         ns.core.logSink = { LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: $it") }
         ns.prober.setEndpoints(info.probePorts, info.probeAuth)
@@ -173,6 +175,23 @@ object AutoRuntime {
     }
     fun republish() { session?.channel?.trySend(Event.Republish) }
 
+    /**
+     * The members of [groupGuid] changed in storage (a node was deleted). Runs in the service process, called from the
+     * service's message receiver. Re-reads the group; the Auto actor then forgets removed nodes and, when the active
+     * one was among them, selects a new best. A group with no members left ends the session (same as a restarted Core
+     * without live members).
+     */
+    fun onGroupMembersChanged(groupGuid: String) {
+        val s = session?.takeIf { it.groupGuid == groupGuid } ?: return
+        val members = MmkvManager.decodeServerConfig(groupGuid)?.let(AutoGroupManager::memberGuids).orEmpty()
+        if (members.isEmpty()) {
+            LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: the group has no members left; Auto runtime stopped")
+            stop()
+            return
+        }
+        s.channel.trySend(Event.MembersChanged(members))
+    }
+
     private suspend fun run(s: Session) {
         setupLive(s)
         val liveGuids = s.info!!.liveGuids
@@ -214,9 +233,12 @@ object AutoRuntime {
                 is Event.PowerSave -> s.core.setPowerSave(event.on, t)
                 is Event.ProbeSlotFreed -> s.core.tick(t)
                 is Event.Republish -> { s.lastPublishKey = ""; s.lastLabel = null; s.core.tick(t) }
+                is Event.MembersChanged -> s.core.onMembersChanged(event.members, t)
                 is Event.CoreRestarted -> {
                     cancelProbes(s)
                     s.info = event.info ?: s.info
+                    // Before setupLive(): the balancer must not be pinned to a member that is no longer in the new Core.
+                    s.info?.let { s.core.reconcileMembers(it.liveGuids, t) }
                     s.prober.setEndpoints(s.info?.probePorts.orEmpty(), s.info?.probeAuth.orEmpty())
                     setupLive(s)
                     LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: CoreRestarted handled, apiPort=${s.info?.apiPort} liveControl=${s.liveOk}")

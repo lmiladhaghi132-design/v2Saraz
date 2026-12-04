@@ -6,9 +6,11 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.awg.AwgBackendManager
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.extension.toastError
+import com.v2ray.ang.handler.AwgNotificationManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.helper.MessageHelper
@@ -18,6 +20,9 @@ import com.v2ray.ang.service.CoreRootService
 import com.v2ray.ang.service.CoreVpnService
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object LauncherManager {
 
@@ -98,6 +103,18 @@ object LauncherManager {
         if (isRootMode && !RootManager.isRootAvailable()) {
             LogUtil.e(AppConfig.TAG, "LauncherManager: root mode requires root but none available")
             error(context.getString(R.string.toast_root_required))
+        }
+
+        // Only one VPN interface can be active app-wide, so starting the Xray
+        // service always wins over any standalone WireGuard/AmneziaWG tunnel
+        // (mirrors AwgTunnelManager.connect, which stops the Xray service first).
+        if (AwgBackendManager.isAnyTunnelUp()) {
+            LogUtil.i(AppConfig.TAG, "LauncherManager: Stopping active AWG tunnel(s) before starting service")
+            val appContext = context.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                AwgBackendManager.stopAll(appContext)
+                AwgNotificationManager.cancel(appContext)
+            }
         }
 
         val intent = if (isRootMode) {

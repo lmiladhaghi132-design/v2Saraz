@@ -11,6 +11,8 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
         private const val RTT_ALPHA = 0.3
         private const val JITTER_ALPHA = 0.25
         private const val MAX_FAILURE_EVENTS = 32
+        /** Version written by toSnapshot(); seed() ignores anything older (those EWMAs were cold-chain inflated). */
+        const val SNAPSHOT_SCHEMA = 2
     }
 
     data class TimedOutcome(val ok: Boolean, val atMs: Long)
@@ -20,7 +22,13 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
         private set
     var jitterMs: Double = 0.0
         private set
+    /** EWMA of cold-chain probes only; drives probe timeouts. */
+    var ewmaColdMs: Double = Double.NaN
+        private set
     var sampleCount: Int = 0
+        private set
+    /** Samples taken in THIS session (not restored by seed()); evidence gates use this, scoring confidence keeps sampleCount. */
+    var liveSampleCount: Int = 0
         private set
     var consecutiveFailures: Int = 0
         private set
@@ -44,16 +52,33 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
     private val outcomes = ArrayDeque<TimedOutcome>()
     private val failures = ArrayDeque<TimedFailure>()
     private var lastRtt: Double = Double.NaN
+    private var warmSeen = false
     private val drops = ArrayDeque<Long>()
 
-    fun recordSuccess(rttMs: Long, now: Long) {
+    /**
+     * [warm] = the probe reused a connection. A sample that is not warm is a cold-chain sample: it feeds [ewmaColdMs] (timeouts) and
+     * the latency/jitter/p95 statistics only while no warm sample has been seen; the first warm sample replaces those statistics.
+     */
+    fun recordSuccess(rttMs: Long, now: Long, warm: Boolean = false, coldMs: Long? = null) {
         val rtt = rttMs.coerceAtLeast(0L).toDouble()
-        ewmaRttMs = if (ewmaRttMs.isNaN()) rtt else RTT_ALPHA * rtt + (1 - RTT_ALPHA) * ewmaRttMs
-        if (!lastRtt.isNaN()) jitterMs += JITTER_ALPHA * (abs(rtt - lastRtt) - jitterMs)
-        lastRtt = rtt
-        pushRtt(rtt)
+        val cold = coldMs?.coerceAtLeast(0L)?.toDouble() ?: if (!warm) rtt else null
+        if (cold != null) ewmaColdMs = if (ewmaColdMs.isNaN()) cold else RTT_ALPHA * cold + (1 - RTT_ALPHA) * ewmaColdMs
+        if (warm && !warmSeen) {
+            warmSeen = true
+            ewmaRttMs = Double.NaN
+            jitterMs = 0.0
+            lastRtt = Double.NaN
+            rtts.clear()
+        }
+        if (warm || !warmSeen) {
+            ewmaRttMs = if (ewmaRttMs.isNaN()) rtt else RTT_ALPHA * rtt + (1 - RTT_ALPHA) * ewmaRttMs
+            if (!lastRtt.isNaN()) jitterMs += JITTER_ALPHA * (abs(rtt - lastRtt) - jitterMs)
+            lastRtt = rtt
+            pushRtt(rtt)
+        }
         pushOutcome(true, now)
         sampleCount++
+        liveSampleCount++
         consecutiveSuccesses++
         consecutiveFailures = 0
         lastSuccessAt = now
@@ -74,6 +99,7 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
         failures.add(TimedFailure(kind, now))
         while (failures.size > MAX_FAILURE_EVENTS) failures.removeFirst()
         sampleCount++
+        liveSampleCount++
         consecutiveFailures++
         consecutiveSuccesses = 0
         lastFailureAt = now
@@ -128,6 +154,10 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
     }
 
     fun hasRtt(): Boolean = !ewmaRttMs.isNaN()
+    fun hasCold(): Boolean = !ewmaColdMs.isNaN()
+    fun hasWarmSamples(): Boolean = warmSeen
+    /** Kind of the most recent recorded failure (null if none recorded / forgiven). */
+    fun lastFailureKind(): FailureKind? = failures.lastOrNull()?.kind
     fun baselineRttMs(): Double = if (rtts.size >= 3) p50() else Double.NaN
 
     /** Remove only failure evidence created at/after a known network outage start. */
@@ -161,8 +191,11 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
     /** Forget measurements that are tied to the old network; called on an actual network change. */
     fun resetTransient() {
         ewmaRttMs = Double.NaN
+        ewmaColdMs = Double.NaN
+        warmSeen = false
         jitterMs = 0.0
         sampleCount = 0
+        liveSampleCount = 0
         consecutiveFailures = 0
         consecutiveSuccesses = 0
         lastSuccessAt = 0L
@@ -180,12 +213,14 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
 
     /** Restore only reasonably fresh wall-clock knowledge; never restore elapsedRealtime as-is. */
     fun seed(snapshot: NodeSnapshot, wallNowMs: Long) {
+        if (snapshot.schemaVersion < SNAPSHOT_SCHEMA) return
         if (snapshot.lastSeenMs <= 0L) return
         val age = (wallNowMs - snapshot.lastSeenMs).coerceAtLeast(0L)
         if (age > 24 * 60 * 60_000L) return
         if (snapshot.ewmaRttMs >= 0 && ewmaRttMs.isNaN()) {
             ewmaRttMs = snapshot.ewmaRttMs
             jitterMs = snapshot.jitterMs.coerceAtLeast(0.0)
+            if (snapshot.ewmaColdMs >= 0 && ewmaColdMs.isNaN()) ewmaColdMs = snapshot.ewmaColdMs
             sampleCount = snapshot.sampleCount.coerceIn(0, WINDOW * 4)
             val total = snapshot.sampleCount.coerceIn(0, WINDOW)
             val failuresCount = (total * snapshot.lossRatio.coerceIn(0.0, 1.0)).toInt()
@@ -213,6 +248,8 @@ class NodeMetrics(val guid: String, private val params: ScoringParams = ScoringP
         sampleCount = sampleCount,
         throughputKbps = throughputKbps,
         throughputLastMs = wallTimestamp(throughputLastAt, elapsedNowMs, wallNowMs),
+        ewmaColdMs = if (ewmaColdMs.isNaN()) -1.0 else ewmaColdMs,
+        schemaVersion = SNAPSHOT_SCHEMA,
     )
 
     private fun wallTimestamp(elapsed: Long, elapsedNow: Long, wallNow: Long): Long {
