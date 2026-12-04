@@ -55,6 +55,15 @@ enum class AutoPhase {
 enum class SwitchKind { INITIAL, PERFORMANCE, FAILOVER }
 enum class HealthGrade { EXCELLENT, GOOD, FAIR, POOR, DOWN, UNKNOWN }
 
+enum class ProbeMode {
+    LEGACY, WARM;
+
+    companion object {
+        fun from(value: String?): ProbeMode =
+            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) } ?: LEGACY
+    }
+}
+
 sealed class AutoAction {
     data class Probe(
         val guid: String,
@@ -125,6 +134,7 @@ data class NodeSnapshot(
  *  - Screen off / battery saver stretch everything; screen on revalidates the active node at once.
  */
 data class HealthCheckConfig(
+    val probeMode: ProbeMode = ProbeMode.LEGACY,
     val activeIntervalMs: Long = 6_000,
     val standbyIntervalMs: Long = 20_000,
     val warmIntervalMs: Long = 60_000,
@@ -175,7 +185,7 @@ data class HealthCheckConfig(
      * CONNECT + TLS handshake with the test host + the 204; a fresh connection every time). Used only to
      * turn probe counts into a clearly-labelled byte estimate in the debug counters. Never measured.
      */
-    val estimatedProbeBytes: Long = 6_000L,
+    val estimatedProbeBytes: Long = AutoCounters.LEGACY_COLD_PROBE_BYTES,
     /**
      * Step 3: probe traffic goes through the node's own outbound, so the outbound byte counters include it. The
      * native API only exposes per-outbound totals (no per-user / per-inbound counters), so a stats tick of a node that

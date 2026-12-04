@@ -141,6 +141,11 @@ class AutoCounters(
     companion object {
         const val DAY_MS = 24L * 60L * 60L * 1000L
 
+        /** Estimated outbound traffic per probe; all values remain estimates until measured. */
+        const val LEGACY_COLD_PROBE_BYTES = 6_000L
+        const val WARM_PROBE_BYTES = 6_000L
+        const val COLD_IN_WARM_MODE_PROBE_BYTES = 6_000L
+
         /** Adaptive probing factors the scheduler can produce (see AdaptiveProbing.factor); anything else lands in "other". */
         val FACTORS = doubleArrayOf(0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0)
 

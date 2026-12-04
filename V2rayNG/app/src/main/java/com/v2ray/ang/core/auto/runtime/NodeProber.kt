@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import com.v2ray.ang.core.auto.FailureKind
 import com.v2ray.ang.core.auto.ProbeResult
+import com.v2ray.ang.core.auto.ProbeMode
 import com.v2ray.ang.handler.SettingsManager
 import kotlinx.coroutines.withTimeoutOrNull
 import com.v2ray.ang.AppConfig
@@ -27,7 +28,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Health check through the already-running Xray Core; never creates a temporary Core. */
-class NodeProber(@Suppress("UNUSED_PARAMETER") private val context: Context) {
+class NodeProber(@Suppress("UNUSED_PARAMETER") private val context: Context, private val probeMode: ProbeMode = ProbeMode.LEGACY) {
     data class Endpoint(val port: Int, val auth: AutoApiConfig.ProbeAuth?)
 
     private val endpoints = ConcurrentHashMap<String, Endpoint>()
@@ -96,7 +97,8 @@ class NodeProber(@Suppress("UNUSED_PARAMETER") private val context: Context) {
                 val at = SystemClock.elapsedRealtime()
                 val kind = classifyFailure(e)
                 if (sampleLogged.getAndIncrement() < 8) {
-                    LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: probe sample FAIL $kind ${e.javaClass.simpleName}: ${e.message}")
+                    val elapsed = (at - started).coerceAtLeast(0L)
+                    LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: probe sample mode=$probeMode FAIL $kind in ${elapsed}ms ${e.javaClass.simpleName}: ${e.message}")
                 }
                 if (cont.isActive) cont.resume(ProbeResult(guid, at, null, kind, generation))
             }
@@ -105,7 +107,7 @@ class NodeProber(@Suppress("UNUSED_PARAMETER") private val context: Context) {
                     val at = SystemClock.elapsedRealtime()
                     val elapsed = (at - started).coerceAtLeast(0L)
                     if (sampleLogged.getAndIncrement() < 8) {
-                        LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: probe sample HTTP ${it.code} in ${elapsed}ms")
+                        LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: probe sample mode=$probeMode HTTP ${it.code} in ${elapsed}ms")
                     }
                     val result = if (it.code in 200..399) {
                         ProbeResult(guid, at, elapsed, null, generation)

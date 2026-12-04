@@ -77,6 +77,9 @@ object AutoRuntime {
     fun currentBestGuid(): String? = session?.core?.bestNode
     fun isOffline(): Boolean = session?.core?.isOffline() == true
 
+    /** Live members of the running Auto session for [groupGuid], or null when there is none. Read-only. */
+    fun liveGuidsOf(groupGuid: String): List<String>? = session?.takeIf { it.groupGuid == groupGuid }?.info?.liveGuids
+
     /**
      * Debug dump of the probe/failover counters (since session start + per day), or null when Auto is not
      * running. Safe to call from any thread; values are diagnostic and may be a tick stale.
@@ -111,7 +114,7 @@ object AutoRuntime {
             }
             return
         }
-        val ns = Session(service, groupGuid, AutoCore(cfg), NodeProber(service), publishLabel)
+        val ns = Session(service, groupGuid, AutoCore(cfg), NodeProber(service, cfg.health.probeMode), publishLabel)
         ns.info = info
         // Step 3b: best-node changes, detector raise/clear reasons and budget refills go to the same Auto log tag (observability only).
         ns.core.logSink = { LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: $it") }

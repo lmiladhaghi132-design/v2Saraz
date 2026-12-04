@@ -63,6 +63,7 @@ object AutoPrefs {
 
         obj("healthCheck")?.let { h ->
             c = c.copy(health = c.health.copy(
+                probeMode = ProbeMode.from(h.str("probeMode") ?: c.health.probeMode.name),
                 activeIntervalMs = h.ms("activeInterval") ?: c.health.activeIntervalMs,
                 standbyIntervalMs = h.ms("standbyInterval") ?: c.health.standbyIntervalMs,
                 warmIntervalMs = h.ms("warmInterval") ?: c.health.warmIntervalMs,
