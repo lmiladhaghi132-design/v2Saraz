@@ -912,18 +912,54 @@ private fun prioritizeStatsOrder(text: String): String {
     return (ordered + unknown).joinToString(" | ")
 }
 
+/** Display name with proper casing, e.g. VMess instead of the enum's VMESS. */
+internal fun EConfigType.displayName(): String = when (this) {
+    EConfigType.VMESS -> "VMess"
+    EConfigType.VLESS -> "VLESS"
+    EConfigType.TROJAN -> "Trojan"
+    EConfigType.SHADOWSOCKS -> "Shadowsocks"
+    EConfigType.SOCKS -> "SOCKS"
+    EConfigType.WIREGUARD -> "WireGuard"
+    EConfigType.HTTP -> "HTTP"
+    EConfigType.CUSTOM -> "Custom"
+    EConfigType.POLICYGROUP -> "PolicyGroup"
+    EConfigType.PROXYCHAIN -> "ProxyChain"
+}
+
 internal fun getProtocolDescription(profile: ProfileItem): String {
-    if (profile.configType.isComplexType()) return profile.configType.name
-    val parts = mutableListOf(profile.configType.name)
-    profile.network?.let { net ->
-        if (net.isNotBlank() && !net.equals("tcp", ignoreCase = true)) parts.add(net)
+    if (profile.configType.isComplexType()) return profile.configType.displayName()
+    val parts = mutableListOf(profile.configType.displayName())
+    // Transport is always written out, TCP included (it used to be omitted as
+    // the default, which made "VLESS / Reality" look like the transport was
+    // missing next to the detail sheet's "VLESS / tcp / reality"). Stream
+    // protocols with no network set run over TCP, so that is what we show.
+    val network = profile.network?.takeIf { it.isNotBlank() }
+        ?: if (profile.configType in setOf(EConfigType.VMESS, EConfigType.VLESS, EConfigType.TROJAN)) "tcp" else null
+    network?.let { net ->
+        parts.add(
+            when (net.lowercase()) {
+                "tcp" -> "TCP"
+                "ws" -> "WS"
+                "grpc" -> "gRPC"
+                "xhttp", "splithttp" -> "XHTTP"
+                "httpupgrade" -> "HTTPUpgrade"
+                "kcp" -> "KCP"
+                "quic" -> "QUIC"
+                else -> net.replaceFirstChar { it.uppercase() }
+            }
+        )
     }
     profile.security?.let { sec ->
-        if (sec.isNotBlank()) {
+        if (sec.isNotBlank() && !sec.equals("none", ignoreCase = true)) {
+            val label = when (sec.lowercase()) {
+                "tls" -> "TLS"
+                "reality" -> "Reality"
+                else -> sec.replaceFirstChar { it.uppercase() }
+            }
             if (profile.insecure == true && sec.equals("tls", ignoreCase = true)) {
-                parts.add("$sec insecure")
+                parts.add("$label insecure")
             } else {
-                parts.add(sec)
+                parts.add(label)
             }
         }
     }

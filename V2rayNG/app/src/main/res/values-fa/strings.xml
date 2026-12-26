@@ -492,6 +492,7 @@
 
     <string name="hero_connect">اتصال</string>
     <string name="hero_disconnect">قطع اتصال</string>
+    <string name="hero_cancel_connect">لغو</string>
     <string name="hero_retry">تلاش مجدد</string>
     <string name="xray_current_sub">اشتراک فعلی:</string>
     <string name="hero_ready">آماده اتصال</string>

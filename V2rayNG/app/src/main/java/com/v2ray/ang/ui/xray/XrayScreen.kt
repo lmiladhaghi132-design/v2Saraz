@@ -16,6 +16,8 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -225,6 +227,8 @@ fun XrayScreen(
     val pagerState = rememberPagerState(initialPage = initialSelectedIndex, pageCount = { groups.size.coerceAtLeast(1) })
     val lazyListStates = remember { mutableStateMapOf<String, LazyListState>() }
     val lazyGridStates = remember { mutableStateMapOf<String, LazyGridState>() }
+    // Per-group: hero card's connect button scrolled off-screen (drives the mini connect bar).
+    val heroOffByGroup = remember { mutableStateMapOf<String, Boolean>() }
     val lazyListPositions = rememberSaveable(saver = ScrollPositionMapSaver) { mutableStateMapOf<String, Pair<Int, Int>>() }
     val lazyGridPositions = rememberSaveable(saver = ScrollPositionMapSaver) { mutableStateMapOf<String, Pair<Int, Int>>() }
     var locateInProgress by remember { mutableStateOf(false) }
@@ -237,6 +241,7 @@ fun XrayScreen(
         lazyGridStates.keys.retainAll(valid)
         lazyListPositions.keys.retainAll(valid)
         lazyGridPositions.keys.retainAll(valid)
+        heroOffByGroup.keys.retainAll(valid)
     }
     val latestDouble = rememberUpdatedState(effectiveDoubleColumn)
     val latestLayoutMode = rememberUpdatedState(layoutMode)
@@ -528,12 +533,15 @@ fun XrayScreen(
                                         onRemoveServer = removeServer,
                                         onPingServer = { guid -> onAction(MainAction.TestSingleServer(guid)) },
                                         onPinServer = { guid -> onAction(MainAction.TogglePinServer(guid)) },
+                                        onHeroOffScreen = { id, off -> heroOffByGroup[id] = off },
                                         // Bottom padding = bar height + margins (+ inset): rows scroll UNDER the glass bar.
+                                        // Extra reserve while the mini connect bar floats above the nav, so the
+                                        // last rows can scroll clear of it.
                                         contentPadding = PaddingValues(
                                             start = dimens.contentHorizontalPadding,
                                             end = dimens.contentHorizontalPadding,
                                             top = 2.dp,
-                                            bottom = barClearance,
+                                            bottom = barClearance + if (heroOffByGroup[group.id] == true) 84.dp else 0.dp,
                                         ),
                                     )
                                 }
@@ -696,6 +704,30 @@ fun XrayScreen(
                 searchLabel = if (persian) "جستجو" else "Search",
                 title = if (persian) "تنظیمات" else "Settings",
                 showMore = false, showAdd = false, loading = settingsLoading,
+            )
+        }
+        // Floating mini connect bar: appears above the bottom nav once the hero card's connect
+        // button is scrolled off-screen, so Connect/Disconnect/Cancel stays thumb-reachable in a
+        // long list. Hidden again when the hero returns (no duplication). Sheets are separate
+        // windows and always cover it.
+        val miniBarVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
+            groups.isNotEmpty() && currentGroup != null && heroOffByGroup[currentGroup.id] == true
+        AnimatedVisibility(
+            visible = miniBarVisible,
+            enter = if (reducedMotion) fadeIn(tween(120)) else slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { it } + fadeIn(tween(240)),
+            exit = if (reducedMotion) fadeOut(tween(120)) else slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .padding(start = railStart, end = railEnd)
+                .padding(
+                    start = dimens.contentHorizontalPadding,
+                    end = dimens.contentHorizontalPadding,
+                    bottom = if (railMode) navInsetBottom + 12.dp else
+                        GlassTokens.NAV_HEIGHT_DP.dp + GlassTokens.NAV_VERTICAL_MARGIN_DP.dp + navInsetBottom + 8.dp,
+                ),
+        ) {
+            XrayMiniConnectBar(
+                hero = heroState, mainViewModel = mainViewModel,
+                glass = glass, tier = tier, dark = dark,
             )
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.

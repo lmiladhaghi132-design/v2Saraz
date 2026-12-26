@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +49,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,7 +99,7 @@ private val SheetCorner = 32.dp
 private val SheetMaxWidth = 640.dp
 
 @Stable
-internal class GlassSheetEntry(val glass: LiquidGlassState) {
+internal class GlassSheetEntry(val glass: LiquidGlassState?) {
     var content: @Composable ColumnScope.() -> Unit by mutableStateOf({})
     var onDismiss: () -> Unit by mutableStateOf({})
     val visible = MutableTransitionState(false)
@@ -110,8 +113,10 @@ class GlassSheetHost {
 
 /**
  * Drop-in for ModalBottomSheet. The sheet is drawn as a glass panel inside the activity window
- * (a separate dialog window cannot sample the screen behind it). Without a host / glass source,
- * or on API 24, it falls back to the normal ModalBottomSheet. [sheetState], [shape], [containerColor],
+ * (a separate dialog window cannot sample the screen behind it). In "reduce effects" / unsupported
+ * glass it keeps the exact same panel rules (height from content, max width, corner, scrim, handle,
+ * drag-to-dismiss) with a solid palette-card surface instead of the glass draw. Only without a host
+ * does it fall back to the normal ModalBottomSheet; [sheetState], [shape], [containerColor],
  * [tonalElevation] and [dragHandle] only apply to that fallback.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,7 +133,7 @@ fun GlassSheet(
 ) {
     val host = LocalGlassSheetHost.current
     val glass = LocalGlassSheetBackdrop.current ?: LocalLiquidGlass.current
-    if (host == null || glass == null || !isPrismalGlassSupported()) {
+    if (host == null) {
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
             modifier = modifier,
@@ -212,6 +217,21 @@ private fun SheetSurface(entry: GlassSheetEntry) {
     // Exported so Prismal controls inside the sheet (toggle, segmented control, ...) sample the sheet glass itself.
     val sheetLayer = rememberPrismalGlassLayer()
 
+    // Reduce effects / unsupported glass: same panel, solid palette-card surface.
+    val glass = entry.glass?.takeIf { isPrismalGlassSupported() }
+    val surface = if (glass != null) {
+        Modifier.drawPrismalGlass(
+            backdrop = glass.prismal,
+            shape = { PrismalRoundedRectangle(SheetCorner) },
+            effects = prismalGlassEffects(density),
+            nestedGlassSource = sheetLayer,
+            onDrawSurface = { drawRect(pal.card.copy(alpha = tintAlpha)) },
+        )
+    } else {
+        val shape = RoundedCornerShape(SheetCorner)
+        Modifier.clip(shape).background(pal.card, shape).border(1.dp, pal.hairline, shape)
+    }
+
     // The panel is SheetCorner taller than visible and pushed down, so only the TOP corners show.
     Box(
         Modifier
@@ -219,13 +239,7 @@ private fun SheetSurface(entry: GlassSheetEntry) {
             .widthIn(max = SheetMaxWidth)
             .fillMaxWidth()
             .offset(y = SheetCorner)
-            .drawPrismalGlass(
-                backdrop = entry.glass.prismal,
-                shape = { PrismalRoundedRectangle(SheetCorner) },
-                effects = prismalGlassEffects(density),
-                nestedGlassSource = sheetLayer,
-                onDrawSurface = { drawRect(pal.card.copy(alpha = tintAlpha)) },
-            )
+            .then(surface)
             .pointerInput(Unit) { detectTapGestures { /* swallow taps so the scrim does not close the sheet */ } },
     ) {
         CompositionLocalProvider(LocalPrismalParentGlassLayer provides sheetLayer) {

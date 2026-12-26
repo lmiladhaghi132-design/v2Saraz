@@ -107,7 +107,8 @@ internal fun XrayAwgPage(
             }
             protocolOk && (q.isEmpty() ||
                 t.name.contains(q, ignoreCase = true) ||
-                t.displaySubtitle().contains(q, ignoreCase = true))
+                t.displaySubtitle().contains(q, ignoreCase = true) ||
+                t.endpoint.contains(q, ignoreCase = true))
         }
     }
 
@@ -225,7 +226,7 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
 
     XrayServerRow(
         remarks = title,
-        address = profile.displaySubtitle(),
+        subtitle = profile.displaySubtitle(),
         testResult = "",
         testDelayMillis = 0L,
         isSelected = isUp,

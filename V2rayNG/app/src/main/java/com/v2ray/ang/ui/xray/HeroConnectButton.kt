@@ -155,6 +155,10 @@ internal fun HeroConnectButton(
     stateText: String,
     modifier: Modifier = Modifier,
     height: Dp = 60.dp,
+    /** False for the floating mini bar, where the caller sets an explicit width. */
+    fillWidth: Boolean = true,
+    /** False inside the floating mini bar: no drop shadow, to spare the blur pass while scrolling. */
+    showShadow: Boolean = true,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -267,7 +271,7 @@ internal fun HeroConnectButton(
     )
     val started = rememberIsStarted()
     // The glass tier keeps its original elevation look; the flat fallback gets no shadow.
-    val buttonModifier = (if (solidTreatment && !dark && prismal) {
+    val buttonModifier = (if (showShadow && solidTreatment && !dark && prismal) {
         modifier.shadow(8.dp, shape, clip = false)
     } else modifier)
         .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
@@ -372,7 +376,7 @@ internal fun HeroConnectButton(
         // Android 7.0 fallback: retain the original custom glass interaction and focus behavior.
         Box(
             buttonModifier
-                .fillMaxWidth()
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .height(height)
                 .clickable(
                     interactionSource = source, indication = indication,

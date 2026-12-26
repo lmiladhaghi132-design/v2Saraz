@@ -50,12 +50,15 @@ private fun tint(dark: Boolean): Color =
     if (dark) GlassTokens.TintDark.copy(alpha = GlassTokens.B_TINT_DARK_ALPHA)
     else GlassTokens.TintLight.copy(alpha = GlassTokens.B_TINT_LIGHT_ALPHA)
 
-/** Tier C: translucent tinted fill (~85%), hairline, soft shadow. No blur on purpose. */
+/**
+ * Tier C ("reduce effects" / unsupported glass): flat palette-card fill + hairline, no shadow.
+ * Must match the flat fallback of neighbouring surfaces (Current Sub pill, cards use pal.card);
+ * the old TintDark fill (~#121217 at 85%) read near-black next to them in dark theme.
+ */
 @Composable
 internal fun Modifier.glassTierC(dark: Boolean): Modifier {
-    val fill = (if (dark) GlassTokens.TintDark else GlassTokens.TintLight)
-        .copy(alpha = GlassTokens.C_FILL_ALPHA)
-    return this.softShadow().clip(PillShape).background(fill).hairline(dark)
+    val pal = glassPalette(dark)
+    return this.clip(PillShape).background(pal.card).border(1.dp, pal.hairline, PillShape)
 }
 
 /** Tier B: blurred + saturated copy of the content behind the bar, flat tint, hairline, shadow. */

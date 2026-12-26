@@ -168,7 +168,8 @@ private fun SwipeDivider(pal: GlassPalette) {
 @Composable
 fun XrayServerRow(
     remarks: String,
-    address: String,
+    /** Second line under the name: the protocol (e.g. "VLESS / XHTTP / Reality"), not the address. */
+    subtitle: String,
     testResult: String,
     testDelayMillis: Long,
     isSelected: Boolean,
@@ -361,9 +362,9 @@ fun XrayServerRow(
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        val sub = if (subscriptionRemarks.isNotEmpty()) "$address \u00B7 $subscriptionRemarks" else address
+                        val sub = if (subscriptionRemarks.isNotEmpty()) "$subtitle \u00B7 $subscriptionRemarks" else subtitle
                         if (!narrow) Text(sub, color = pal.muted, fontSize = dimens.heroSmallSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        // Narrow: the ping result moves to the line where the address is hidden, so the name
+                        // Narrow: the ping result moves to the line where the subtitle is hidden, so the name
                         // keeps the width the trailing indicator used to take (it showed only "GB-2-" / "NB-...").
                         if (narrow && trailing == null && !compactCell) {
                             PingIndicator(testResult, testDelayMillis, isTesting, pal, reduced)

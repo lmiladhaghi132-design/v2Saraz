@@ -304,9 +304,9 @@ private fun InfoDivider() {
 }
 
 /**
- * Read-only config details sheet, opened from the row's chevron. Matches the
- * concept: Address / Port / Protocol / Latency / Traffic / Expires, no
- * actions here (edit and pin were dropped from the row entirely).
+ * Read-only config details sheet, opened from the row's chevron:
+ * Address / Port / Protocol / Latency. (Traffic / Expires were removed:
+ * per-server quota data is never available, so they only showed infinity.)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -327,17 +327,9 @@ fun ConfigInfoSheet(
     val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val availableSheetHeight = (windowHeightDp - safeTop - safeBottom - 20.dp).coerceAtLeast(0.dp)
     val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
-    val protocol = remember(profile) {
-        if (profile.configType.isComplexType()) {
-            profile.configType.name
-        } else {
-            listOfNotNull(
-                profile.configType.name,
-                profile.network?.takeIf { it.isNotBlank() },
-                profile.security?.takeIf { it.isNotBlank() }
-            ).joinToString(" / ")
-        }
-    }
+    // Same descriptor as the row subtitle, so casing matches everywhere:
+    // "VLESS / TCP / Reality", "Shadowsocks" (not SHADOWSOCKS / tcp / reality).
+    val protocol = remember(profile) { getProtocolDescription(profile) }
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -378,10 +370,6 @@ fun ConfigInfoSheet(
                 InfoRow(t("Protocol", "پروتکل"), protocol.ifBlank { "\u2014" })
                 InfoDivider()
                 InfoRow(t("Latency", "تأخیر"), latency)
-                InfoDivider()
-                InfoRow(t("Traffic", "ترافیک"), "\u2014 / \u221e")
-                InfoDivider()
-                InfoRow(t("Expires", "انقضا"), "\u221e")
             }
             Spacer(Modifier.height(14.dp))
             Row(

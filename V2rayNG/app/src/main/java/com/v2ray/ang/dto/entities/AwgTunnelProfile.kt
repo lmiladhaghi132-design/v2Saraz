@@ -93,6 +93,7 @@ data class AwgTunnelProfile(
             ).any { !it.isNullOrBlank() } ||
             randomTrailers != null || disableCookies != null
 
+    /** Protocol only, matching the Xray server rows (no endpoint address under the name). */
     fun displaySubtitle(): String =
-        "${if (isAmneziaWg()) "AmneziaWG" else "WireGuard"} · $endpoint:$endpointPort"
+        if (isAmneziaWg()) "AmneziaWG" else "WireGuard"
 }

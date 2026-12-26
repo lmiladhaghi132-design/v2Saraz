@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.getValue
@@ -43,7 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
-import com.v2ray.ang.extension.nullIfBlank
+import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
@@ -86,6 +87,8 @@ internal fun XrayServerPage(
     onPinServer: (String) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    /** Reports (groupId, heroOffScreen) so the screen can show the floating mini connect bar. */
+    onHeroOffScreen: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     val serverFlow = remember(groupId) { mainViewModel.serversForGroup(groupId) }
     val servers by serverFlow.collectAsStateWithLifecycle()
@@ -109,14 +112,28 @@ internal fun XrayServerPage(
                 MmkvManager.decodeSubscription(profile.subscriptionId)?.remarks?.firstOrNull()?.toString() ?: ""
             } else ""
         }
-        val address = remember(profile) {
-            if (!profile.server.isNullOrBlank()) "${profile.server} : ${profile.serverPort.orEmpty()}"
-            else profile.description.nullIfBlank() ?: getProtocolDescription(profile)
+        // Subtitle under the name is the protocol (e.g. "VLESS / TCP / Reality",
+        // "Shadowsocks"), not the address. One exception, kept on purpose:
+        // subscription info rows are dummy loopback entries (127.0.0.1:1), not real
+        // configs, so they keep their description / masked address ("127.0.*** : 1")
+        // instead of a misleading protocol. Only a config with no real protocol
+        // falls back to a neutral label.
+        val subtitle = remember(profile, persian) {
+            val isSubscriptionInfoRow = profile.server == "127.0.0.1" && profile.serverPort == "1"
+            if (isSubscriptionInfoRow) {
+                profile.description?.takeIf { it.isNotBlank() }
+                    ?: AngConfigManager.generateDescription(profile)
+            } else {
+                val protocol = getProtocolDescription(profile)
+                if (protocol.isBlank() || protocol == "Custom") {
+                    if (persian) "سفارشی" else "Custom"
+                } else protocol
+            }
         }
         val isAuto = remember(profile) { AutoGroupManager.isAutoManaged(profile) }
         XrayServerRow(
             remarks = profile.remarks,
-            address = address,
+            subtitle = subtitle,
             testResult = serverCache.testDelayString,
             testDelayMillis = serverCache.testDelayMillis,
             isSelected = serverCache.guid == selectedGuid,
@@ -193,6 +210,8 @@ internal fun XrayServerPage(
         // Compact: the hero card is bounded (scrollable body + pinned connect button), so this pane must NOT
         // scroll as a whole, otherwise the pinned button would move with it and could sit below the fold.
         val heroPaneScroll = rememberScrollState()
+        // Two-pane keeps the hero pinned beside the list: the mini bar is never needed here.
+        LaunchedEffect(groupId) { onHeroOffScreen(groupId, false) }
         Row(
             modifier = modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
@@ -259,6 +278,17 @@ internal fun XrayServerPage(
         }
         val reorderState = if (canReorder) rememberReorderableLazyGridState(gridState) { f, t -> onMove(f.index, t.index) } else null
         LaunchedEffect(gridState.isScrollInProgress) { if (gridState.isScrollInProgress) openSwipeGuid = null }
+        // Mini connect bar: report once the hero's connect button has scrolled off the top
+        // (less than ~76dp of the hero remains), not only when the whole card is gone.
+        val gridDensity = LocalDensity.current
+        val gridHeroOff by remember(gridState, gridDensity) {
+            derivedStateOf {
+                val heroItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
+                if (heroItem == null) gridState.firstVisibleItemIndex > 0
+                else heroItem.offset.y + heroItem.size.height < with(gridDensity) { 76.dp.roundToPx() }
+            }
+        }
+        LaunchedEffect(groupId, gridHeroOff) { onHeroOffScreen(groupId, gridHeroOff) }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2), state = gridState,
             modifier = modifier.fillMaxSize().verticalScrollbar(gridState),
@@ -318,6 +348,17 @@ internal fun XrayServerPage(
         }
         val reorderState = if (canReorder) rememberReorderableLazyListState(listState) { f, t -> onMove(f.index, t.index) } else null
         LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) openSwipeGuid = null }
+        // Mini connect bar: report once the hero's connect button has scrolled off the top
+        // (less than ~76dp of the hero remains), not only when the whole card is gone.
+        val listDensity = LocalDensity.current
+        val listHeroOff by remember(listState, listDensity) {
+            derivedStateOf {
+                val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
+                if (heroItem == null) listState.firstVisibleItemIndex > 0
+                else heroItem.offset + heroItem.size < with(listDensity) { 76.dp.roundToPx() }
+            }
+        }
+        LaunchedEffect(groupId, listHeroOff) { onHeroOffScreen(groupId, listHeroOff) }
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize().verticalScrollbar(listState),
