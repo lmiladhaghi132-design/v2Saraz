@@ -109,6 +109,10 @@ class MainViewModel(
     @Volatile
     private var testingGroupId: String? = null
 
+    /** Last Auto on/off value the group list was synced with; null = never (sync on first load). */
+    @Volatile
+    private var lastAutoEnabled: Boolean? = null
+
     /** Only a response carrying this token may complete the active Connect Pill test. */
     @Volatile
     private var activeCurrentPingRequestId: Long = 0L
@@ -464,6 +468,33 @@ class MainViewModel(
         return result
     }
 
+    /**
+     * Applies the Settings Auto toggle to every group: refresh() removes the Auto entry
+     * when disabled and (re)creates it pinned at the top when enabled. Returns true when
+     * the setting had changed since the last sync. If the selected server was a removed
+     * Auto entry, selection falls back to the first remaining server of its group
+     * (or of any group), never leaving a dangling guid.
+     */
+    private fun syncAutoSettingIfChanged(): Boolean {
+        val enabled = MmkvManager.decodeSettingsBool("pref_smart_group_enabled", true)
+        if (lastAutoEnabled == enabled) return false
+        lastAutoEnabled = enabled
+        val subscriptions = dataSource.getSubscriptions()
+        subscriptions.forEach { AngConfigManager.refreshSmartPolicyGroupFor(it.guid) }
+        // Default group may not appear as a subscription row.
+        if (subscriptions.none { it.guid == AppConfig.DEFAULT_SUBSCRIPTION_ID }) {
+            AngConfigManager.refreshSmartPolicyGroupFor(AppConfig.DEFAULT_SUBSCRIPTION_ID)
+        }
+        val selected = dataSource.getSelectServer()
+        if (!selected.isNullOrEmpty() && MmkvManager.decodeServerConfig(selected) == null) {
+            val fallback = subscriptions.firstNotNullOfOrNull { sub ->
+                dataSource.getServerGuidList(sub.guid).firstOrNull()
+            } ?: dataSource.getServerGuidList(AppConfig.DEFAULT_SUBSCRIPTION_ID).firstOrNull()
+            if (fallback != null) dataSource.setSelectServer(fallback)
+        }
+        return true
+    }
+
     fun setupGroupTab(forceRefresh: Boolean = false): Job {
         LogUtil.d(
             AppConfig.TAG,
@@ -476,6 +507,12 @@ class MainViewModel(
 
         return viewModelScope.launch(ioDispatcher) {
             try {
+                // Turning Auto off/on in Settings only flips a pref; nothing rebuilt the
+                // Auto entries, so a disabled Auto stayed in the list. Sync on change
+                // (and once on first load, to heal state left by older versions).
+                if (syncAutoSettingIfChanged()) {
+                    cacheMutex.withLock { groupDataCache.clear() }
+                }
                 if (forceRefresh) {
                     cacheMutex.withLock { groupDataCache.clear() }
                 }

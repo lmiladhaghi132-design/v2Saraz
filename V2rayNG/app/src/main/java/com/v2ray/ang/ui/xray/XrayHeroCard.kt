@@ -100,6 +100,7 @@ import com.v2ray.ang.ui.glass.rememberLiquidGlassState
 import com.v2ray.ang.ui.glass.rememberReducedMotion
 import com.v2ray.ang.ui.main.BusyPhases
 import com.v2ray.ang.ui.main.CrossfadeText
+import com.v2ray.ang.ui.main.MainAction
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.PillTextState
 import com.v2ray.ang.ui.main.SWITCH_BANNER_MS
@@ -257,7 +258,8 @@ internal fun XrayHeroCard(
         exitIp = ui.exitIp,
         isCheckingIp = ui.isCheckingIp,
     )
-    HeroCardBody(hero, inputs, tier, dark, onCheckIp, onDetails, modifier)
+    HeroCardBody(hero, inputs, tier, dark, onCheckIp, onDetails, modifier,
+        onCancelTesting = { mainViewModel.onAction(MainAction.CancelTesting) })
 }
 
 /** Stateless body of the card (previews call this directly). Reads [XrayHeroState]; never touches the view model. */
@@ -270,6 +272,8 @@ internal fun HeroCardBody(
     onCheckIp: () -> Unit,
     onDetails: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Stops a running batch test (tcping / real-delay); the button is its Cancel while testing. */
+    onCancelTesting: () -> Unit = {},
 ) {
     val pal = glassPalette(dark)
     val persian = isPersianLocale()
@@ -396,13 +400,16 @@ internal fun HeroCardBody(
     val kind = when {
         hero.isDisconnecting -> HeroButtonKind.DISCONNECTING
         hero.isConnecting -> HeroButtonKind.CONNECTING
+        // Batch test running while not connected: the main button is the test's Cancel.
+        // While connected it stays Disconnect (stopping the tunnel wins).
+        i.isTesting && !running -> HeroButtonKind.TESTING
         running -> HeroButtonKind.DISCONNECT
         failed -> HeroButtonKind.RETRY
         else -> HeroButtonKind.CONNECT
     }
     val buttonLabel = when (kind) {
         HeroButtonKind.CONNECT -> stringResource(R.string.hero_connect)
-        HeroButtonKind.CONNECTING -> stringResource(R.string.hero_cancel_connect)
+        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING -> stringResource(R.string.hero_cancel_connect)
         HeroButtonKind.DISCONNECT -> stringResource(R.string.hero_disconnect)
         HeroButtonKind.DISCONNECTING -> stringResource(R.string.connection_pill_disconnecting)
         HeroButtonKind.RETRY -> stringResource(R.string.hero_retry)
@@ -686,8 +693,11 @@ internal fun HeroCardBody(
             HeroConnectButton(
                 kind = kind, label = buttonLabel,
                 onClick = {
-                    if (kind == HeroButtonKind.CONNECTING) hero.cancelConnecting()
-                    else hero.requestToggle()
+                    when (kind) {
+                        HeroButtonKind.CONNECTING -> hero.cancelConnecting()
+                        HeroButtonKind.TESTING -> onCancelTesting()
+                        else -> hero.requestToggle()
+                    }
                 },
                 glass = glass, tier = tier, dark = dark,
                 contentDescription = toggleDescription, stateText = stateText,

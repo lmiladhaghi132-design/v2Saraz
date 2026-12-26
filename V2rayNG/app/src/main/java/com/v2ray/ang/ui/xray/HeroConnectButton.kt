@@ -90,7 +90,7 @@ import com.v2ray.ang.ui.glass.rememberReducedMotion
 import com.styropyr0.prismal.components.PrismalGlassButton
 import com.styropyr0.prismal.shapes.PrismalCapsule
 
-internal enum class HeroButtonKind { CONNECT, CONNECTING, DISCONNECT, DISCONNECTING, RETRY }
+internal enum class HeroButtonKind { CONNECT, CONNECTING, TESTING, DISCONNECT, DISCONNECTING, RETRY }
 
 private val ButtonRadius = 30.dp
 
@@ -131,6 +131,7 @@ private fun Modifier.blockParentScrollWhilePressed(onPressChange: (Boolean) -> U
  * press/hover indication, focus ring, switch semantics) but a capsule across the card.
  * Same size in every state; only fill, icon, label and shimmer change.
  * Connecting stays tappable: it is the Cancel button for the in-flight attempt.
+ * Testing (batch tcping / real-delay) likewise: the button becomes Cancel for the test.
  * Disconnecting is blocked (a stop is already on its way).
  * Needs a [glass] source that is not one of its ancestors (see XrayHeroCard).
  */
@@ -191,13 +192,13 @@ internal fun HeroConnectButton(
     val fillTarget = when (kind) {
         HeroButtonKind.CONNECT, HeroButtonKind.RETRY -> connectSurface
         HeroButtonKind.DISCONNECT -> connectedSurface
-        HeroButtonKind.CONNECTING -> connectingSurface
+        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING -> connectingSurface
         HeroButtonKind.DISCONNECTING -> disconnectingSurface
     }
     val contentTarget = when (kind) {
         HeroButtonKind.CONNECT, HeroButtonKind.RETRY -> connectContent
         HeroButtonKind.DISCONNECT -> connectedContent
-        HeroButtonKind.CONNECTING -> connectingContent
+        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING -> connectingContent
         HeroButtonKind.DISCONNECTING -> disconnectingContent
     }
     val colorSpec = if (reduced) tween<Color>(150) else tween<Color>(400, easing = FastOutSlowInEasing)
@@ -205,7 +206,7 @@ internal fun HeroConnectButton(
     val content by animateColorAsState(contentTarget, colorSpec, label = "heroBtnContent")
 
     // Shimmer sweeps across while connecting. Read in the draw phase only.
-    val shimmerOn = (kind == HeroButtonKind.CONNECTING || kind == HeroButtonKind.DISCONNECTING) && !reduced && started
+    val shimmerOn = (kind == HeroButtonKind.CONNECTING || kind == HeroButtonKind.TESTING || kind == HeroButtonKind.DISCONNECTING) && !reduced && started
     val shimmer: State<Float> = if (shimmerOn) {
         rememberInfiniteTransition(label = "heroBtnShimmer").animateFloat(
             0f, 1f, infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "heroBtnShimmerX",
@@ -399,7 +400,7 @@ private fun ButtonContentRow(
                         HeroButtonKind.CONNECT -> Icon(
                             Icons.Filled.PowerSettingsNew, contentDescription = null, tint = content, modifier = Modifier.size(26.dp),
                         )
-                        HeroButtonKind.CONNECTING, HeroButtonKind.DISCONNECTING ->
+                        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING, HeroButtonKind.DISCONNECTING ->
                             GlassSpinner(content, reduced || !started, 24.dp, 3f)
                         HeroButtonKind.DISCONNECT -> Canvas(Modifier.size(26.dp)) {
                             val side = 14.dp.toPx()

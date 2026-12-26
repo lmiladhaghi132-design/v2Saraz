@@ -159,7 +159,7 @@ private fun SwipeDivider(pal: GlassPalette) {
 
 /**
  * One row of the server list (flat card, 64dp, radius 22). Keeps every behavior of the old row:
- * tap = select, swipe right = Pin / Test / Share, swipe left = Delete, chevron = info,
+ * tap = select, swipe right = Pin / Test / Share (Auto: Share only), swipe left = Delete, chevron = info,
  * pinned marker. The Auto row never expands: its live details live on the hero card.
  * Long-press drag-reorder is applied by the caller (ReorderableListItem), same as before.
  *
@@ -215,7 +215,7 @@ fun XrayServerRow(
     val infoTouchSize = if (narrow) 40.dp else if (dimens.serverRowVerticalPadding < 12.dp) 44.dp else 32.dp
     fun t(en: String, fa: String) = if (persian) fa else en
 
-    val leftActionsWidth = 186.dp   // Pin | Test | Share
+    val leftActionsWidth = if (isAutoGroup) 72.dp else 186.dp   // Auto: Share only; else Pin | Test | Share
     val rightActionsWidth = if (isAutoGroup) 0.dp else 72.dp   // Delete (never for Auto)
     val leftLimitPx = with(density) { leftActionsWidth.toPx() }
     val rightLimitPx = with(density) { rightActionsWidth.toPx() }
@@ -251,14 +251,17 @@ fun XrayServerRow(
                     .border(1.dp, pal.hairline, RowShape)
             ) {
                 Row(Modifier.fillMaxHeight().width(leftActionsWidth)) {
-                    SwipeAction(
-                        if (isPinned) t("Unpin", "حذف سنجاق") else t("Pin", "سنجاق"),
-                        R.drawable.ic_lg_push_pin_24dp, pal.ink, Color.Transparent, pal, Modifier.weight(1f),
-                    ) { settleTo(0f); onPin() }
-                    SwipeDivider(pal)
-                    SwipeAction(t("Test", "تست"), R.drawable.ic_flash_on_24dp, pal.ink, Color.Transparent, pal,
-                        Modifier.weight(1f)) { settleTo(0f); onPing() }
-                    SwipeDivider(pal)
+                    // Auto is permanently pinned and has no single-config test: Share is its only action.
+                    if (!isAutoGroup) {
+                        SwipeAction(
+                            if (isPinned) t("Unpin", "حذف سنجاق") else t("Pin", "سنجاق"),
+                            R.drawable.ic_lg_push_pin_24dp, pal.ink, Color.Transparent, pal, Modifier.weight(1f),
+                        ) { settleTo(0f); onPin() }
+                        SwipeDivider(pal)
+                        SwipeAction(t("Test", "تست"), R.drawable.ic_flash_on_24dp, pal.ink, Color.Transparent, pal,
+                            Modifier.weight(1f)) { settleTo(0f); onPing() }
+                        SwipeDivider(pal)
+                    }
                     SwipeAction(t("Share", "اشتراک"), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
                         Modifier.weight(1f)) { settleTo(0f); onShare() }
                 }
