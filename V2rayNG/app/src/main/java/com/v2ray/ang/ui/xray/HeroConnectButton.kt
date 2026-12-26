@@ -92,6 +92,14 @@ import com.styropyr0.prismal.shapes.PrismalCapsule
 
 internal enum class HeroButtonKind { CONNECT, CONNECTING, TESTING, DISCONNECT, DISCONNECTING, RETRY }
 
+/** One state's button colors: glass tint [surface], 3-stop [gradient] over it, text/icon [content], 1dp [border]. */
+private class ButtonColors(
+    val surface: Color,
+    val gradient: List<Color>,
+    val content: Color,
+    val border: Color,
+)
+
 private val ButtonRadius = 30.dp
 
 /**
@@ -156,24 +164,99 @@ internal fun HeroConnectButton(
     val indication = rememberGlassIndication(shape, dark, reduced)
     val usable = kind != HeroButtonKind.DISCONNECTING
 
-    // Button surfaces come from the palette: neutral = card, connected/disconnecting = accent tint over card.
-    // Transitional states stay readable but quieter and non-interactive.
-    val prismal = isPrismalGlassSupported()
-    // Idle Connect/Retry is the primary action: solid green. White text on the deeper light-mode green,
-    // near-black text on the brighter dark-mode accent.
-    val idleTreatment = kind == HeroButtonKind.CONNECT || kind == HeroButtonKind.RETRY
-    val connectSurface = if (dark) pal.accent else Color(0xFF0B7A3B)
-    val connectGradient = if (dark) listOf(Color(0xFF4BDB8E), pal.accent, Color(0xFF2AB169))
-    else listOf(Color(0xFF108A45), Color(0xFF0B7A3B), Color(0xFF086531))
-    val connectedSurface = pal.accent.copy(alpha = 0.14f).compositeOver(pal.card)
-    val connectingSurface = pal.card
-    val disconnectingSurface = pal.accent.copy(alpha = 0.12f).compositeOver(pal.card)
-    val connectedContent = pal.navSelected
-    val connectingContent = pal.muted
-    val disconnectingContent = pal.navSelected
-    val rim = if (kind == HeroButtonKind.DISCONNECT || kind == HeroButtonKind.DISCONNECTING) pal.accent.copy(alpha = 0.35f) else pal.hairline
+    // Per-state button colors, tuned separately for dark and light against the glass palette
+    // (accent green #34C778, amber #F5AA32, danger red, navy/near-black dark card, white light card)
+    // and the hero card phase tints (connecting = amber, connected = green, failed = red).
+    // Every content color keeps >= 4.5:1 contrast on its surface in both themes.
+    //  - CONNECT:      solid accent-green gradient (primary action); near-black text on the bright
+    //                  dark green, white text on the deeper light green.
+    //  - RETRY:        solid danger-red gradient (the card behind it is red-tinted after a failure);
+    //                  dark text on the brighter dark red, white on the deeper light red.
+    //  - CONNECTING:   amber-tinted glass (Cancel); stronger than the card's 12% amber wash so the
+    //                  button reads as the tappable element, amber text/spinner.
+    //  - TESTING:      steel-blue tint derived from the blue-gray muted tone (Cancel for batch test);
+    //                  deliberately not amber, so testing never looks like connecting.
+    //  - DISCONNECT:   soft danger tint with red text: "stop" semantics without a solid alarm fill,
+    //                  sitting on the green-tinted connected card.
+    //  - DISCONNECTING: quiet neutral gray (disabled, a stop is already on its way).
+    val colors = if (dark) when (kind) {
+        HeroButtonKind.CONNECT -> ButtonColors(
+            surface = pal.accent,
+            gradient = listOf(Color(0xFF4BDB8E), pal.accent, Color(0xFF22A862)),
+            content = pal.onAccent,
+            border = Color.White.copy(alpha = 0.28f),
+        )
+        HeroButtonKind.RETRY -> ButtonColors(
+            surface = pal.danger,
+            gradient = listOf(Color(0xFFEC7A6E), pal.danger, Color(0xFFC9443B)),
+            content = Color(0xFF2A0E0B),
+            border = Color.White.copy(alpha = 0.28f),
+        )
+        HeroButtonKind.CONNECTING -> ButtonColors(
+            surface = Color(0xFF4A3517),
+            gradient = listOf(Color(0xFF5C421C), Color(0xFF4A3517), Color(0xFF3A2A12)),
+            content = Color(0xFFFFC766),
+            border = pal.amber.copy(alpha = 0.45f),
+        )
+        HeroButtonKind.TESTING -> ButtonColors(
+            surface = Color(0xFF222A3A),
+            gradient = listOf(Color(0xFF2A3448), Color(0xFF222A3A), Color(0xFF1B2230)),
+            content = Color(0xFFB9CDF5),
+            border = Color(0xFF7E97C4).copy(alpha = 0.45f),
+        )
+        HeroButtonKind.DISCONNECT -> ButtonColors(
+            surface = Color(0xFF3A2326),
+            gradient = listOf(Color(0xFF462A2E), Color(0xFF3A2326), Color(0xFF2E1C1F)),
+            content = Color(0xFFFF9D94),
+            border = pal.danger.copy(alpha = 0.45f),
+        )
+        HeroButtonKind.DISCONNECTING -> ButtonColors(
+            surface = Color(0xFF1E222E),
+            gradient = listOf(Color(0xFF242936), Color(0xFF1E222E), Color(0xFF191D27)),
+            content = pal.muted,
+            border = pal.hairline,
+        )
+    } else when (kind) {
+        HeroButtonKind.CONNECT -> ButtonColors(
+            surface = Color(0xFF0B7A3B),
+            gradient = listOf(Color(0xFF108A45), Color(0xFF0B7A3B), Color(0xFF086531)),
+            content = Color.White,
+            border = Color.White.copy(alpha = 0.48f),
+        )
+        HeroButtonKind.RETRY -> ButtonColors(
+            surface = Color(0xFFC2332E),
+            gradient = listOf(Color(0xFFD64540), Color(0xFFC2332E), Color(0xFFA82A26)),
+            content = Color.White,
+            border = Color.White.copy(alpha = 0.48f),
+        )
+        HeroButtonKind.CONNECTING -> ButtonColors(
+            surface = Color(0xFFFFE3B3),
+            gradient = listOf(Color(0xFFFFEDC9), Color(0xFFFFE3B3), Color(0xFFFFD894)),
+            content = Color(0xFF7A4A00),
+            border = Color(0xFFE8A33D).copy(alpha = 0.55f),
+        )
+        HeroButtonKind.TESTING -> ButtonColors(
+            surface = Color(0xFFE3EAF6),
+            gradient = listOf(Color(0xFFEDF2FA), Color(0xFFE3EAF6), Color(0xFFD3E0F2)),
+            content = Color(0xFF2F4E79),
+            border = Color(0xFF8FA9CF).copy(alpha = 0.55f),
+        )
+        HeroButtonKind.DISCONNECT -> ButtonColors(
+            surface = Color(0xFFFDE8E6),
+            gradient = listOf(Color(0xFFFFF0EE), Color(0xFFFDE8E6), Color(0xFFFADBD7)),
+            content = Color(0xFFB3261E),
+            border = Color(0xFFE58A83).copy(alpha = 0.55f),
+        )
+        HeroButtonKind.DISCONNECTING -> ButtonColors(
+            surface = Color(0xFFEEF0F4),
+            gradient = listOf(Color(0xFFF4F5F8), Color(0xFFEEF0F4), Color(0xFFE4E7EE)),
+            content = pal.muted,
+            border = pal.hairline,
+        )
+    }
+    // Solid primary states (Connect/Retry) get the drop shadow on light glass for definition.
+    val solidTreatment = kind == HeroButtonKind.CONNECT || kind == HeroButtonKind.RETRY
 
-    val connectContent = if (dark) pal.onAccent else Color.White
     // Press feedback: scale 0.97 with a spring. The scale is read in graphicsLayer (draw phase).
     val pressed = remember { mutableStateOf(false) }
     val pressScale = animateFloatAsState(
@@ -183,27 +266,20 @@ internal fun HeroConnectButton(
     )
     val started = rememberIsStarted()
     // The glass tier keeps its original elevation look; the flat fallback gets no shadow.
-    val buttonModifier = (if (idleTreatment && !dark && prismal) {
+    val buttonModifier = (if (solidTreatment && !dark && prismal) {
         modifier.shadow(8.dp, shape, clip = false)
     } else modifier)
         .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
         .blockParentScrollWhilePressed { pressed.value = it }
 
-    val fillTarget = when (kind) {
-        HeroButtonKind.CONNECT, HeroButtonKind.RETRY -> connectSurface
-        HeroButtonKind.DISCONNECT -> connectedSurface
-        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING -> connectingSurface
-        HeroButtonKind.DISCONNECTING -> disconnectingSurface
-    }
-    val contentTarget = when (kind) {
-        HeroButtonKind.CONNECT, HeroButtonKind.RETRY -> connectContent
-        HeroButtonKind.DISCONNECT -> connectedContent
-        HeroButtonKind.CONNECTING, HeroButtonKind.TESTING -> connectingContent
-        HeroButtonKind.DISCONNECTING -> disconnectingContent
-    }
     val colorSpec = if (reduced) tween<Color>(150) else tween<Color>(400, easing = FastOutSlowInEasing)
-    val fill = animateColorAsState(fillTarget, colorSpec, label = "heroBtnFill")
-    val content by animateColorAsState(contentTarget, colorSpec, label = "heroBtnContent")
+    val fill = animateColorAsState(colors.surface, colorSpec, label = "heroBtnFill")
+    val content by animateColorAsState(colors.content, colorSpec, label = "heroBtnContent")
+    val border by animateColorAsState(colors.border, colorSpec, label = "heroBtnBorder")
+    // Gradient stops animate too, so state changes crossfade instead of snapping.
+    val grad0 by animateColorAsState(colors.gradient[0], colorSpec, label = "heroBtnGrad0")
+    val grad1 by animateColorAsState(colors.gradient[1], colorSpec, label = "heroBtnGrad1")
+    val grad2 by animateColorAsState(colors.gradient[2], colorSpec, label = "heroBtnGrad2")
 
     // Shimmer sweeps across while connecting. Read in the draw phase only.
     val shimmerOn = (kind == HeroButtonKind.CONNECTING || kind == HeroButtonKind.TESTING || kind == HeroButtonKind.DISCONNECTING) && !reduced && started
@@ -244,28 +320,26 @@ internal fun HeroConnectButton(
                         .fillMaxSize()
                         .drawBehind {
                             val r = CornerRadius(ButtonRadius.toPx())
-                            // Solid gradient so the backdrop cannot wash the green out; it keeps some depth.
-                            if (idleTreatment) {
-                                drawRoundRect(
-                                    Brush.linearGradient(
-                                        connectGradient,
-                                        start = Offset(0f, 0f),
-                                        end = Offset(size.width, size.height),
-                                    ),
-                                    cornerRadius = r,
-                                )
-                            }
+                            // State gradient over the glass tint so the backdrop cannot wash the
+                            // state color out; it keeps some depth in every state.
+                            drawRoundRect(
+                                Brush.linearGradient(
+                                    listOf(grad0, grad1, grad2),
+                                    start = Offset(0f, 0f),
+                                    end = Offset(size.width, size.height),
+                                ),
+                                cornerRadius = r,
+                            )
                             // A restrained top-left reflection and fine rim match the header glass.
                             drawRoundRect(
                                 Brush.linearGradient(
-                                    listOf(Color.White.copy(alpha = if (dark) 0.20f else 0.30f), Color.Transparent),
+                                    listOf(Color.White.copy(alpha = if (dark) 0.20f else if (solidTreatment) 0.30f else 0.45f), Color.Transparent),
                                     start = Offset.Zero, end = Offset(size.width * 0.62f, size.height),
                                 ),
                                 cornerRadius = r,
                             )
                             drawRoundRect(
-                                if (!dark && kind == HeroButtonKind.DISCONNECT) Color(0xFFA9D9B9)
-                                else Color.White.copy(alpha = if (dark) 0.28f else 0.48f),
+                                border,
                                 topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
                                 size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
                                 cornerRadius = r,
@@ -315,7 +389,7 @@ internal fun HeroConnectButton(
                     val r = CornerRadius(ButtonRadius.toPx())
                     drawRoundRect(fill.value, cornerRadius = r)
                     drawRoundRect(
-                        rim,
+                        border,
                         topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
                         size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
                         cornerRadius = r, style = Stroke(1.dp.toPx()),
