@@ -163,6 +163,7 @@ internal fun HeroConnectButton(
     val ix = rememberGlassInteraction(source)
     val indication = rememberGlassIndication(shape, dark, reduced)
     val usable = kind != HeroButtonKind.DISCONNECTING
+    val prismal = isPrismalGlassSupported()
 
     // Per-state button colors, tuned separately for dark and light against the glass palette
     // (accent green #34C778, amber #F5AA32, danger red, navy/near-black dark card, white light card)
