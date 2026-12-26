@@ -306,6 +306,14 @@ fun MainConnectPill(
     val latestCanConnect by rememberUpdatedState(canConnect)
 
     fun requestToggle() {
+        // While Connecting, a tap cancels the attempt instead of toggling (a second
+        // ToggleService would be read as another "start" from the real state).
+        if (isConnecting) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            optimisticRunning = false
+            onAction(MainAction.CancelConnecting)
+            return
+        }
         val wantsRunning = !effectiveRunning
         if (wantsRunning && !latestCanConnect) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -614,7 +622,8 @@ fun MainConnectPill(
                         // blank rather than repeating it or (as before) showing the ping-test
                         // "Warming up…" caption under a connect/disconnect that has nothing to
                         // do with warming up.
-                        isConnecting || isDisconnecting -> ""
+                        isConnecting -> stringResource(R.string.hero_cancel_connect)
+                        isDisconnecting -> ""
                         pingOutcome == PingOutcome.FAILED -> stringResource(R.string.connection_pill_no_response)
                         effectiveRunning -> stringResource(R.string.connection_pill_tap_to_test_ping)
                         !canConnect -> stringResource(R.string.connection_pill_select_config_first)
@@ -678,7 +687,7 @@ fun MainConnectPill(
                                     val knobLeft = knobPaddingPx + physicalTravel
                                     val knobRight = knobLeft + knobSizePx
                                     val onKnob = position.x in knobLeft..knobRight
-                                    if (!effectiveRunning || onKnob) {
+                                    if (isConnecting || !effectiveRunning || onKnob) {
                                         requestToggle()
                                     } else if (latestIsRunning) {
                                         // Ping is a real, network-hitting action -- only ever run

@@ -254,6 +254,7 @@ class MainViewModel(
             }
 
             MainAction.ToggleService,
+            MainAction.CancelConnecting,
             is MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportClipboard,
@@ -347,11 +348,17 @@ class MainViewModel(
         }
     }
 
-    /** Pinned configs float to the top of their group; the rest keep their order. */
+    /**
+     * The Auto entry is always fixed at the very top of its group; pinned configs
+     * float below it; the rest keep their order. Sorting by test results, drag
+     * reorder and unpinning can never move Auto away from the top.
+     */
     private fun applyPinOrder(servers: List<ServersCache>): List<ServersCache> {
         val pinned = uiState.value.pinnedGuids
-        if (pinned.isEmpty()) return servers
-        return servers.sortedByDescending { it.guid in pinned }
+        return servers.sortedWith(
+            compareByDescending<ServersCache> { AutoGroupManager.isAutoManaged(it.profile) }
+                .thenByDescending { it.guid in pinned }
+        )
     }
 
     private fun updateGroupUi(groupId: String, servers: List<ServersCache>) {
@@ -359,6 +366,16 @@ class MainViewModel(
     }
 
     fun togglePinnedServer(guid: String) {
+        // Auto is permanently pinned at the top; it cannot be unpinned.
+        val profile = MmkvManager.decodeServerConfig(guid)
+        if (profile != null && AutoGroupManager.isAutoManaged(profile)) {
+            if (guid !in uiState.value.pinnedGuids) {
+                val updated = uiState.value.pinnedGuids + guid
+                _uiState.update { it.copy(pinnedGuids = updated) }
+                viewModelScope.launch(ioDispatcher) { dataSource.setPinnedGuids(updated) }
+            }
+            return
+        }
         val current = uiState.value.pinnedGuids
         val updated = if (guid in current) current - guid else current + guid
         _uiState.update { it.copy(pinnedGuids = updated) }
@@ -611,7 +628,9 @@ class MainViewModel(
                         if (uiState.value.selectedGroupId.isEmpty() && keywordFilter.isEmpty()) {
                             dataSource.removeAllServer()
                         } else {
-                            val guids = currentServers().map { it.guid }
+                            val guids = currentServers()
+                                .filter { !AutoGroupManager.isAutoManaged(it.profile) }
+                                .map { it.guid }
                             val subIds = guids.mapNotNull { MmkvManager.decodeServerConfig(it)?.subscriptionId }.toSet()
                             guids.forEach { dataSource.removeServer(it) }
                             subIds.forEach { AngConfigManager.refreshSmartPolicyGroupFor(it) }
@@ -640,7 +659,9 @@ class MainViewModel(
                     val duplicates = ArrayList<String>()
                     currentServers().forEach { server ->
                         val profile = server.profile
-                        if (!profile.configType.isComplexType()) {
+                        if (!AutoGroupManager.isAutoManaged(profile) &&
+                            !profile.configType.isComplexType()
+                        ) {
                             val identity = profile.duplicateIdentity()
                             if (!seen.add(identity)) duplicates += server.guid
                         }
@@ -684,9 +705,11 @@ class MainViewModel(
         val visibleServersOnly =
             uiState.value.selectedGroupId.isNotEmpty() || keywordFilter.isNotBlank()
         return if (visibleServersOnly) {
-            currentServers().sumOf { server ->
-                dataSource.removeInvalidServerByGuid(server.guid)
-            }
+            currentServers()
+                .filter { !AutoGroupManager.isAutoManaged(it.profile) }
+                .sumOf { server ->
+                    dataSource.removeInvalidServerByGuid(server.guid)
+                }
         } else {
             dataSource.removeInvalidServersInGroup("")
         }
@@ -794,6 +817,12 @@ class MainViewModel(
     }
 
     fun removeServerAndRefresh(guid: String) {
+        // Auto can never be deleted, by swipe or any other option.
+        val target = MmkvManager.decodeServerConfig(guid)
+        if (target != null && AutoGroupManager.isAutoManaged(target)) {
+            toast(R.string.toast_action_not_allowed)
+            return
+        }
         if (guid == uiState.value.selectedGuid) {
             toast(R.string.toast_action_not_allowed)
             return
@@ -812,6 +841,12 @@ class MainViewModel(
     fun moveServer(groupId: String, fromPosition: Int, toPosition: Int) {
         val servers = mutableServersForGroup(groupId).value.toMutableList()
         if (!servers.moveItem(fromPosition, toPosition)) return
+        // Dragging can never move Auto away from the top (or push another row above it).
+        val autoFirst = servers.sortedByDescending {
+            AutoGroupManager.isAutoManaged(it.profile)
+        }
+        servers.clear()
+        servers.addAll(autoFirst)
         val guids = servers.map { it.guid }
         mutableServersForGroup(groupId).value = servers
         val previousPersistenceJob = serverOrderPersistenceJobs[groupId]

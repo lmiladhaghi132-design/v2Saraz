@@ -218,6 +218,28 @@ internal class XrayHeroState(
         act(MainAction.ToggleService)
     }
 
+    /**
+     * Cancel while Connecting: drop the optimistic state at once (back to
+     * not-connected) and tell the Activity to stop the service / abandon a pending
+     * start. A plain ToggleService cannot do this: the Activity decides start-vs-stop
+     * from the real state, which is still "not running" during the optimistic window,
+     * so toggling would start the service a second time instead of cancelling.
+     * If the core confirms running just after the cancel, the stop request still
+     * lands and the UI follows the real state back to not-connected.
+     */
+    fun cancelConnecting() {
+        if (!isConnecting) return
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        connectFailed = false
+        // End the tunnel-verification window so it cannot later "fail" this connect
+        // and toggle the service back on.
+        markVerifyHandled(autoTestRequestIdState.value)
+        pingJob?.cancel()
+        isPinging = false
+        optimisticRunning = false
+        act(MainAction.CancelConnecting)
+    }
+
     /** The slide ended with the orb on the connected ([wantsRunning] = true) or idle side. */
     fun onSlideEnd(wantsRunning: Boolean) {
         if (wantsRunning && !canConnect) {

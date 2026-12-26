@@ -216,7 +216,7 @@ fun XrayServerRow(
     fun t(en: String, fa: String) = if (persian) fa else en
 
     val leftActionsWidth = 186.dp   // Pin | Test | Share
-    val rightActionsWidth = 72.dp   // Delete
+    val rightActionsWidth = if (isAutoGroup) 0.dp else 72.dp   // Delete (never for Auto)
     val leftLimitPx = with(density) { leftActionsWidth.toPx() }
     val rightLimitPx = with(density) { rightActionsWidth.toPx() }
     // LOGICAL offset: positive always reveals Pin/Test/Share, whichever physical side that is.

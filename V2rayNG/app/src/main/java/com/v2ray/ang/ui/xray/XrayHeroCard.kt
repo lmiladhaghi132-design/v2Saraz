@@ -402,7 +402,7 @@ internal fun HeroCardBody(
     }
     val buttonLabel = when (kind) {
         HeroButtonKind.CONNECT -> stringResource(R.string.hero_connect)
-        HeroButtonKind.CONNECTING -> stringResource(R.string.connection_pill_connecting)
+        HeroButtonKind.CONNECTING -> stringResource(R.string.hero_cancel_connect)
         HeroButtonKind.DISCONNECT -> stringResource(R.string.hero_disconnect)
         HeroButtonKind.DISCONNECTING -> stringResource(R.string.connection_pill_disconnecting)
         HeroButtonKind.RETRY -> stringResource(R.string.hero_retry)
@@ -684,7 +684,11 @@ internal fun HeroCardBody(
 
             // ---------------- connect button (pinned in Compact single-pane)
             HeroConnectButton(
-                kind = kind, label = buttonLabel, onClick = { hero.requestToggle() },
+                kind = kind, label = buttonLabel,
+                onClick = {
+                    if (kind == HeroButtonKind.CONNECTING) hero.cancelConnecting()
+                    else hero.requestToggle()
+                },
                 glass = glass, tier = tier, dark = dark,
                 contentDescription = toggleDescription, stateText = stateText,
                 height = if (boundedHero) pinnedButtonHeight else d.heroButtonHeight,

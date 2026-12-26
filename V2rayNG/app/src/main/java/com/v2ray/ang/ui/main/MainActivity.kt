@@ -69,9 +69,13 @@ class MainActivity : HelperBaseComponentActivity() {
         MainViewModel.Factory(application, MainRepository(application as AngApplication))
     }
 
+    /** True after the user cancels a connect that is still waiting on VPN permission. */
+    private var connectCancelled = false
+
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            if (it.resultCode == RESULT_OK) startV2Ray()
+            if (it.resultCode == RESULT_OK && !connectCancelled) startV2Ray()
+            connectCancelled = false
         }
 
     private val profileEditorLauncher =
@@ -194,6 +198,7 @@ class MainActivity : HelperBaseComponentActivity() {
         val onAction: (MainAction) -> Unit = { action ->
             when (action) {
                 MainAction.ToggleService -> handleFabAction()
+                MainAction.CancelConnecting -> cancelConnecting()
                 is MainAction.TestCurrentServer -> handleLayoutTestClick(action.requestId)
                 MainAction.CheckIpCurrentServer -> mainViewModel.onAction(action)
                 MainAction.ImportQRcode -> importQRcode()
@@ -274,7 +279,19 @@ class MainActivity : HelperBaseComponentActivity() {
         settingsActivityLauncher.launch(intent)
     }
 
+    /**
+     * Cancel an in-flight connect: abandon a start still waiting on the VPN
+     * permission dialog, and stop the service unconditionally (it may be starting
+     * or already up but unverified). Stopping when nothing runs is a no-op, and a
+     * core that confirms running just after this still receives the stop.
+     */
+    private fun cancelConnecting() {
+        connectCancelled = true
+        LauncherManager.stopService(this)
+    }
+
     private fun handleFabAction() {
+        connectCancelled = false
         if (mainViewModel.uiState.value.isRunning) {
             LauncherManager.stopService(this)
         } else if (SettingsManager.isVpnMode()) {

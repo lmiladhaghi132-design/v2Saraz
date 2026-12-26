@@ -69,11 +69,22 @@ object AutoGroupManager {
             p.policyGroupTestOutbounds == false &&
             !p.policyGroupMemberGuids.isNullOrBlank()
 
+    /**
+     * True when this profile would generate TLS `allowInsecure: true`, which current
+     * Xray-core rejects outright ("The feature \"allowInsecure\" has been removed..."),
+     * failing the whole Auto config. Such nodes are kept in the user's list (and can
+     * still be tried individually) but never enter the Auto pool/group.
+     */
+    fun wouldEmitAllowInsecure(p: ProfileItem): Boolean =
+        p.insecure == true && p.pinnedCA256.isNullOrEmpty() &&
+            !p.security.isNullOrBlank()
+
     fun isEligible(p: ProfileItem): Boolean {
         val server = p.server
         return server.isNotNullEmpty() &&
             (Utils.isPureIpAddress(server!!) || Utils.isValidUrl(server)) &&
-            !p.configType.isGroupType()
+            !p.configType.isGroupType() &&
+            !wouldEmitAllowInsecure(p)
     }
 
     fun memberGuids(p: ProfileItem): List<String> =
@@ -89,7 +100,12 @@ object AutoGroupManager {
      * If none of them is left, the normal selection applies.
      */
     fun liveMembers(p: ProfileItem): List<String> {
-        val raw = memberGuids(p)
+        // Drop stale members that would emit allowInsecure (stored before they were
+        // excluded from the pool), so an old group can never crash the core either.
+        val raw = memberGuids(p).filter { guid ->
+            val member = MmkvManager.decodeServerConfig(guid)
+            member == null || !wouldEmitAllowInsecure(member)
+        }
         val limit = sessionLiveLimit
         if (limit <= 0) return raw
         AutoLiveFreeze.current()?.let { frozen ->
@@ -202,7 +218,7 @@ object AutoGroupManager {
 
     fun remove(subscriptionId: String) {
         val guid = find(subscriptionId) ?: return
-        MmkvManager.removeServer(guid)
+        MmkvManager.removeServer(guid, forceAutoRemoval = true)
         LogUtil.i(AppConfig.TAG, "Auto group removed for subscription $subscriptionId")
         notifyMembersRemoved(guid)
     }

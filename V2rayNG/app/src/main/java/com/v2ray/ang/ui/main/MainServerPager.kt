@@ -484,7 +484,7 @@ fun ServerListItem(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     // Pin | Test | Share behind a right swipe, matching the concept's row actions.
     val leftActionsWidth = 186.dp
-    val rightActionsWidth = 72.dp
+    val rightActionsWidth = if (isAutoGroup) 0.dp else 72.dp // Auto is never deletable
     val leftLimitPx = with(density) { leftActionsWidth.toPx() }
     val rightLimitPx = with(density) { rightActionsWidth.toPx() }
     val offsetX = remember { Animatable(0f) }

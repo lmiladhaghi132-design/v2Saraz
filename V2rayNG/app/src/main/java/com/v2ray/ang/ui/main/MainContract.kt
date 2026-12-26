@@ -58,6 +58,8 @@ sealed interface MainAction {
     data object Initialize : MainAction
     data object RefreshGroups : MainAction
     data object ToggleService : MainAction
+    /** Cancel an in-flight connect attempt (connecting state), back to not-connected. */
+    data object CancelConnecting : MainAction
     data class TestCurrentServer(val requestId: Long) : MainAction
     data object CheckIpCurrentServer : MainAction
     data object TestAllServers : MainAction

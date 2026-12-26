@@ -269,13 +269,35 @@ object MmkvManager {
      *
      * @param guid The server GUID.
      */
-    fun removeServer(guid: String) {
+    /**
+     * True for the Auto (SMART) policy-group entry owned by the Auto system, including
+     * not-yet-adopted legacy SMART groups. The Auto entry must never be deleted by a
+     * user-facing option (swipe, delete / duplicate / invalid / all, editor); only the
+     * Auto system itself (pool emptied, feature disabled, subscription removed) may
+     * remove it, via the explicit force/keepAuto parameters below.
+     */
+    fun isAutoManagedProfile(config: ProfileItem?): Boolean {
+        if (config == null || config.configType != EConfigType.POLICYGROUP) return false
+        if (config.autoManaged == true) return true
+        return config.autoManaged != false &&
+            config.remarks == "SMART" &&
+            !config.policyGroupSubscriptionId.isNullOrBlank() &&
+            config.policyGroupType.orEmpty().isBlank() &&
+            config.policyGroupFilter.orEmpty().isBlank() &&
+            config.policyGroupTestOutbounds == false &&
+            !config.policyGroupMemberGuids.isNullOrBlank()
+    }
+
+    fun removeServer(guid: String, forceAutoRemoval: Boolean = false) {
         if (guid.isBlank()) {
             return
         }
 
         // Get config to determine which subscription to update
         val config = decodeServerConfig(guid)
+        if (!forceAutoRemoval && isAutoManagedProfile(config)) {
+            return
+        }
         val subId = getSubscriptionId(config?.subscriptionId)
 
         // Remove from appropriate server list
@@ -297,12 +319,22 @@ object MmkvManager {
      *
      * @param subscriptionId The subscription ID.
      */
-    fun removeServerViaSubid(subscriptionId: String?) {
+    fun removeServerViaSubid(subscriptionId: String?, keepAuto: Boolean = false) {
         val subId = getSubscriptionId(subscriptionId)
         val serverList = decodeServerList(subId)
 
-        // Remove all servers in the list
+        // On a subscription refresh (keepAuto) the Auto entry survives and is rebuilt
+        // in place by AutoGroupManager.refresh, keeping its GUID/selection stable.
+        // Deleting the subscription itself removes it with everything else.
+        val kept = if (keepAuto) {
+            serverList.filter { isAutoManagedProfile(decodeServerConfig(it)) }
+        } else {
+            emptyList()
+        }
+
+        // Remove all servers in the list (except a kept Auto entry)
         serverList.forEach { guid ->
+            if (guid in kept) return@forEach
             if (getSelectServer() == guid) {
                 mainStorage.remove(KEY_SELECTED_SERVER)
             }
@@ -311,8 +343,7 @@ object MmkvManager {
             autoSnapshotStorage.remove(guid)
         }
 
-        serverList.clear()
-        encodeServerList(serverList, subId)
+        encodeServerList(kept.toMutableList(), subId)
     }
 
     /**
@@ -321,7 +352,9 @@ object MmkvManager {
      * @param guids The list of server GUIDs.
      * @param subscriptionId The subscription ID.
      */
-    fun removeServers(guids: List<String>, subscriptionId: String) {
+    fun removeServers(guidsIn: List<String>, subscriptionId: String) {
+        // The Auto entry is never deletable through bulk options.
+        val guids = guidsIn.filter { !isAutoManagedProfile(decodeServerConfig(it)) }
         if (guids.isEmpty()) return
         val subId = getSubscriptionId(subscriptionId)
         val serverList = decodeServerList(subId)
@@ -419,16 +452,34 @@ object MmkvManager {
      * @return The number of server configurations removed.
      */
     fun removeAllServer(): Int {
-        val count = profileFullStorage.allKeys()?.count() ?: 0
-        profileFullStorage.clearAll()
-        serverAffStorage.clearAll()
-        serverRawStorage.clearAll()
-        autoSnapshotStorage.clearAll()
-
-        decodeSubscriptions().forEach { sub ->
-            encodeServerList(mutableListOf(), sub.guid)
+        // "Delete all" deletes every config EXCEPT the Auto entries, which stay
+        // pinned at the top of their group (their members are gone, so the Auto
+        // system rebuilds/empties the pool on the next refresh).
+        val allGuids = profileFullStorage.allKeys()?.toList().orEmpty()
+        val autoGuids = allGuids.filterTo(mutableSetOf()) {
+            isAutoManagedProfile(decodeServerConfig(it))
         }
-        return count
+        val doomed = allGuids.filter { it !in autoGuids }
+        doomed.forEach { guid ->
+            profileFullStorage.remove(guid)
+            serverAffStorage.remove(guid)
+            serverRawStorage.remove(guid)
+            autoSnapshotStorage.remove(guid)
+        }
+        if (getSelectServer() in doomed) {
+            mainStorage.remove(KEY_SELECTED_SERVER)
+        }
+        val pinned = decodePinnedServerGuids()
+        if (pinned.any { it in doomed }) {
+            encodePinnedServerGuids((pinned - doomed.toSet()) + autoGuids)
+        }
+
+        (decodeSubscriptions().map { it.guid } + DEFAULT_SUBSCRIPTION_ID).distinct()
+            .forEach { subId ->
+                val kept = decodeServerList(subId).filter { it in autoGuids }
+                encodeServerList(kept.toMutableList(), subId)
+            }
+        return doomed.size
     }
 
     /**
@@ -441,7 +492,9 @@ object MmkvManager {
         var count = 0
         if (guid.isNotEmpty()) {
             decodeServerAffiliationInfo(guid)?.let { aff ->
-                if (aff.testDelayMillis < 0L) {
+                if (aff.testDelayMillis < 0L &&
+                    !isAutoManagedProfile(decodeServerConfig(guid))
+                ) {
                     removeServer(guid)
                     count++
                 }
@@ -449,7 +502,9 @@ object MmkvManager {
         } else {
             serverAffStorage.allKeys()?.forEach { key ->
                 decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (aff.testDelayMillis < 0L) {
+                    if (aff.testDelayMillis < 0L &&
+                        !isAutoManagedProfile(decodeServerConfig(key))
+                    ) {
                         removeServer(key)
                         count++
                     }

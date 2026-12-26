@@ -109,7 +109,10 @@ class ServerGroupActivity : BaseComponentActivity() {
             onSave = { remarks, filter, typeIdx, subIdx, testOutbounds, fallbackTag ->
                 saveServer(remarks, filter, typeIdx, subIdx, testOutbounds, fallbackTag)
             },
-            onDelete = { deleteServer() }
+            onDelete = { deleteServer() },
+            canDelete = !MmkvManager.isAutoManagedProfile(
+                MmkvManager.decodeServerConfig(editGuid)
+            )
         )
     }
 
@@ -179,6 +182,11 @@ class ServerGroupActivity : BaseComponentActivity() {
         if (editGuid.isEmpty()) {
             return false
         }
+        // The Auto entry can never be deleted.
+        if (MmkvManager.isAutoManagedProfile(MmkvManager.decodeServerConfig(editGuid))) {
+            toast(R.string.toast_action_not_allowed)
+            return false
+        }
 
         if (editGuid == MmkvManager.getSelectServer()) {
             toast(R.string.toast_action_not_allowed)
@@ -228,7 +236,8 @@ fun ServerGroupScreen(
     fallbackSuggestions: List<String>,
     onBackClick: () -> Unit,
     onSave: (String, String, Int, Int, Boolean, String) -> Boolean,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    canDelete: Boolean = true
 ) {
     val typeEntries = stringArrayResource(R.array.policy_group_type).toList()
 
@@ -239,7 +248,7 @@ fun ServerGroupScreen(
     var testOutbounds by rememberSaveable { mutableStateOf(initialTestOutbounds) }
     var fallbackTag by rememberSaveable { mutableStateOf(initialFallbackTag) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    val showDelete = editGuid.isNotEmpty() && !isRunning
+    val showDelete = canDelete && editGuid.isNotEmpty() && !isRunning
     val selectedType = typeEntries.indexOf(typeValue).coerceAtLeast(0).toString()
     val supportsObservatory = BalancerStrategyType.from(selectedType).supportsObservatory
     val scrollState = rememberScrollState()

@@ -337,7 +337,7 @@ object AngConfigManager {
             // Batch save all parsed configs (only one serverList read/write)
             if (configs.isNotEmpty()) {
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val keyToProfile = batchSaveConfigs(configs, subid)
                 val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
@@ -483,7 +483,7 @@ object AngConfigManager {
                 if (serverList.isNotEmpty()) {
                     val removedSelected = getRemovedSelectedProfile(subid, append)
                     if (!append) {
-                        MmkvManager.removeServerViaSubid(subid)
+                        MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                     }
                     var count = 0
                     val keyToProfile = mutableMapOf<String, ProfileItem>()
@@ -512,7 +512,7 @@ object AngConfigManager {
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
@@ -526,7 +526,7 @@ object AngConfigManager {
                 val config = WireguardFmt.parseWireguardConfFile(server) ?: return R.string.toast_incorrect_protocol
                 config.description = generateDescription(config)
                 if (!append) {
-                    MmkvManager.removeServerViaSubid(subid)
+                    MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
@@ -749,7 +749,12 @@ object AngConfigManager {
                     MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
                 guid to if (delay <= 0L) Long.MAX_VALUE else delay
             }
-            .sortedBy { it.second }
+            // The Auto entry always stays fixed at the top, whatever the test results.
+            .sortedWith(
+                compareByDescending<Pair<String, Long>> {
+                    MmkvManager.isAutoManagedProfile(MmkvManager.decodeServerConfig(it.first))
+                }.thenBy { it.second }
+            )
             .map { it.first }
             .toMutableList()
         MmkvManager.encodeServerList(sorted, subId)

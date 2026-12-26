@@ -130,7 +130,8 @@ private fun Modifier.blockParentScrollWhilePressed(onPressChange: (Boolean) -> U
  * Full-width connect button for the hero card. Same pipeline as GlassConnectOrb (glass effect,
  * press/hover indication, focus ring, switch semantics) but a capsule across the card.
  * Same size in every state; only fill, icon, label and shimmer change.
- * Connecting / disconnecting are blocked (the state ignores a second toggle anyway).
+ * Connecting stays tappable: it is the Cancel button for the in-flight attempt.
+ * Disconnecting is blocked (a stop is already on its way).
  * Needs a [glass] source that is not one of its ancestors (see XrayHeroCard).
  */
 @Composable
@@ -152,7 +153,7 @@ internal fun HeroConnectButton(
     val source = remember { MutableInteractionSource() }
     val ix = rememberGlassInteraction(source)
     val indication = rememberGlassIndication(shape, dark, reduced)
-    val usable = kind != HeroButtonKind.CONNECTING && kind != HeroButtonKind.DISCONNECTING
+    val usable = kind != HeroButtonKind.DISCONNECTING
 
     // Button surfaces come from the palette: neutral = card, connected/disconnecting = accent tint over card.
     // Transitional states stay readable but quieter and non-interactive.
