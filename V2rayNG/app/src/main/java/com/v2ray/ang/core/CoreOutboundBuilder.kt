@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.dto.V2rayConfig.OutboundBean
 import com.v2ray.ang.dto.entities.ProfileItem
@@ -160,6 +161,18 @@ object CoreOutboundBuilder {
                 muxEnabled = false
             } else if (outbound.streamSettings?.network == NetworkType.XHTTP.type) {
                 muxEnabled = false
+            }
+
+            // Custom profiles carry their raw xhttpSettings.extra through the JSON
+            // round-trip (as a Map), bypassing populateTransportSettings; normalize
+            // it here too so a string-typed numeric field can't kill the core.
+            outbound.streamSettings?.xhttpSettings?.let { xhttp ->
+                val extra = xhttp.extra
+                if (extra != null && extra !is JsonObject) {
+                    xhttp.extra = JsonUtil.parseString(JsonUtil.toJson(extra))?.also(::normalizeXhttpExtra)
+                } else if (extra is JsonObject) {
+                    normalizeXhttpExtra(extra)
+                }
             }
 
             if (muxEnabled) {
@@ -387,6 +400,87 @@ object CoreOutboundBuilder {
         return request
     }
 
+
+    /**
+     * Normalizes an XHTTP `extra` object in place to the types current Xray-core
+     * unmarshals. Subscription/share-link generators often emit every value as a
+     * string (e.g. `"scMaxBufferedPosts": "30"`), and the core rejects the whole
+     * config with `cannot unmarshal string into Go struct field
+     * SplitHTTPConfig.scMaxBufferedPosts of type int64` — one such node used to
+     * fail the entire Auto group. Numeric/boolean strings are converted, values
+     * that cannot be converted are dropped (core default applies), headers are
+     * stringified, and nested xmux/downloadSettings are handled recursively.
+     * Range fields (xPaddingBytes, scMaxEachPostBytes, xmux ranges, ...) accept
+     * strings in the core and are left untouched.
+     */
+    private fun normalizeXhttpExtra(extra: JsonObject) {
+        for (key in listOf("scMaxBufferedPosts", "serverMaxHeaderBytes")) {
+            coerceIntField(extra, key)
+        }
+        for (key in listOf("xPaddingObfsMode", "noGRPCHeader", "noSSEHeader")) {
+            coerceBoolField(extra, key)
+        }
+        extra.get("headers")?.takeIf { it.isJsonObject }?.asJsonObject?.let { headers ->
+            for ((key, value) in headers.entrySet().toList()) {
+                when {
+                    value.isJsonNull -> headers.remove(key)
+                    value.isJsonPrimitive && !value.asJsonPrimitive.isString ->
+                        headers.addProperty(key, value.asJsonPrimitive.toString().trim('"'))
+                    !value.isJsonPrimitive -> headers.remove(key)
+                }
+            }
+        }
+        extra.get("xmux")?.takeIf { it.isJsonObject }?.asJsonObject?.let { xmux ->
+            coerceIntField(xmux, "hKeepAlivePeriod")
+        }
+        extra.get("downloadSettings")?.takeIf { it.isJsonObject }?.asJsonObject?.let { download ->
+            coerceIntField(download, "port")
+            for (tlsKey in listOf("tlsSettings", "realitySettings")) {
+                download.get(tlsKey)?.takeIf { it.isJsonObject }?.asJsonObject?.let { tls ->
+                    // Removed in current core; true rejects the whole config.
+                    tls.remove("allowInsecure")
+                }
+            }
+            download.get("xhttpSettings")?.takeIf { it.isJsonObject }?.asJsonObject?.let { nested ->
+                normalizeXhttpExtra(nested)
+                nested.get("extra")?.takeIf { it.isJsonObject }?.asJsonObject?.let(::normalizeXhttpExtra)
+            }
+            download.get("extra")?.takeIf { it.isJsonObject }?.asJsonObject?.let(::normalizeXhttpExtra)
+        }
+    }
+
+    /** Converts a string-typed integer field to a JSON number; drops it if unconvertible. */
+    private fun coerceIntField(obj: JsonObject, key: String) {
+        val value = obj.get(key) ?: return
+        when {
+            value.isJsonNull -> obj.remove(key)
+            value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> Unit
+            value.isJsonPrimitive && value.asJsonPrimitive.isString -> {
+                val text = value.asString.trim()
+                val parsed = text.toLongOrNull() ?: text.toDoubleOrNull()?.toLong()
+                if (parsed != null) obj.add(key, JsonPrimitive(parsed)) else obj.remove(key)
+            }
+            else -> obj.remove(key)
+        }
+    }
+
+    /** Converts a string-typed boolean field to a JSON boolean; drops it if unconvertible. */
+    private fun coerceBoolField(obj: JsonObject, key: String) {
+        val value = obj.get(key) ?: return
+        when {
+            value.isJsonNull -> obj.remove(key)
+            value.isJsonPrimitive && value.asJsonPrimitive.isBoolean -> Unit
+            value.isJsonPrimitive && value.asJsonPrimitive.isString -> {
+                when (value.asString.trim().lowercase()) {
+                    "true", "1" -> obj.add(key, JsonPrimitive(true))
+                    "false", "0" -> obj.add(key, JsonPrimitive(false))
+                    else -> obj.remove(key)
+                }
+            }
+            else -> obj.remove(key)
+        }
+    }
+
     /**
      * Configures transport settings for an outbound connection.
      *
@@ -497,7 +591,7 @@ object CoreOutboundBuilder {
                 sni = host
                 xhttpSetting.path = path ?: "/"
                 xhttpSetting.mode = xhttpMode
-                xhttpSetting.extra = JsonUtil.parseString(xhttpExtra)
+                xhttpSetting.extra = JsonUtil.parseString(xhttpExtra)?.also(::normalizeXhttpExtra)
                 streamSettings.xhttpSettings = xhttpSetting
             }
 

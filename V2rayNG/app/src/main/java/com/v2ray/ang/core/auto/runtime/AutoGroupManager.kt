@@ -17,6 +17,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.isGroupType
 import com.v2ray.ang.extension.isNotNullEmpty
+import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.util.concurrent.Callable
@@ -79,12 +80,34 @@ object AutoGroupManager {
         p.insecure == true && p.pinnedCA256.isNullOrEmpty() &&
             !p.security.isNullOrBlank()
 
+    /**
+     * True when this XHTTP profile's `extra` carries a downloadSettings the core
+     * cannot build (not an object, no usable address/port, or combined with
+     * stream-one mode, which the core rejects). Type mismatches inside extra
+     * (e.g. string-typed scMaxBufferedPosts) are converted during config
+     * generation and do not exclude a node; only structurally broken
+     * downloadSettings do. Such nodes stay in the user's list but never enter
+     * the Auto pool/group, so one bad node can't fail the whole Auto config.
+     */
+    fun hasBrokenXhttpDownload(p: ProfileItem): Boolean {
+        if (!p.network.equals("xhttp", ignoreCase = true) || p.xhttpExtra.isNullOrBlank()) return false
+        val extra = JsonUtil.parseString(p.xhttpExtra) ?: return false
+        val download = extra.get("downloadSettings") ?: return false
+        if (!download.isJsonObject) return true
+        if (p.xhttpMode.equals("stream-one", ignoreCase = true)) return true
+        val obj = download.asJsonObject
+        val address = obj.get("address")?.takeIf { it.isJsonPrimitive }?.asString
+        val port = obj.get("port")?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.toIntOrNull()
+        return address.isNullOrBlank() || port == null || port !in 1..65535
+    }
+
     fun isEligible(p: ProfileItem): Boolean {
         val server = p.server
         return server.isNotNullEmpty() &&
             (Utils.isPureIpAddress(server!!) || Utils.isValidUrl(server)) &&
             !p.configType.isGroupType() &&
-            !wouldEmitAllowInsecure(p)
+            !wouldEmitAllowInsecure(p) &&
+            !hasBrokenXhttpDownload(p)
     }
 
     fun memberGuids(p: ProfileItem): List<String> =
@@ -100,11 +123,12 @@ object AutoGroupManager {
      * If none of them is left, the normal selection applies.
      */
     fun liveMembers(p: ProfileItem): List<String> {
-        // Drop stale members that would emit allowInsecure (stored before they were
-        // excluded from the pool), so an old group can never crash the core either.
+        // Drop stale members that would emit allowInsecure or carry a broken XHTTP
+        // downloadSettings (stored before they were excluded from the pool), so an
+        // old group can never crash the core either.
         val raw = memberGuids(p).filter { guid ->
             val member = MmkvManager.decodeServerConfig(guid)
-            member == null || !wouldEmitAllowInsecure(member)
+            member == null || (!wouldEmitAllowInsecure(member) && !hasBrokenXhttpDownload(member))
         }
         val limit = sessionLiveLimit
         if (limit <= 0) return raw
