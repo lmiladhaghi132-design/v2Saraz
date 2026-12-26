@@ -59,7 +59,8 @@ jobs:
       - name: Fetch AndroidLibXrayLite tag
         run: |
           pushd AndroidLibXrayLite
-          CURRENT_TAG=$(git describe --tags --abbrev=0)
+          git fetch --tags --force || true
+          CURRENT_TAG=$(git describe --tags --abbrev=0 2>/dev/null || curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep '"tag_name"' | cut -d'"' -f4)
           echo "Current tag in this repo: $CURRENT_TAG"
           echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
           popd
