@@ -87,6 +87,7 @@ internal val SettingsSearchIndex: List<IntArray> = listOf(
     intArrayOf(R.string.title_pref_confirm_remove, R.string.summary_pref_confirm_remove),
     intArrayOf(R.string.title_pref_double_column_display, R.string.summary_pref_double_column_display),
     intArrayOf(R.string.title_pref_group_all_display, R.string.summary_pref_group_all_display),
+    intArrayOf(R.string.title_pref_show_ping_numbers, R.string.summary_pref_show_ping_numbers),
     intArrayOf(R.string.title_language),
     intArrayOf(R.string.title_pref_ui_mode_night),
     intArrayOf(R.string.title_pref_ipv6_enabled, R.string.summary_pref_ipv6_enabled),

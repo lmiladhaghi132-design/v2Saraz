@@ -2,6 +2,7 @@ package com.v2ray.ang.ui.xray
 
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.GlassSheetHandle
 import com.v2ray.ang.ui.compose.GlassSheetShape
@@ -26,7 +27,16 @@ import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -73,7 +83,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.awg.AwgTabActions
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.QRCodeDialog
@@ -85,6 +97,8 @@ import com.v2ray.ang.ui.glass.glassNavRailReservedStart
 import com.v2ray.ang.ui.glass.GlassTokens
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.glass.PrismalCircleButtonBase
+import com.v2ray.ang.ui.glass.isPrismalGlassSupported
 import com.v2ray.ang.ui.glass.liquidGlassSource
 import com.v2ray.ang.ui.glass.rememberLiquidGlassState
 import com.v2ray.ang.ui.glass.resolveGlassTier
@@ -339,8 +353,11 @@ fun XrayScreen(
         GlassSheet(onDismissRequest = { showImportMenu = false },
             shape = sheetShape, containerColor = sheetColor, tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }) {
-            Box(Modifier.heightIn(max = maxSheetHeight).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-                ImportMenuContent(onAction = { a -> showImportMenu = false; onAction(a) })
+            val importScrollState = rememberScrollState()
+            SheetScrollFadeBox(importScrollState) {
+                Box(Modifier.heightIn(max = maxSheetHeight).verticalScroll(importScrollState).padding(horizontal = 8.dp)) {
+                    ImportMenuContent(onAction = { a -> showImportMenu = false; onAction(a) })
+                }
             }
         }
     }
@@ -541,7 +558,7 @@ fun XrayScreen(
                                             start = dimens.contentHorizontalPadding,
                                             end = dimens.contentHorizontalPadding,
                                             top = 2.dp,
-                                            bottom = barClearance + if (heroOffByGroup[group.id] == true) 84.dp else 0.dp,
+                                            bottom = barClearance + if (heroOffByGroup[group.id] == true) 68.dp else 0.dp,
                                         ),
                                     )
                                 }
@@ -706,29 +723,97 @@ fun XrayScreen(
                 showMore = false, showAdd = false, loading = settingsLoading,
             )
         }
-        // Floating mini connect bar: appears above the bottom nav once the hero card's connect
-        // button is scrolled off-screen, so Connect/Disconnect/Cancel stays thumb-reachable in a
-        // long list. Hidden again when the hero returns (no duplication). Sheets are separate
-        // windows and always cover it.
+        // Floating Connect button: appears above the bottom nav at the end side (right in LTR,
+        // left in RTL) once the hero card's connect button is scrolled off-screen, so
+        // Connect/Disconnect/Cancel stays thumb-reachable in a long list. Hidden again when
+        // the hero returns (no duplication). Sheets are separate windows and always cover it.
         val miniBarVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
             groups.isNotEmpty() && currentGroup != null && heroOffByGroup[currentGroup.id] == true
         AnimatedVisibility(
             visible = miniBarVisible,
             enter = if (reducedMotion) fadeIn(tween(120)) else slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { it } + fadeIn(tween(240)),
             exit = if (reducedMotion) fadeOut(tween(120)) else slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(start = railStart, end = railEnd)
-                .padding(
-                    start = dimens.contentHorizontalPadding,
-                    end = dimens.contentHorizontalPadding,
-                    bottom = if (railMode) navInsetBottom + 12.dp else
-                        GlassTokens.NAV_HEIGHT_DP.dp + GlassTokens.NAV_VERTICAL_MARGIN_DP.dp + navInsetBottom + 8.dp,
-                ),
+            // Mirror the bottom nav container exactly (same side margin + max width,
+            // centered) so the floating buttons' end edge is flush with the nav bar's
+            // end edge on phones and wide windows alike; RTL mirrors automatically.
+            // Rail mode has no bottom bar, so it keeps the content padding.
+            modifier = if (railMode) {
+                Modifier.align(Alignment.BottomEnd)
+                    .padding(start = railStart, end = railEnd)
+                    .padding(
+                        start = dimens.contentHorizontalPadding,
+                        end = dimens.contentHorizontalPadding,
+                        bottom = navInsetBottom + 12.dp,
+                    )
+            } else {
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(horizontal = GlassTokens.NAV_SIDE_MARGIN_DP.dp)
+                    .widthIn(max = GlassTokens.NAV_MAX_WIDTH_DP.dp)
+                    .fillMaxWidth()
+                    .padding(
+                        bottom = GlassTokens.NAV_HEIGHT_DP.dp +
+                            GlassTokens.NAV_VERTICAL_MARGIN_DP.dp + navInsetBottom + 8.dp,
+                    )
+            },
         ) {
-            XrayMiniConnectBar(
-                hero = heroState, mainViewModel = mainViewModel,
-                glass = glass, tier = tier, dark = dark,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Scroll-to-top: same trigger as the floating Connect (hero off-screen
+                // in a long list), so it hides again at the top. Same Prismal glass circle
+                // as the header buttons (backdrop blur/refraction, no shadow); flat solid
+                // card + hairline fallback on API 24 / reduce effects. Reduced motion
+                // jumps instead of animating.
+                val scrollToTop: () -> Unit = {
+                    val groupId = currentGroup?.id
+                    if (groupId != null) scope.launch {
+                        if (effectiveDoubleColumn) {
+                            val state = lazyGridStates[groupId] ?: return@launch
+                            if (reducedMotion) state.scrollToItem(0)
+                            else state.animateScrollToItem(0)
+                        } else {
+                            val state = lazyListStates[groupId] ?: return@launch
+                            if (reducedMotion) state.scrollToItem(0)
+                            else state.animateScrollToItem(0)
+                        }
+                    }
+                }
+                if (isPrismalGlassSupported()) {
+                    PrismalCircleButtonBase(
+                        onClick = scrollToTop,
+                        glass = glass,
+                        size = 52.dp,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_arrow_upward_24dp),
+                            contentDescription = stringResource(R.string.scroll_to_top),
+                            tint = pal.ink,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier.size(52.dp)
+                            .background(pal.card, CircleShape)
+                            .border(1.dp, pal.hairline, CircleShape)
+                            .glassClickable(CircleShape, dark, onClick = scrollToTop),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_arrow_upward_24dp),
+                            contentDescription = stringResource(R.string.scroll_to_top),
+                            tint = pal.ink,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                }
+                XrayMiniConnectBar(
+                    hero = heroState, mainViewModel = mainViewModel,
+                    glass = glass, tier = tier, dark = dark,
+                )
+            }
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.
         val onNavSelect: (Int) -> Unit = { i -> XrayTab.entries.firstOrNull { it.navIndex == i }?.let { tabs.select(it) } }

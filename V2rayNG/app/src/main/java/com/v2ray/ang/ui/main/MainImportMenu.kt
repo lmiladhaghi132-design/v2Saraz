@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -48,6 +49,8 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
+import com.v2ray.ang.ui.compose.GlassDivider
+import com.v2ray.ang.ui.compose.GlassSheetGroup
 import com.v2ray.ang.ui.compose.GlassSheetHandle
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
@@ -74,8 +77,9 @@ internal fun serverMenuActions(
 }
 
 /**
- * Row used inside the Add bottom sheet: flat card row (card fill + hairline, 22 dp radius) with a
- * glyph and a label. Destructive rows tint only the icon; the label stays ink.
+ * Row used inside Add bottom sheets: plain row of the unified sheet list (same metrics as
+ * SelectListDialog / GlassSheetItem) — no own card or border; the enclosing GlassSheetGroup
+ * provides the single surface and GlassDivider separates rows. Danger = red icon + red label.
  */
 @Composable
 internal fun SheetMenuItem(
@@ -86,17 +90,12 @@ internal fun SheetMenuItem(
 ) {
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
-    val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.hairline, shape)
-            .glassClickable(shape, dark, role = Role.Button, onClick = onClick)
+            .glassClickable(RoundedCornerShape(0.dp), dark, role = Role.Button, onClick = onClick)
             .heightIn(min = 52.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -108,9 +107,9 @@ internal fun SheetMenuItem(
         Spacer(Modifier.width(14.dp))
         Text(
             text = text,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = pal.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (danger) pal.danger else pal.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -118,37 +117,42 @@ internal fun SheetMenuItem(
     }
 }
 
-/** Separator between sheet-item groups: a hairline in the palette colour. */
-@Composable
-private fun SheetDivider() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .height(1.dp)
-            .background(glassPalette(LocalDarkTheme.current).hairline)
-    )
-}
-
 @Composable
 fun ImportMenuContent(
     onAction: (MainAction) -> Unit
 ) {
+    // Unified sheet list: one surface per section, hairline dividers between rows,
+    // section gap between groups — same design as the settings SelectListDialog sheet.
     Column(Modifier.padding(horizontal = 16.dp)) {
-        SheetMenuItem(R.drawable.ic_lg_qr_code_scanner_24dp, stringResource(R.string.menu_item_import_config_qrcode)) { onAction(MainAction.ImportQRcode) }
-        SheetMenuItem(R.drawable.ic_lg_content_paste_24dp, stringResource(R.string.menu_item_import_config_clipboard)) { onAction(MainAction.ImportClipboard) }
-        SheetMenuItem(R.drawable.ic_lg_folder_open_24dp, stringResource(R.string.menu_item_import_config_local)) { onAction(MainAction.ImportConfigLocal) }
-        SheetDivider()
-        SheetMenuItem(R.drawable.ic_lg_account_tree_24dp, stringResource(R.string.menu_item_import_config_policy_group)) { onAction(MainAction.ImportManually(EConfigType.POLICYGROUP.value)) }
-        SheetMenuItem(R.drawable.ic_lg_link_24dp, stringResource(R.string.menu_item_import_config_proxy_chain)) { onAction(MainAction.ImportManually(EConfigType.PROXYCHAIN.value)) }
-        SheetDivider()
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_vmess)) { onAction(MainAction.ImportManually(EConfigType.VMESS.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_vless)) { onAction(MainAction.ImportManually(EConfigType.VLESS.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_ss)) { onAction(MainAction.ImportManually(EConfigType.SHADOWSOCKS.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_socks)) { onAction(MainAction.ImportManually(EConfigType.SOCKS.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_http)) { onAction(MainAction.ImportManually(EConfigType.HTTP.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_trojan)) { onAction(MainAction.ImportManually(EConfigType.TROJAN.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_wireguard)) { onAction(MainAction.ImportManually(EConfigType.WIREGUARD.value)) }
+        GlassSheetGroup {
+            SheetMenuItem(R.drawable.ic_lg_qr_code_scanner_24dp, stringResource(R.string.menu_item_import_config_qrcode)) { onAction(MainAction.ImportQRcode) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_content_paste_24dp, stringResource(R.string.menu_item_import_config_clipboard)) { onAction(MainAction.ImportClipboard) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_folder_open_24dp, stringResource(R.string.menu_item_import_config_local)) { onAction(MainAction.ImportConfigLocal) }
+        }
+        Spacer(Modifier.height(12.dp))
+        GlassSheetGroup {
+            SheetMenuItem(R.drawable.ic_lg_account_tree_24dp, stringResource(R.string.menu_item_import_config_policy_group)) { onAction(MainAction.ImportManually(EConfigType.POLICYGROUP.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_link_24dp, stringResource(R.string.menu_item_import_config_proxy_chain)) { onAction(MainAction.ImportManually(EConfigType.PROXYCHAIN.value)) }
+        }
+        Spacer(Modifier.height(12.dp))
+        GlassSheetGroup {
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_vmess)) { onAction(MainAction.ImportManually(EConfigType.VMESS.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_vless)) { onAction(MainAction.ImportManually(EConfigType.VLESS.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_ss)) { onAction(MainAction.ImportManually(EConfigType.SHADOWSOCKS.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_socks)) { onAction(MainAction.ImportManually(EConfigType.SOCKS.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_http)) { onAction(MainAction.ImportManually(EConfigType.HTTP.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_trojan)) { onAction(MainAction.ImportManually(EConfigType.TROJAN.value)) }
+            GlassDivider()
+            SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_wireguard)) { onAction(MainAction.ImportManually(EConfigType.WIREGUARD.value)) }
+        }
     }
 }
 
@@ -193,7 +197,7 @@ fun ShareMethodDialog(
                     .border(1.dp, cardPal.hairline, cardShape)
             ) {
                 menuActions.forEachIndexed { index, action ->
-                    if (index > 0) InfoDivider()
+                    if (index > 0) GlassDivider()
                     GlassSheetItem(
                         title = stringResource(action.labelRes),
                         icon = painterResource(
@@ -295,6 +299,7 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun InfoDivider() {
+    // Already inset by the card's 16 dp content padding, like the unified sheet-list divider.
     Box(
         Modifier
             .fillMaxWidth()
@@ -339,10 +344,12 @@ fun ConfigInfoSheet(
         tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() }
     ) {
+        val infoScrollState = rememberScrollState()
+        SheetScrollFadeBox(infoScrollState) {
         Column(
             Modifier
                 .heightIn(max = maxSheetHeight)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(infoScrollState)
                 .padding(horizontal = 20.dp, vertical = 4.dp),
         ) {
             Text(
@@ -390,6 +397,7 @@ fun ConfigInfoSheet(
                 )
             }
             Spacer(Modifier.height(24.dp))
+        }
         }
     }
 }

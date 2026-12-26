@@ -31,24 +31,38 @@ private fun isRegionalIndicator(cp: Int) = cp in RI_FIRST..RI_LAST
 
 /**
  * "🇩🇪 Germany | gRPC" -> iso "DE", emoji "🇩🇪", title "Germany | gRPC".
- * Only a LEADING pair of regional indicators counts. If stripping would leave nothing, the
- * original remarks are kept as the title.
+ * A flag ANYWHERE in the name counts (many subscriptions put it mid-name, e.g.
+ * "DailyCfg 🇫🇷 | VLESS"): the first regional-indicator pair fills the flag tile
+ * instead of leaving the globe placeholder, and is removed from the displayed
+ * title so it is not shown twice. Cost is one linear scan of a short name,
+ * remembered per row by the caller; no network or geo lookup. If removing the
+ * flag would leave nothing, the original remarks are kept as the title.
  */
 internal fun parseRemarks(remarks: String): ParsedRemarks {
-    val s = remarks.trimStart()
-    if (s.length >= 4) {
-        val a = s.codePointAt(0)
+    var i = 0
+    while (i < remarks.length) {
+        val a = remarks.codePointAt(i)
         val aLen = Character.charCount(a)
-        val b = if (s.length > aLen) s.codePointAt(aLen) else -1
-        if (isRegionalIndicator(a) && isRegionalIndicator(b)) {
-            val iso = buildString {
-                append('A' + (a - RI_FIRST))
-                append('A' + (b - RI_FIRST))
+        if (isRegionalIndicator(a) && i + aLen < remarks.length) {
+            val b = remarks.codePointAt(i + aLen)
+            if (isRegionalIndicator(b)) {
+                val iso = buildString {
+                    append('A' + (a - RI_FIRST))
+                    append('A' + (b - RI_FIRST))
+                }
+                val emojiEnd = i + aLen + Character.charCount(b)
+                val emoji = remarks.substring(i, emojiEnd)
+                // Drop the flag from the title and tidy the gap it leaves
+                // ("DailyCfg  | VLESS" -> "DailyCfg | VLESS").
+                val title = (remarks.substring(0, i) + remarks.substring(emojiEnd))
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .removePrefix("|").removeSuffix("|")
+                    .trim()
+                return ParsedRemarks(iso, emoji, title.ifEmpty { remarks.trim() })
             }
-            val emoji = s.substring(0, aLen + Character.charCount(b))
-            val rest = s.substring(emoji.length).trimStart()
-            return ParsedRemarks(iso, emoji, rest.ifEmpty { remarks.trim() })
         }
+        i += aLen
     }
     return ParsedRemarks(null, null, remarks)
 }

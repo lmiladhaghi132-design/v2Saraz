@@ -93,6 +93,17 @@ object CoreServiceManager {
     private val trafficScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var trafficMonitorJob: Job? = null
 
+    // Delay measurement coalescing: native measureDelay is a blocking call that can
+    // take seconds on a slow tunnel. The UI retries with a fresh request id when an
+    // attempt times out, so without coalescing several native calls pile up, compete
+    // for the same tunnel, and every result arrives after its request was superseded
+    // (the UI then drops it) — the ping looks broken while connected. Instead, one
+    // measurement runs at a time and its result is delivered to every request id
+    // that arrived while it was in flight.
+    private val measureDelayLock = Any()
+    private var measureDelayRunning = false
+    private val measureDelayWaiters = LinkedHashSet<String>()
+
     /** Mirrors the screen state; the traffic monitor slows down while the screen is off. */
     @Volatile
     private var screenIsOn = true
@@ -564,16 +575,22 @@ object CoreServiceManager {
      * lookup is handled independently by the explicit Check-IP action.
      */
     private fun measureV2rayDelay(requestId: String) {
-        if (!isRunning()) {
-            return
+        // Coalesce overlapping requests (UI retries, verify + manual ping): only
+        // one native measurement runs; latecomers share its result instead of
+        // piling blocking calls onto the tunnel. See measureDelayWaiters.
+        synchronized(measureDelayLock) {
+            measureDelayWaiters.add(requestId)
+            if (measureDelayRunning) return
+            measureDelayRunning = true
         }
 
         CoroutineScope(Dispatchers.IO).launch {
-            val service = getService() ?: return@launch
+          while (true) {
+            val service = getService()
             var time = -1L
-            var errorStr = ""
+            var errorStr = if (service == null || !isRunning()) "core not ready" else ""
 
-            try {
+            if (errorStr.isEmpty()) try {
                 time = coreController.measureDelay(SettingsManager.getDelayTestUrl())
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
@@ -588,25 +605,45 @@ object CoreServiceManager {
                 }
             }
 
-            val result = if (time >= 0) {
-                service.getString(R.string.connection_test_available, time)
-            } else {
-                service.getString(R.string.connection_test_error, errorStr)
+            val result = when {
+                service == null -> ""
+                time >= 0 -> service.getString(R.string.connection_test_available, time)
+                else -> service.getString(R.string.connection_test_error, errorStr)
             }
 
-            // Publish the ping result immediately. Remote IP lookup must not block
-            // the ping response (its timeout can add several seconds on a slow/unavailable
-            // IP API); Check-IP already performs that lookup independently.
-            val tokenizedResult = if (requestId.isBlank()) {
-                result
-            } else {
-                "$requestId\u001F$result"
+            // Publish immediately to every coalesced waiter (each with its own
+            // request id, so a UI retry that superseded the original attempt
+            // still receives this result). Remote IP lookup must not block the
+            // ping response; Check-IP performs that lookup independently.
+            // A not-ready core also publishes a failure instead of returning
+            // silently and leaving the UI to time out.
+            val targets = synchronized(measureDelayLock) {
+                val snapshot = measureDelayWaiters.toList()
+                measureDelayWaiters.clear()
+                snapshot
             }
-            MessageHelper.sendMsg2UI(
-                service,
-                AppConfig.MSG_MEASURE_DELAY_SUCCESS,
-                tokenizedResult
-            )
+            if (service != null) {
+                for (targetId in targets) {
+                    val tokenizedResult = if (targetId.isBlank()) result else "$targetId\u001F$result"
+                    MessageHelper.sendMsg2UI(
+                        service,
+                        AppConfig.MSG_MEASURE_DELAY_SUCCESS,
+                        tokenizedResult
+                    )
+                }
+            } else {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: measure delay with no service, dropping ${targets.size} request(s)")
+            }
+            // Requests that arrived while publishing get a fresh measurement;
+            // otherwise release the runner.
+            val rerun = synchronized(measureDelayLock) {
+                if (measureDelayWaiters.isEmpty()) {
+                    measureDelayRunning = false
+                    false
+                } else true
+            }
+            if (!rerun) break
+          }
         }
     }
 

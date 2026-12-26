@@ -233,6 +233,7 @@ fun SettingsScreen(
     var confirmRemove by rememberMmkvBool(AppConfig.PREF_CONFIRM_REMOVE, false)
     var doubleColumnDisplay by rememberMmkvBool(AppConfig.PREF_DOUBLE_COLUMN_DISPLAY, false)
     var groupAllDisplay by rememberMmkvBool(AppConfig.PREF_GROUP_ALL_DISPLAY, false)
+    var showPingNumbers by rememberMmkvBool(AppConfig.PREF_SHOW_PING_NUMBERS, false)
     var language by rememberMmkvString(AppConfig.PREF_LANGUAGE, "auto")
     var uiModeNight by rememberMmkvString(AppConfig.PREF_UI_MODE_NIGHT, "0")
     var reduceEffects by rememberMmkvBool(AppConfig.PREF_REDUCE_EFFECTS, false)
@@ -378,6 +379,14 @@ fun SettingsScreen(
                                 groupAllDisplay = it
                                 SettingsChangeManager.makeSetupGroupTab()
                             }
+                        )
+                    }
+                    SearchableSetting(filter, R.string.title_pref_show_ping_numbers, R.string.summary_pref_show_ping_numbers) {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_pref_show_ping_numbers),
+                            summary = stringResource(R.string.summary_pref_show_ping_numbers),
+                            checked = showPingNumbers,
+                            onCheckedChange = { showPingNumbers = it }
                         )
                     }
                     SearchableSetting(filter, R.string.title_language) {

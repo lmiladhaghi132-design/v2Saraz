@@ -2,6 +2,9 @@ package com.v2ray.ang.ui.glass
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +53,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -266,6 +270,96 @@ private fun SheetSurface(entry: GlassSheetEntry) {
                 ) { GlassSheetHandle() }
                 entry.content(this)
             }
+        }
+    }
+}
+
+/**
+ * Scroll-edge fade for sheet content: a cheap gradient overlay (no blur/shadow pass) that hints
+ * the list continues. Bottom fade shows only while more content is below, top fade only after
+ * scrolling down; both animate their alpha. The overlays have no pointer input, so touches and
+ * scrolling pass straight through. Colour follows the sheet surface (palette card) in glass and
+ * reduce, dark and light.
+ */
+@Composable
+fun SheetScrollFadeBox(
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    SheetScrollFadeBox(
+        canScrollUp = scrollState.canScrollBackward,
+        canScrollDown = scrollState.canScrollForward,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun SheetScrollFadeBox(
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    SheetScrollFadeBox(
+        canScrollUp = listState.canScrollBackward,
+        canScrollDown = listState.canScrollForward,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+private fun SheetScrollFadeBox(
+    canScrollUp: Boolean,
+    canScrollDown: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val pal = glassPalette(LocalDarkTheme.current)
+    val topAlpha by animateFloatAsState(
+        targetValue = if (canScrollUp) 1f else 0f,
+        animationSpec = tween(180),
+        label = "sheetTopFade",
+    )
+    val bottomAlpha by animateFloatAsState(
+        targetValue = if (canScrollDown) 1f else 0f,
+        animationSpec = tween(180),
+        label = "sheetBottomFade",
+    )
+    Box(modifier) {
+        content()
+        if (topAlpha > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                pal.card.copy(alpha = 0.92f * topAlpha),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+        if (bottomAlpha > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                pal.card.copy(alpha = 0.95f * bottomAlpha),
+                            ),
+                        ),
+                    ),
+            )
         }
     }
 }

@@ -193,20 +193,27 @@ fun GlassSectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** .sheet-divider — hairline between item groups. */
+/**
+ * Canonical sheet-list divider: hairline inset 18 dp from the start edge (right in RTL),
+ * matching the unified SelectListDialog list. Use between rows inside [GlassSheetGroup].
+ */
 @Composable
 fun GlassDivider(modifier: Modifier = Modifier) {
     val pal = currentGlassPalette()
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(start = 18.dp)
             .height(1.dp)
             .background(pal.hairline)
     )
 }
 
-/** .sheet-item - fixed 40 dp icon slot (24 dp icon), SemiBold ink label, >= 52 dp tall. Danger = red ICON only. */
+/**
+ * Canonical sheet-list row (same metrics as SelectListDialog): plain row inside a
+ * [GlassSheetGroup] surface — no own card/border — 18/14 dp padding, 20 dp icon + 14 dp gap,
+ * 15 sp Medium label, >= 52 dp tall. Danger = red icon AND red label.
+ */
 @Composable
 fun GlassSheetItem(
     title: String,
@@ -219,42 +226,40 @@ fun GlassSheetItem(
     trailing: @Composable (() -> Unit)? = null
 ) {
     val pal = currentGlassPalette()
-    val content = if (enabled) pal.ink else pal.disabledInk
-    val iconTint = when {
+    val content = when {
         danger -> pal.danger
         enabled -> pal.ink
         else -> pal.disabledInk
     }
-    val shape = RoundedCornerShape(14.dp)
+    val iconTint = content
+    val shape = RoundedCornerShape(0.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
             .glassClickable(shape, pal.dark, enabled = enabled, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 52.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null || glyph != null) {
-            Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) {
-                if (icon != null) {
-                    Icon(
-                        painter = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                } else if (glyph != null) {
-                    Text(text = glyph, color = iconTint, fontSize = 20.sp)
-                }
+            if (icon != null) {
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else if (glyph != null) {
+                Text(text = glyph, color = iconTint, fontSize = 20.sp)
             }
+            Spacer(Modifier.width(14.dp))
         }
         Text(
             text = title,
             color = content,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis

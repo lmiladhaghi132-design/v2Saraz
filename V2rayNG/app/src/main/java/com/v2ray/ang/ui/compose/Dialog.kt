@@ -9,17 +9,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -36,7 +42,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,7 +57,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
+import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.GlassTextMagnifier
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.glass.glassPalette
 
@@ -346,10 +357,20 @@ fun QRCodeDialog(
 }
 
 /**
- * When showRadio is true, displays RadioButton (single selection mode);
- * otherwise, plain clickable list mode.
- * The selectedOption parameter is used to highlight the selected item only when showRadio is true.
+ * Single-choice picker as a bottom sheet (same GlassSheet as the rest of the app: glass in normal
+ * mode, solid palette card in reduce-effects, 32 dp top corners, handle, scrim, drag/back/scrim
+ * dismiss), instead of a centered dialog of separate bordered cards.
+ *
+ * The options form ONE surface (22 dp group card, like SettingsGroup / GlassSheetGroup) split by
+ * hairline dividers inset from the start edge. The selected row gets a soft accent tint, a short
+ * accent bar on the start edge (left in LTR, right in RTL) and the trailing radio — no full
+ * green border. Tapping a row applies it immediately via [onSelected], exactly as before; there
+ * is no Cancel button because scrim tap, drag-down and back all dismiss.
+ *
+ * When showRadio is true, displays RadioButton (single selection mode) and [selectedOption]
+ * highlights the current item; otherwise, plain clickable list mode.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SelectListDialog(
     title: String? = null,
@@ -360,79 +381,125 @@ fun SelectListDialog(
     showRadio: Boolean = false
 ) {
     val selectedIndex = if (showRadio) options.indexOf(selectedOption) else -1
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    // Open scrolled so the current choice is visible (one row of context above it).
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (selectedIndex > 0) selectedIndex - 1 else 0
+    )
+    val density = LocalDensity.current
+    val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val available = (windowHeightDp - insets.calculateTopPadding() - insets.calculateBottomPadding() - 20.dp)
+        .coerceAtLeast(0.dp)
+    val groupShape = RoundedCornerShape(22.dp)
 
-    AlertDialog(
+    GlassSheet(
         onDismissRequest = onDismiss,
-        title = title?.let { { GlassDialogTitle(it) } },
-        text = {
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+        shape = GlassSheetShape,
+        containerColor = glassSheetContainerColor(),
+        tonalElevation = 0.dp,
+        dragHandle = { GlassSheetHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = available * 0.78f)
+                .padding(bottom = 20.dp)
+        ) {
+            title?.let { GlassSheetTitle(text = it, modifier = Modifier.padding(horizontal = 2.dp)) }
+            SheetScrollFadeBox(
+                listState = listState,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .weight(1f, fill = false)
             ) {
-                itemsIndexed(
-                    items = options,
-                    key = { index, _ -> index },
-                    contentType = { _, _ -> "select-row" }
-                ) { index, option ->
-                    val isSelected = index == selectedIndex
-                    val dark = LocalDarkTheme.current
-                    val pal = glassPalette(dark)
-                    val rowShape = RoundedCornerShape(Glass.RadiusField)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(rowShape)
-                            .then(if (isSelected) Modifier.background(pal.rowSelectedFill(), rowShape) else Modifier)
-                            .border(
-                                if (isSelected) 1.5.dp else 1.dp,
-                                if (isSelected) pal.accent else pal.hairline,
-                                rowShape
-                            )
-                            .semantics { selected = isSelected }
-                            .glassClickable(
-                                rowShape, dark,
-                                role = if (showRadio) Role.RadioButton else Role.Button
-                            ) { onSelected(index, option) }
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (showRadio) {
-                            RadioButton(
-                                selected = isSelected,
-                                onClick = null,
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = pal.accent,
-                                    unselectedColor = pal.muted
-                                ),
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .clip(groupShape)
+                        .background(pal.card, groupShape)
+                        .border(1.dp, pal.hairline, groupShape)
+                ) {
+                    itemsIndexed(
+                        items = options,
+                        key = { index, _ -> index },
+                        contentType = { _, _ -> "select-row" }
+                    ) { index, option ->
+                        val isSelected = index == selectedIndex
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.background(
+                                                pal.accent.copy(alpha = if (dark) 0.16f else 0.10f)
+                                            )
+                                        } else Modifier
+                                    )
+                                    .semantics { selected = isSelected }
+                                    .glassClickable(
+                                        RectangleShape, dark,
+                                        role = if (showRadio) Role.RadioButton else Role.Button
+                                    ) { onSelected(index, option) }
+                                    .heightIn(min = 52.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (isSelected) {
+                                    // Start-edge accent bar; start/end corners follow the layout
+                                    // direction, so it sits on the right in RTL, left in LTR.
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(3.5.dp)
+                                            .height(28.dp)
+                                            .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                                            .background(pal.navSelected)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = option,
+                                        color = pal.ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (showRadio) {
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = null,
+                                            colors = RadioButtonDefaults.colors(
+                                                selectedColor = pal.navSelected,
+                                                unselectedColor = pal.muted
+                                            ),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (index < options.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 18.dp)
+                                        .height(1.dp)
+                                        .background(pal.hairline)
+                                )
+                            }
                         }
-                        Text(
-                            text = option,
-                            color = pal.ink,
-                            fontSize = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            GlassDialogAction(
-                text = stringResource(android.R.string.cancel),
-                onClick = onDismiss,
-                accent = false
-            )
-        },
-        shape = GlassDialogShape,
-        tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor(),
-        titleContentColor = currentGlassPalette().ink,
-        textContentColor = currentGlassPalette().muted
-    )
+        }
+    }
 }

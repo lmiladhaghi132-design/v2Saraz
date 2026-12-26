@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.xray
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -55,6 +57,7 @@ import com.v2ray.ang.dto.entities.AwgTunnelProfile
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.AwgTunnelManager
 import com.v2ray.ang.ui.awg.AwgTabActions
+import com.v2ray.ang.ui.compose.GlassSheetGroup
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.GlassDivider
@@ -180,10 +183,13 @@ internal fun XrayAwgPage(
                 state = listState,
                 modifier = Modifier.fillMaxSize().verticalScrollbar(listState),
                 contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(dimens.serverRowGap),
+                // Unified list: rows touch each other inside one container surface.
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 item(key = "awg-header") {
-                    XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
+                    Box(Modifier.padding(bottom = dimens.serverRowGap)) {
+                        XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
+                    }
                 }
                 if (shown.isEmpty()) {
                     item(key = "awg-empty") {
@@ -196,9 +202,9 @@ internal fun XrayAwgPage(
                         )
                     }
                 } else {
-                    items(shown, key = { it.guid }, contentType = { "awg-row" }) { profile ->
+                    itemsIndexed(shown, key = { _, it -> it.guid }, contentType = { _, _ -> "awg-row" }) { index, profile ->
                         Column(Modifier.animateItem()) {
-                            AwgTunnelListRow(profile, dark, actions)
+                            AwgTunnelListRow(profile, dark, actions, unifiedIndex = index, lastIndex = shown.lastIndex)
                         }
                     }
                 }
@@ -210,11 +216,11 @@ internal fun XrayAwgPage(
 
 /**
  * One tunnel as an [XrayServerRow]: lock tile (or flag if the name starts with one), name, subtitle,
- * accent border while the tunnel is up, and the glass toggle as the trailing control.
+ * accent tint while the tunnel is up, and the glass toggle as the trailing control.
  * Connect/disconnect logic is the old AwgTunnelRow's, unchanged.
  */
 @Composable
-private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: AwgTabActions) {
+private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: AwgTabActions, unifiedIndex: Int = -1, lastIndex: Int = -1) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by AwgTunnelManager.stateFlow(profile).collectAsState()
@@ -239,6 +245,9 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
         onShare = {}, onRemove = {}, onInfo = {}, onPing = {}, onPin = {},
         swipeEnabled = false,
         showInfo = false,
+        unified = unifiedIndex >= 0,
+        isFirstInList = unifiedIndex == 0,
+        isLastInList = unifiedIndex >= 0 && unifiedIndex == lastIndex,
         fallbackIconRes = R.drawable.ic_lock_24dp,
         trailing = {
             GlassToggle(
@@ -292,26 +301,34 @@ internal fun AwgAddSheet(
         shape = GlassSheetShape, containerColor = glassSheetContainerColor(), tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() },
     ) {
-        // Same layout as the Xray "+" sheet: separate rows, so the sheet glass shows between them.
-        Box(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+        // Same unified sheet list as the Xray "+" sheet: one surface, hairline dividers.
+        val awgAddScrollState = rememberScrollState()
+        SheetScrollFadeBox(awgAddScrollState) {
+        Box(Modifier.heightIn(max = maxHeight).verticalScroll(awgAddScrollState).padding(horizontal = 8.dp)) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                SheetMenuItem(
-                    R.drawable.ic_lg_add_circle_outline_24dp,
-                    if (persian) "تونل جدید" else "New tunnel",
-                ) { onDismiss(); actions.onNew() }
-                SheetMenuItem(
-                    R.drawable.ic_lg_content_paste_24dp,
-                    if (persian) "چسباندن از کلیپ‌بورد" else "Paste from clipboard",
-                ) { onDismiss(); actions.onImportClipboard() }
-                SheetMenuItem(
-                    R.drawable.ic_lg_folder_open_24dp,
-                    if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",
-                ) { onDismiss(); actions.onImportFile() }
-                SheetMenuItem(
-                    R.drawable.ic_lg_qr_code_scanner_24dp,
-                    if (persian) "اسکن کد QR" else "Scan QR code",
-                ) { onDismiss(); actions.onImportQr() }
+                GlassSheetGroup {
+                    SheetMenuItem(
+                        R.drawable.ic_lg_add_circle_outline_24dp,
+                        if (persian) "تونل جدید" else "New tunnel",
+                    ) { onDismiss(); actions.onNew() }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_lg_content_paste_24dp,
+                        if (persian) "چسباندن از کلیپ‌بورد" else "Paste from clipboard",
+                    ) { onDismiss(); actions.onImportClipboard() }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_lg_folder_open_24dp,
+                        if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",
+                    ) { onDismiss(); actions.onImportFile() }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_lg_qr_code_scanner_24dp,
+                        if (persian) "اسکن کد QR" else "Scan QR code",
+                    ) { onDismiss(); actions.onImportQr() }
+                }
             }
+        }
         }
     }
 }

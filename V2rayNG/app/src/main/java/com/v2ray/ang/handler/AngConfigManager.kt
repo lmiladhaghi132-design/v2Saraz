@@ -340,8 +340,7 @@ object AngConfigManager {
                     MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val keyToProfile = batchSaveConfigs(configs, subid)
-                val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
-                matchKey?.let { MmkvManager.setSelectServer(it) }
+                restoreSelectionAfterReplace(subid, removedSelected, keyToProfile)
             }
 
             return configs.size
@@ -432,12 +431,41 @@ object AngConfigManager {
             isSameText(saved.server, target.server)
         }?.key?.let { return it }
 
-        // If old selected node cannot be matched, fall back to the first imported config.
-        return keyToProfile.keys.firstOrNull()
+        // No match: the caller decides the fallback (Auto entry, else first config).
+        return null
+    }
+
+    /**
+     * Restores the selection after a subscription refresh replaced its configs.
+     *
+     * [removedSelected] is only non-null when the previously selected config was
+     * actually removed by the refresh. When Auto (kept in place, same GUID), a
+     * config from another subscription, or nothing was selected, it is null and
+     * the selection is left completely untouched. Otherwise the matched
+     * replacement is selected; if the old config is gone for good, selection
+     * falls back to the Auto entry when present, else the first imported config
+     * in display order (configs are saved reversed, so that is the last key).
+     */
+    private fun restoreSelectionAfterReplace(
+        subid: String,
+        removedSelected: ProfileItem?,
+        keyToProfile: Map<String, ProfileItem>
+    ) {
+        if (removedSelected == null) return
+        val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
+        val fallbackKey = MmkvManager.decodeServerList(subid)
+            .firstOrNull { MmkvManager.isAutoManagedProfile(MmkvManager.decodeServerConfig(it)) }
+            ?: keyToProfile.keys.lastOrNull()
+        (matchKey ?: fallbackKey)?.let { MmkvManager.setSelectServer(it) }
     }
 
     /**
      * Returns the currently selected profile if it belongs to the target subscription and will be replaced.
+     *
+     * The Auto entry is excluded: a refresh keeps it in place with the same GUID
+     * (removeServerViaSubid keepAuto), so an Auto selection must survive the
+     * update untouched instead of being matched against the imported configs
+     * (which never match it and used to move selection to the last card).
      */
     private fun getRemovedSelectedProfile(subid: String, append: Boolean): ProfileItem? {
         if (subid.isBlank() || append) return null
@@ -445,7 +473,7 @@ object AngConfigManager {
         return MmkvManager.getSelectServer()
             .takeIf { it?.isNotBlank() == true }
             ?.let { MmkvManager.decodeServerConfig(it) }
-            ?.takeIf { it.subscriptionId == subid }
+            ?.takeIf { it.subscriptionId == subid && !MmkvManager.isAutoManagedProfile(it) }
     }
 
     /**
@@ -497,8 +525,7 @@ object AngConfigManager {
                         count += 1
                     }
                     if (count > 0) {
-                        val matchKey = findMatchedProfileKey(keyToProfile, removedSelected)
-                        matchKey?.let { MmkvManager.setSelectServer(it) }
+                        restoreSelectionAfterReplace(subid, removedSelected, keyToProfile)
                     }
                     return count
                 }
@@ -511,11 +538,13 @@ object AngConfigManager {
                 val config = CustomFmt.parse(server) ?: return 0
                 config.subscriptionId = subid
                 config.description = generateDescription(config)
+                val removedSelected = getRemovedSelectedProfile(subid, append)
                 if (!append) {
                     MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
+                restoreSelectionAfterReplace(subid, removedSelected, mapOf(key to config))
                 return 1
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to parse custom config server as single config", e)
@@ -525,11 +554,13 @@ object AngConfigManager {
             try {
                 val config = WireguardFmt.parseWireguardConfFile(server) ?: return R.string.toast_incorrect_protocol
                 config.description = generateDescription(config)
+                val removedSelected = getRemovedSelectedProfile(subid, append)
                 if (!append) {
                     MmkvManager.removeServerViaSubid(subid, keepAuto = true)
                 }
                 val key = MmkvManager.encodeServerConfig("", config)
                 MmkvManager.encodeServerRaw(key, server)
+                restoreSelectionAfterReplace(subid, removedSelected, mapOf(key to config))
                 return 1
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to parse WireGuard config file", e)

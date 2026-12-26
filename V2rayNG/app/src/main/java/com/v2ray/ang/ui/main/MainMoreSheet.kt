@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -99,11 +100,13 @@ fun MoreActionsSheet(
         tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() },
     ) {
+        val moreScrollState = rememberScrollState()
+        SheetScrollFadeBox(moreScrollState) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(moreScrollState)
                 .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -178,7 +181,7 @@ fun MoreActionsSheet(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.4.sp,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
                 )
                 ActionRow(
                     pal, R.drawable.ic_delete_24dp,
@@ -201,6 +204,7 @@ fun MoreActionsSheet(
                     onClick = { dismissThen(onDelInvalidConfig) },
                 )
             }
+        }
         }
     }
 }
@@ -297,34 +301,27 @@ private fun ActionRow(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // Unified sheet-list row metrics (same as SelectListDialog / GlassSheetItem).
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .glassClickable(RoundedCornerShape(0.dp), pal.dark, role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 52.dp)
+            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(pal.ink.copy(alpha = 0.07f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
         Spacer(Modifier.width(14.dp))
         Text(
             text = label,
-            color = pal.ink,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = if (danger) pal.danger else pal.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -332,13 +329,13 @@ private fun ActionRow(
     }
 }
 
-/** Hairline inset to line up with the label (14 padding + 34 chip + 14 gap). */
+/** Hairline inset 18 dp from the start edge, like the unified sheet-list divider. */
 @Composable
 private fun RowDivider(color: Color) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = 62.dp, end = 14.dp)
+            .padding(start = 18.dp)
             .height(1.dp)
             .background(color),
     )

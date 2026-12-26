@@ -36,7 +36,11 @@ internal enum class HeroPingOutcome { NONE, SUCCESS, FAILED }
 
 private const val PING_WARMUP_MS = 1400L
 private const val PING_MAX_ATTEMPTS = 3
-private const val PING_ATTEMPT_TIMEOUT_MS = 2200L
+// Generous: native measureDelay tries a primary then a fallback URL and can take
+// several seconds on a slow tunnel. A short timeout superseded the request before
+// its result arrived, so the ping looked broken while connected. Overlapping
+// retries are coalesced in CoreServiceManager, so waiting longer is cheap.
+private const val PING_ATTEMPT_TIMEOUT_MS = 6000L
 private const val PING_RETRY_BACKOFF_MS = 700L
 private const val RESULT_DISPLAY_MS = 3600L
 private const val OPTIMISTIC_TIMEOUT_MS = 8000L

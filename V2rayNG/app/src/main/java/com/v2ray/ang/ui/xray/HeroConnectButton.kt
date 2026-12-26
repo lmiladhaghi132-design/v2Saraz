@@ -159,6 +159,13 @@ internal fun HeroConnectButton(
     fillWidth: Boolean = true,
     /** False inside the floating mini bar: no drop shadow, to spare the blur pass while scrolling. */
     showShadow: Boolean = true,
+    /**
+     * True for the floating button over the scrolling list: the state tint/gradient go
+     * translucent so the Prismal backdrop blur/refraction actually shows through (the hero
+     * card button keeps its opaque fill). No effect on the flat fallback (API 24 / reduce),
+     * which stays solid for contrast.
+     */
+    floatingGlass: Boolean = false,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -316,7 +323,9 @@ internal fun HeroConnectButton(
                 isInteractive = usable,
                 height = null,
                 shape = { PrismalCapsule() },
-                tint = fill.value,
+                // Floating: translucent tint so the glass backdrop reads through the state
+                // color; hero: opaque tint under the opaque gradient, as before.
+                tint = if (floatingGlass) fill.value.copy(alpha = 0.45f) else fill.value,
                 contentPadding = PaddingValues(0.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
@@ -326,10 +335,17 @@ internal fun HeroConnectButton(
                         .drawBehind {
                             val r = CornerRadius(ButtonRadius.toPx())
                             // State gradient over the glass tint so the backdrop cannot wash the
-                            // state color out; it keeps some depth in every state.
+                            // state color out; it keeps some depth in every state. Floating over
+                            // the list it goes translucent (80% state color) so the blurred /
+                            // refracted backdrop shows through while text contrast holds.
+                            val gradAlpha = if (floatingGlass) 0.80f else 1f
                             drawRoundRect(
                                 Brush.linearGradient(
-                                    listOf(grad0, grad1, grad2),
+                                    listOf(
+                                        grad0.copy(alpha = gradAlpha),
+                                        grad1.copy(alpha = gradAlpha),
+                                        grad2.copy(alpha = gradAlpha),
+                                    ),
                                     start = Offset(0f, 0f),
                                     end = Offset(size.width, size.height),
                                 ),
@@ -338,7 +354,7 @@ internal fun HeroConnectButton(
                             // A restrained top-left reflection and fine rim match the header glass.
                             drawRoundRect(
                                 Brush.linearGradient(
-                                    listOf(Color.White.copy(alpha = if (dark) 0.20f else if (solidTreatment) 0.30f else 0.45f), Color.Transparent),
+                                    listOf(Color.White.copy(alpha = (if (dark) 0.20f else if (solidTreatment) 0.30f else 0.45f) + if (floatingGlass) 0.10f else 0f), Color.Transparent),
                                     start = Offset.Zero, end = Offset(size.width * 0.62f, size.height),
                                 ),
                                 cornerRadius = r,

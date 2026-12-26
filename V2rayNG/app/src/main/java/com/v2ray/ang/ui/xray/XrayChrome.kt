@@ -1,10 +1,16 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import com.v2ray.ang.ui.glass.GlassTextMagnifier
 import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.compose.rowSelectedFill
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
@@ -49,9 +56,16 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -63,7 +77,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.glass.GlassCircleButton
@@ -85,6 +103,234 @@ import com.styropyr0.prismal.components.PrismalGlassButton
 import com.styropyr0.prismal.shapes.PrismalCapsule
 
 // ------------------------------------------------------------------ header
+
+/**
+ * Telegram-style search morph shared by both headers, driven by ONE progress value so every
+ * piece moves together (the old AnimatedContent swap expanded the whole row from the end edge
+ * -- not from the search button, which has Add/More after it -- plus an extra slide and an
+ * independently-timed back arrow, which is what made it feel off).
+ *
+ * Opening (300ms, cubic-bezier(0.2,0,0,1)): the field is a capsule that starts exactly over the
+ * measured search-button circle and grows to its final rect; the magnifier icon travels with it
+ * from the button centre to the field's start inset; title/subscription fade and drift toward
+ * the start, the other action circles fade/scale/drift toward the end, and the back arrow
+ * rotates in (-70deg, mirrored in RTL) at the start. Focus is requested halfway through so the
+ * keyboard rises with the second half instead of popping over the first frames. Closing runs
+ * the same morph in reverse (260ms) back into the search circle, clearing focus immediately.
+ * Reduced motion: plain 140ms crossfade at the final geometry, no travel/rotation.
+ * The normal header stays composed underneath (faded out, semantics cleared, touches swallowed)
+ * so the anchor measurement and layout never jump.
+ */
+private fun smoothStep(from: Float, to: Float, x: Float): Float {
+    val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
+}
+
+/** Title / subscription pill exit: quick fade, slight drift toward the start side. */
+private fun Modifier.headerTitleExit(progress: Float, rtl: Boolean, reduced: Boolean): Modifier =
+    graphicsLayer {
+        alpha = 1f - smoothStep(0f, 0.45f, progress)
+        if (!reduced) {
+            translationX = (if (rtl) 14f else -14f).dp.toPx() * smoothStep(0f, 0.6f, progress)
+        }
+    }
+
+/**
+ * Action-circle exit. The search circle itself only fades (the morphing capsule + travelling
+ * magnifier take over from it in place); the others also shrink a touch and drift to the end.
+ */
+private fun Modifier.headerActionExit(
+    progress: Float,
+    rtl: Boolean,
+    reduced: Boolean,
+    isSearch: Boolean = false,
+): Modifier = graphicsLayer {
+    alpha = if (isSearch) 1f - smoothStep(0f, 0.22f, progress)
+    else 1f - smoothStep(0.04f, 0.48f, progress)
+    if (!reduced && !isSearch) {
+        val q = smoothStep(0f, 0.6f, progress)
+        translationX = (if (rtl) -10f else 10f).dp.toPx() * q
+        val scale = 1f - 0.15f * q
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+@Composable
+private fun HeaderSearchMorph(
+    showSearch: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onSearchClose: () -> Unit,
+    glass: LiquidGlassState,
+    tier: GlassTier,
+    dark: Boolean,
+    pal: GlassPalette,
+    searchLabel: String,
+    buttonSize: androidx.compose.ui.unit.Dp,
+    gap: androidx.compose.ui.unit.Dp,
+    startPadding: androidx.compose.ui.unit.Dp,
+    endPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    normal: @Composable (progress: Float, searchAnchor: Modifier) -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    val progress = remember { Animatable(if (showSearch) 1f else 0f) }
+    LaunchedEffect(showSearch, reduced) {
+        val target = if (showSearch) 1f else 0f
+        if (progress.value != target) {
+            progress.animateTo(
+                target,
+                tween(
+                    durationMillis = when {
+                        reduced -> 140
+                        showSearch -> 300
+                        else -> 260
+                    },
+                    easing = CubicBezierEasing(0.2f, 0f, 0f, 1f),
+                ),
+            )
+        }
+    }
+    var boxOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var anchor by remember { mutableStateOf<Rect?>(null) }
+    // Measures the real search circle (its position depends on which actions follow it, RTL,
+    // and the compact overflow layout). Frozen while morphing so exit transforms can't feed back.
+    val searchAnchor = Modifier.onGloballyPositioned { coords ->
+        if (progress.value <= 0.01f) {
+            val pos = coords.positionInWindow() - boxOrigin
+            val rect = Rect(
+                pos,
+                androidx.compose.ui.geometry.Size(
+                    coords.size.width.toFloat(), coords.size.height.toFloat(),
+                ),
+            )
+            if (anchor != rect) anchor = rect
+        }
+    }
+    BoxWithConstraints(modifier.onGloballyPositioned { boxOrigin = it.positionInWindow() }) {
+        val p = progress.value
+        val totalW = constraints.maxWidth.toFloat()
+        val totalH = constraints.maxHeight.toFloat()
+        val buttonPx = with(density) { buttonSize.toPx() }
+        val startPx = with(density) { startPadding.toPx() }
+        val endPx = with(density) { endPadding.toPx() }
+        val gapPx = with(density) { gap.toPx() }
+        // Geometry is in "distance from the start edge" space: Modifier.offset is
+        // layout-direction aware, so start-space coordinates mirror themselves in RTL.
+        // (Physical coordinates here would double-mirror: back arrow on the wrong side.)
+        val finalLeft = startPx + buttonPx + gapPx
+        val finalRight = totalW - endPx
+        val finalTop = (totalH - buttonPx) / 2f
+        val startRect = anchor?.let { rect ->
+            if (rtl) Rect(totalW - rect.right, rect.top, totalW - rect.left, rect.bottom)
+            else rect
+        } ?: Rect(
+            left = totalW - endPx - buttonPx,
+            top = finalTop,
+            right = totalW - endPx,
+            bottom = finalTop + buttonPx,
+        )
+        val e = if (reduced) 1f else p
+        val fieldLeft = lerp(startRect.left, finalLeft, e)
+        val fieldRight = lerp(startRect.right, finalRight, e)
+        val fieldTop = lerp(startRect.top, finalTop, e)
+        val fieldHeight = lerp(startRect.height, buttonPx, e)
+        val shape = RoundedCornerShape(with(density) { (fieldHeight / 2f).toDp() })
+
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (showSearch) Modifier.clearAndSetSemantics { } else Modifier)
+        ) {
+            normal(p, searchAnchor)
+        }
+
+        if (p > 0.01f) {
+            // Swallow touches aimed at the fading header underneath.
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            )
+            // Back arrow: rotates/fades in at the start, on the same progress as everything else.
+            val backQ = smoothStep(0.15f, 0.8f, p)
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            startPx.roundToInt(),
+                            finalTop.roundToInt(),
+                        )
+                    }
+                    .graphicsLayer {
+                        alpha = if (reduced) p else backQ
+                        if (!reduced) {
+                            rotationZ = (if (rtl) 70f else -70f) *
+                                (1f - smoothStep(0.1f, 0.9f, p))
+                            translationX = (if (rtl) 10f else -10f).dp.toPx() * (1f - backQ)
+                            val scale = 0.8f + 0.2f * backQ
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    }
+            ) {
+                GlassCircleButton(
+                    Icons.AutoMirrored.Outlined.ArrowBack, "Close search", onSearchClose, glass,
+                    tier = tier, dark = dark, size = buttonSize,
+                )
+            }
+            // The morphing capsule: search circle -> full-width pill, radius stays height/2.
+            Box(
+                Modifier
+                    .offset { IntOffset(fieldLeft.roundToInt(), fieldTop.roundToInt()) }
+                    .size(
+                        width = with(density) {
+                            (fieldRight - fieldLeft).coerceAtLeast(0f).toDp()
+                        },
+                        height = with(density) { fieldHeight.toDp() },
+                    )
+                    .clip(shape)
+            ) {
+                SearchField(
+                    searchQuery, onSearchQueryChange, pal, searchLabel,
+                    showSearch = showSearch, reduced = reduced,
+                    contentAlpha = if (reduced) p else smoothStep(0.4f, 0.88f, p),
+                    fillAlpha = if (reduced) p else smoothStep(0f, 0.55f, p),
+                    borderAlpha = if (reduced) p else smoothStep(0.1f, 0.7f, p),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            // The magnifier itself travels from the button centre to the field's start inset.
+            val iconPx = with(density) { 20.dp.toPx() }
+            val insetPx = with(density) { 24.dp.toPx() } // 14dp padding + half the icon
+            val iconCx = lerp(
+                startRect.center.x,
+                finalLeft + insetPx,
+                e,
+            )
+            val iconCy = lerp(startRect.center.y, finalTop + buttonPx / 2f, e)
+            Icon(
+                Icons.Outlined.Search, null, tint = pal.muted,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (iconCx - iconPx / 2f).roundToInt(),
+                            (iconCy - iconPx / 2f).roundToInt(),
+                        )
+                    }
+                    .size(20.dp)
+                    .graphicsLayer {
+                        alpha = if (reduced) p else smoothStep(0f, 0.18f, p)
+                    },
+            )
+        }
+    }
+}
+
 
 /**
  * "v2Saraz" + search / add / more as 40dp glass circles. No hamburger (Menu lives in the bottom bar).
@@ -115,19 +361,24 @@ fun XrayHeader(
 ) {
     val pal = glassPalette(dark)
     val dimens = LocalXrayDimens.current
+    val reduced = rememberReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    HeaderSearchMorph(
+        showSearch, searchQuery, onSearchQueryChange, onSearchClose, glass, tier, dark, pal,
+        searchLabel,
+        buttonSize = dimens.headerButtonSize, gap = 10.dp,
+        startPadding = 16.dp, endPadding = 16.dp,
+        modifier = modifier.fillMaxWidth().height(dimens.headerHeight),
+    ) { progress, searchAnchor ->
     Row(
-        modifier.fillMaxWidth().height(dimens.headerHeight).padding(horizontal = 16.dp),
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (showSearch) {
-            SearchField(searchQuery, onSearchQueryChange, pal, searchLabel, Modifier.weight(1f))
-            GlassCircleButton(Icons.Outlined.Close, "Close search", onSearchClose, glass, tier = tier, dark = dark, size = dimens.headerButtonSize)
-        } else {
             if (LocalXrayLayoutMode.current == XrayLayoutMode.Compact) {
                 // Compact: a title that does not fit is hidden (like "v2Saraz" in the combined header),
                 // never cut to "Amn..."; the buttons keep their place at the end.
-                BoxWithConstraints(Modifier.weight(1f)) {
+                BoxWithConstraints(Modifier.weight(1f).headerTitleExit(progress, rtl, reduced)) {
                     val measurer = rememberTextMeasurer()
                     val titleWidth = with(LocalDensity.current) {
                         measurer.measure(
@@ -145,15 +396,33 @@ fun XrayHeader(
                 }
             } else {
                 Text(title, color = pal.ink, fontSize = dimens.headerTitleSize, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).headerTitleExit(progress, rtl, reduced))
             }
-            if (loading) com.v2ray.ang.ui.glass.GlassSpinner(pal.accent, rememberReducedMotion(), 20.dp)
-            GlassCircleButton(Icons.Outlined.Search, searchLabel, onSearchOpen, glass, tier = tier, dark = dark, size = dimens.headerButtonSize)
-            if (showAdd) GlassCircleButton(Icons.Outlined.Add, "Add", onAdd, glass, tier = tier, dark = dark, size = dimens.headerButtonSize)
+            if (loading) {
+                Box(Modifier.headerActionExit(progress, rtl, reduced)) {
+                    com.v2ray.ang.ui.glass.GlassSpinner(pal.accent, rememberReducedMotion(), 20.dp)
+                }
+            }
+            GlassCircleButton(
+                Icons.Outlined.Search, searchLabel, onSearchOpen, glass, tier = tier, dark = dark,
+                size = dimens.headerButtonSize,
+                modifier = Modifier.headerActionExit(progress, rtl, reduced, isSearch = true)
+                    .then(searchAnchor),
+            )
+            if (showAdd) GlassCircleButton(
+                Icons.Outlined.Add, "Add", onAdd, glass, tier = tier, dark = dark,
+                size = dimens.headerButtonSize,
+                modifier = Modifier.headerActionExit(progress, rtl, reduced),
+            )
             if (showMore) {
-                GlassCircleButton(Icons.Outlined.MoreVert, "More", onMore, glass, tier = tier, dark = dark, size = dimens.headerButtonSize)
+                GlassCircleButton(
+                    Icons.Outlined.MoreVert, "More", onMore, glass, tier = tier, dark = dark,
+                    size = dimens.headerButtonSize,
+                    modifier = Modifier.headerActionExit(progress, rtl, reduced),
+                )
             }
-        }
+    }
     }
 }
 
@@ -193,6 +462,7 @@ fun XrayCombinedHeader(
     val buttonSize = if (compact) GlassTokens.HEADER_COMPACT_BUTTON_DP.dp else dimens.headerButtonSize
     val gap = if (compact) GlassTokens.HEADER_COMPACT_GAP_DP.dp else 4.dp
     val shape = RoundedCornerShape(50)
+    val reduced = rememberReducedMotion()
     var overflowExpanded by remember { mutableStateOf(false) }
     var overflowAnchor by remember { mutableStateOf(Rect.Zero) }
 
@@ -208,21 +478,21 @@ fun XrayCombinedHeader(
         val horizontalStart = if (compact) GlassTokens.HEADER_COMPACT_START_PADDING_DP.dp else 8.dp
         val horizontalEnd = if (compact) GlassTokens.HEADER_COMPACT_END_PADDING_DP.dp else 8.dp
 
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        HeaderSearchMorph(
+            showSearch, searchQuery, onSearchQueryChange, onSearchClose, glass, tier, dark, pal,
+            searchLabel,
+            buttonSize = buttonSize, gap = gap,
+            startPadding = horizontalStart, endPadding = horizontalEnd,
+            modifier = Modifier.fillMaxWidth().height(dimens.headerHeight)
+                .background(pal.background),
+        ) { progress, searchAnchor ->
         Row(
-            Modifier.fillMaxWidth()
-                .height(dimens.headerHeight)
-                .background(pal.background)
+            Modifier.fillMaxSize()
                 .padding(start = horizontalStart, end = horizontalEnd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            if (showSearch) {
-                SearchField(searchQuery, onSearchQueryChange, pal, searchLabel, Modifier.weight(1f))
-                GlassCircleButton(
-                    Icons.Outlined.Close, "Close search", onSearchClose, glass,
-                    tier = tier, dark = dark, size = buttonSize,
-                )
-            } else {
                 if (showTitle) {
                     Text(
                         title,
@@ -231,14 +501,16 @@ fun XrayCombinedHeader(
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = titleWidth),
+                        modifier = Modifier.widthIn(max = titleWidth)
+                            .headerTitleExit(progress, rtl, reduced),
                     )
                     Spacer(Modifier.width(GlassTokens.HEADER_LANDSCAPE_TITLE_GAP_DP.dp))
                 }
 
                 if (showSubscription) {
                     SubscriptionPill(
-                        glass, dark, showingAll, buttonSize, onPickSubscription, Modifier.weight(1f),
+                        glass, dark, showingAll, buttonSize, onPickSubscription,
+                        Modifier.weight(1f).headerTitleExit(progress, rtl, reduced),
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(
@@ -270,7 +542,8 @@ fun XrayCombinedHeader(
                 }
 
                 if (narrowActions) {
-                    Box(Modifier.prismalMenuAnchor { overflowAnchor = it }) {
+                    Box(Modifier.headerActionExit(progress, rtl, reduced).then(searchAnchor)
+                        .prismalMenuAnchor { overflowAnchor = it }) {
                         GlassCircleButton(
                             Icons.Outlined.MoreVert, menuText("More actions", "گزینه‌های بیشتر"), { overflowExpanded = true }, glass,
                             tier = tier, dark = dark, size = buttonSize,
@@ -359,54 +632,117 @@ fun XrayCombinedHeader(
                         Icons.Outlined.Refresh, "Update subscription", onUpdate, glass,
                         tier = tier, dark = dark, enabled = !updating, loading = updating,
                         size = buttonSize,
+                        modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
                     GlassCircleButton(
                         Icons.Outlined.Search, searchLabel, onSearchOpen, glass,
                         tier = tier, dark = dark, size = buttonSize,
+                        modifier = Modifier.headerActionExit(
+                            progress, rtl, reduced, isSearch = true
+                        ).then(searchAnchor),
                     )
                     GlassCircleButton(
                         Icons.Outlined.Add, "Add", onAdd, glass,
                         tier = tier, dark = dark, size = buttonSize,
+                        modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
                     GlassCircleButton(
                         Icons.Outlined.MoreVert, "More", onMore, glass,
                         tier = tier, dark = dark, size = buttonSize,
+                        modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
                 }
-            }
+        }
         }
     }
 }
 
+/**
+ * Field content only; the capsule background/border and the travelling magnifier live in
+ * [HeaderSearchMorph]. Text starts after the magnifier's final inset (42dp = 14 + 20 + 8).
+ * Focus is requested halfway through the opening morph so the keyboard rises with it;
+ * closing clears focus at once so the keyboard drops with the reverse morph.
+ */
 @Composable
 private fun SearchField(
     query: String,
     onChange: (String) -> Unit,
     pal: GlassPalette,
     label: String,
+    showSearch: Boolean,
+    reduced: Boolean,
+    contentAlpha: Float,
+    fillAlpha: Float,
+    borderAlpha: Float,
     modifier: Modifier,
 ) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val dimens = LocalXrayDimens.current
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val shape = RoundedCornerShape(50)
-    GlassTextMagnifier(modifier) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    LaunchedEffect(showSearch) {
+        if (showSearch) {
+            delay(if (reduced) 60L else 150L)
+            runCatching { focus.requestFocus() }
+        } else {
+            focusManager.clearFocus()
+        }
+    }
+    val clearAlpha by animateFloatAsState(
+        targetValue = if (query.isNotEmpty()) 1f else 0f,
+        animationSpec = tween(150),
+        label = "clearSearch",
+    )
+    // Fill/border live inside the magnifier host: it paints its own surface over anything
+    // behind it, which would swallow a background applied to the morphing capsule outside.
+    GlassTextMagnifier(modifier, surface = pal.card) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(pal.card.copy(alpha = fillAlpha), RoundedCornerShape(50))
+                .border(
+                    1.dp, pal.hairline.copy(alpha = pal.hairline.alpha * borderAlpha),
+                    RoundedCornerShape(50)
+                )
+        )
         Row(
-            Modifier.fillMaxWidth().height(40.dp).background(pal.card, shape).border(1.dp, pal.hairline, shape).padding(horizontal = 14.dp),
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    alpha = contentAlpha
+                    if (!reduced) {
+                        translationX = (if (rtl) -8f else 8f).dp.toPx() * (1f - contentAlpha)
+                    }
+                }
+                .padding(start = 42.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.Search, null, tint = pal.muted, modifier = Modifier.size(20.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (query.isEmpty()) Text(label, color = pal.muted, fontSize = dimens.bodyTextSize, maxLines = 1)
                 BasicTextField(
                     value = query, onValueChange = onChange, singleLine = true,
+                    enabled = showSearch,
                     textStyle = TextStyle(color = pal.ink, fontSize = dimens.bodyTextSize),
                     cursorBrush = SolidColor(pal.ink),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
+                )
+            }
+            if (clearAlpha > 0.01f) {
+                Icon(
+                    Icons.Outlined.Close, "Clear search", tint = pal.muted,
+                    modifier = Modifier.size(20.dp)
+                        .graphicsLayer {
+                            alpha = clearAlpha
+                            val scale = 0.7f + 0.3f * clearAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clickable(
+                            enabled = showSearch && query.isNotEmpty(),
+                            role = Role.Button,
+                        ) { onChange("") }
+                        .semantics { contentDescription = "Clear search" },
                 )
             }
         }

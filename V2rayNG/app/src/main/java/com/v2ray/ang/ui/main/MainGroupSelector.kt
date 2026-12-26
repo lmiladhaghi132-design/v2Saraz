@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,7 +12,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.glass.glassClickable
-import com.v2ray.ang.ui.compose.rowSelectedFill
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import androidx.compose.ui.semantics.semantics
@@ -300,11 +300,19 @@ private fun GroupSelectorSheetContent(
 
     Column(Modifier.padding(horizontal = 16.dp)) {
         GlassSheetTitle(text = if (persian) "انتخاب سابسکریپشن" else "Select subscription")
+        SheetScrollFadeBox(listState) {
+        // Unified sheet list: one surface (22 dp group card) with hairline dividers,
+        // same design as the settings SelectListDialog sheet.
+        val groupShape = RoundedCornerShape(22.dp)
         LazyColumn(
             state = listState,
-            modifier = Modifier.heightIn(max = maxHeight)
+            modifier = Modifier
+                .heightIn(max = maxHeight)
+                .clip(groupShape)
+                .background(pal.card, groupShape)
+                .border(1.dp, pal.hairline, groupShape)
         ) {
-            itemsIndexed(items = working, key = { _, g -> g.id }) { _, group ->
+            itemsIndexed(items = working, key = { _, g -> g.id }) { index, group ->
                 val reorderable = canReorder && group.id.isNotEmpty()
                 ReorderableItem(reorderState, key = group.id, enabled = reorderable) { isDragging ->
                     val dragModifier = if (reorderable) {
@@ -336,9 +344,20 @@ private fun GroupSelectorSheetContent(
                             info = subscriptionInfoByGroup[group.id],
                             onClick = { onSelect(group.id) }
                         )
+                        if (index < working.lastIndex && !isDragging) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(start = 18.dp)
+                                    .height(1.dp)
+                                    .background(pal.hairline)
+                            )
+                        }
                     }
                 }
             }
+        }
         }
         if (canReorder) {
             Text(
@@ -468,20 +487,32 @@ private fun GroupSelectorSheetRow(
     val servers by serverFlow.collectAsStateWithLifecycle()
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
-    val shape = RoundedCornerShape(22.dp)
-    // Flat row: card fill + 1 dp hairline; selected = 1.5 dp accent border + 6% accent fill.
+    // Plain row of the unified sheet list: no own card/border; selected = soft accent
+    // tint + start-edge accent bar, exactly like SelectListDialog.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (selected) Modifier.background(pal.accent.copy(alpha = if (dark) 0.16f else 0.10f))
+                else Modifier
+            )
+            .semantics { this.selected = selected }
+            .glassClickable(RoundedCornerShape(0.dp), dark, role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp)
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(3.5.dp, 28.dp)
+                    .clip(RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp))
+                    .background(pal.navSelected)
+            )
+        }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clip(shape)
-            .background(pal.card)
-            .then(if (selected) Modifier.background(pal.rowSelectedFill()) else Modifier)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) pal.accent else pal.hairline, shape)
-            .semantics { this.selected = selected }
-            .glassClickable(shape, dark, role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -497,8 +528,8 @@ private fun GroupSelectorSheetRow(
             Text(
                 text = group.remarks,
                 color = pal.ink,
-                fontSize = 14.5.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = 15.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -517,6 +548,7 @@ private fun GroupSelectorSheetRow(
             Spacer(Modifier.height(8.dp))
             SubscriptionQuotaRow(info = info)
         }
+    }
     }
 }
 

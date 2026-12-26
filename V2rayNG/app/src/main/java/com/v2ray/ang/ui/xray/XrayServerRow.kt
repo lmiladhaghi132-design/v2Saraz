@@ -38,12 +38,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -55,7 +59,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.glass.GlassPalette
 import com.v2ray.ang.ui.glass.GlassSpinner
 import com.v2ray.ang.ui.glass.glassPalette
@@ -70,11 +76,18 @@ import kotlin.math.roundToInt
 internal val RowShape = RoundedCornerShape(22.dp)
 internal val RowHeight = 64.dp
 
-/** Swipe feel: a deliberate gesture is needed, so a brush while scrolling never opens the actions. */
-private val SwipeDeadZone = 24.dp          // finger travel ignored before the row starts to move
-private const val SwipeResistance = 0.8f   // row follows the finger at 80% (needs more travel)
-private const val SwipeOpenFraction = 0.55f  // from rest: release past 55% of the tray to keep it open
-private const val SwipeCloseFraction = 0.85f // from open: release below 85% of the tray to close it
+/**
+ * Swipe feel, tuned on the emulator: the old values (24dp dead zone + 80% follow +
+ * 55% open threshold) needed ~150dp of finger travel just to keep the tray open,
+ * which felt stiff. Now the row starts moving after a short dead zone (still enough
+ * that a brush while scrolling never opens it), follows the finger almost 1:1, and
+ * a moderate drag or a quick flick settles it open; closing is equally easy.
+ */
+private val SwipeDeadZone = 12.dp          // finger travel ignored before the row starts to move
+private const val SwipeResistance = 0.92f  // row follows the finger at 92% (near 1:1, slight weight)
+private const val SwipeOpenFraction = 0.40f  // from rest: release past 40% of the tray to keep it open
+private const val SwipeCloseFraction = 0.75f // from open: release below 75% of the tray to close it
+private const val SwipeFlingVelocityPx = 700f // logical px/s: a flick this fast opens/closes regardless of position
 
 
 /** Ping colors, same thresholds as the old badge (300 / 800 / 1500 ms), mapped onto the design palette. */
@@ -86,7 +99,11 @@ private fun pingColor(pal: GlassPalette, millis: Long, failed: Boolean): Color =
     else -> pal.danger
 }
 
-/** Small colored dot + colored text, NO pill behind it. */
+/**
+ * Colored dot, NO pill behind it. The numeric value is hidden by default
+ * ([AppConfig.PREF_SHOW_PING_NUMBERS] off): the dot color carries the quality and the
+ * exact number lives in the detail sheet. Screen readers always get the value.
+ */
 @Composable
 private fun PingIndicator(
     testResult: String,
@@ -105,10 +122,23 @@ private fun PingIndicator(
     val label = if (failed) "\u2715" else trimmed
     if (label.isEmpty()) return
     val color = pingColor(pal, testDelayMillis, failed)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        Spacer(Modifier.width(6.dp))
-        Text(label, color = color, fontSize = LocalXrayDimens.current.heroSmallSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    // Read on every recomposition (not remembered): returning from Settings refreshes
+    // the list via SettingsChangeManager, so the toggle applies without a restart.
+    val showNumbers = MmkvManager.decodeSettingsBool(AppConfig.PREF_SHOW_PING_NUMBERS, false)
+    val description = when {
+        failed -> "Ping failed"
+        testDelayMillis > 0L -> "Ping $testDelayMillis ms"
+        else -> "Ping $label"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics { contentDescription = description },
+    ) {
+        Box(Modifier.size(if (showNumbers) 7.dp else 8.dp).background(color, CircleShape))
+        if (showNumbers) {
+            Spacer(Modifier.width(6.dp))
+            Text(label, color = color, fontSize = LocalXrayDimens.current.serverRowSubtitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 }
 
@@ -133,10 +163,28 @@ private fun SwipeAction(
     fill: Color,
     pal: GlassPalette,
     modifier: Modifier,
+    /** 0..1 reveal progress of this cell as the tray opens (staggered by the caller). */
+    reveal: Float = 1f,
+    reduced: Boolean = false,
+    /** Direction the cell slides in from, in px at reveal=0 (sign = physical side). */
+    slideFromPx: Float = 0f,
     onClick: () -> Unit,
 ) {
+    val r = reveal.coerceIn(0f, 1f)
     Box(
         modifier.fillMaxHeight().background(fill)
+            .graphicsLayer {
+                // Tray opening animation, driven by the swipe offset itself so it
+                // tracks the finger and settles with the row spring. Reduced
+                // motion: plain fade, no scale/slide/stagger.
+                alpha = r
+                if (!reduced) {
+                    val scale = 0.88f + 0.12f * r
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = slideFromPx * (1f - r)
+                }
+            }
             .glassClickable(androidx.compose.ui.graphics.RectangleShape, pal.dark, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -153,8 +201,17 @@ private fun SwipeAction(
 }
 
 @Composable
-private fun SwipeDivider(pal: GlassPalette) {
-    Box(Modifier.width(1.dp).fillMaxHeight().background(pal.hairline))
+private fun SwipeDivider(pal: GlassPalette, reveal: Float = 1f) {
+    Box(Modifier.width(1.dp).fillMaxHeight()
+        .graphicsLayer { alpha = reveal.coerceIn(0f, 1f) }
+        .background(pal.hairline))
+}
+
+/** Staggered per-cell reveal: cell [index] starts a little after the previous one. */
+private fun staggeredReveal(progress: Float, index: Int, reduced: Boolean): Float {
+    if (reduced) return progress.coerceIn(0f, 1f)
+    val start = index * 0.12f
+    return ((progress - start) / (1f - start)).coerceIn(0f, 1f)
 }
 
 /**
@@ -205,6 +262,10 @@ fun XrayServerRow(
     openSwipeKey: String? = null,
     /** Called once per drag, the moment this row starts to reveal its actions. */
     onSwipeOpen: () -> Unit = {},
+    /** Unified single-surface list: rows share one container, hairline dividers between them. */
+    unified: Boolean = false,
+    isFirstInList: Boolean = false,
+    isLastInList: Boolean = false,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -225,7 +286,9 @@ fun XrayServerRow(
     val actionsRevealed = remember { derivedStateOf { offsetX.value != 0f } }.value
     val deleteSide = remember { derivedStateOf { offsetX.value < 0f } }.value
     fun settleTo(target: Float) {
-        scope.launch { offsetX.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 380f)) }
+        // Softer than the old 380 stiffness: settles naturally without a hard snap,
+        // damping 0.88 keeps overshoot to a barely-visible ease (no bounce glitch).
+        scope.launch { offsetX.animateTo(target, spring(dampingRatio = 0.88f, stiffness = 300f)) }
     }
 
     // Another row took over (or the list scrolled and cleared the owner): close this one.
@@ -234,22 +297,35 @@ fun XrayServerRow(
     }
 
     val interaction = remember { MutableInteractionSource() }
-    val indication = rememberGlassIndication(RowShape, dark, reduced)
+    // Unified list: only the outer corners of the whole container are rounded
+    // (first row top, last row bottom); middle rows are plain rectangles so the
+    // rows read as one surface instead of separate cards.
+    val rowShape = if (!unified) RowShape else RoundedCornerShape(
+        topStart = if (isFirstInList) 22.dp else 0.dp,
+        topEnd = if (isFirstInList) 22.dp else 0.dp,
+        bottomStart = if (isLastInList) 22.dp else 0.dp,
+        bottomEnd = if (isLastInList) 22.dp else 0.dp,
+    )
+    val indication = rememberGlassIndication(rowShape, dark, reduced)
     val parsed = remember(remarks) { parseRemarks(remarks) }
 
-    val borderColor = if (isSelected) pal.accent else pal.hairline
-    val borderWidth = if (isSelected) 1.5.dp else 1.dp
 
-    Box(modifier.fillMaxWidth().clip(RowShape)) {
+    Box(modifier.fillMaxWidth().clip(rowShape)) {
         // Swipe actions are built only while the row is actually swiped (no overdraw at rest).
-        if (swipeEnabled && !compactCell && actionsRevealed) {
+        if (swipeEnabled && actionsRevealed) {
             // Flat tray: faint ink tint + the same hairline outline as the row. No colored blocks.
+            // Reveal progress per side, from the live swipe offset: the tray
+            // cells fade/scale/slide in staggered as the row follows the
+            // finger, and settle with the same spring on release.
+            val leftProgress = if (leftLimitPx > 0f) (offsetX.value / leftLimitPx).coerceIn(0f, 1f) else 0f
+            val rightProgress = if (rightLimitPx > 0f) (-offsetX.value / rightLimitPx).coerceIn(0f, 1f) else 0f
+            val slidePx = with(density) { 14.dp.toPx() }
             Row(
                 Modifier.matchParentSize()
                     // Whole tray takes the danger tint on the Delete side, so the card's rounded corners
                     // reveal red (not grey) behind them.
-                    .background(if (deleteSide) pal.danger.copy(alpha = 0.12f) else pal.ink.copy(alpha = 0.05f), RowShape)
-                    .border(1.dp, pal.hairline, RowShape)
+                    .background(if (deleteSide) pal.danger.copy(alpha = 0.12f) else pal.ink.copy(alpha = 0.05f), rowShape)
+                    .then(if (unified) Modifier else Modifier.border(1.dp, pal.hairline, rowShape))
             ) {
                 Row(Modifier.fillMaxHeight().width(leftActionsWidth)) {
                     // Auto is permanently pinned and has no single-config test: Share is its only action.
@@ -257,20 +333,27 @@ fun XrayServerRow(
                         SwipeAction(
                             if (isPinned) t("Unpin", "حذف سنجاق") else t("Pin", "سنجاق"),
                             R.drawable.ic_lg_push_pin_24dp, pal.ink, Color.Transparent, pal, Modifier.weight(1f),
+                            reveal = staggeredReveal(leftProgress, 2, reduced), reduced = reduced, slideFromPx = -slidePx,
                         ) { settleTo(0f); onPin() }
-                        SwipeDivider(pal)
+                        SwipeDivider(pal, leftProgress)
                         SwipeAction(t("Test", "تست"), R.drawable.ic_flash_on_24dp, pal.ink, Color.Transparent, pal,
-                            Modifier.weight(1f)) { settleTo(0f); onPing() }
-                        SwipeDivider(pal)
+                            Modifier.weight(1f),
+                            reveal = staggeredReveal(leftProgress, 1, reduced), reduced = reduced, slideFromPx = -slidePx,
+                        ) { settleTo(0f); onPing() }
+                        SwipeDivider(pal, leftProgress)
                     }
                     SwipeAction(t("Share", "اشتراک"), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
-                        Modifier.weight(1f)) { settleTo(0f); onShare() }
+                        Modifier.weight(1f),
+                        reveal = staggeredReveal(leftProgress, 0, reduced), reduced = reduced, slideFromPx = -slidePx,
+                    ) { settleTo(0f); onShare() }
                 }
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxHeight().width(rightActionsWidth)) {
                     // The only tinted action: destructive. The tray behind carries the red; label stays ink (contrast), icon is danger.
                     SwipeAction(t("Delete", "حذف"), R.drawable.ic_delete_24dp, pal.danger,
-                        Color.Transparent, pal, Modifier.weight(1f)) { settleTo(0f); onRemove() }
+                        Color.Transparent, pal, Modifier.weight(1f),
+                        reveal = staggeredReveal(rightProgress, 0, reduced), reduced = reduced, slideFromPx = slidePx,
+                    ) { settleTo(0f); onRemove() }
                 }
             }
         }
@@ -279,7 +362,7 @@ fun XrayServerRow(
             Modifier
                 .fillMaxWidth()
                 .then(
-                    if (swipeEnabled && !compactCell) Modifier
+                    if (swipeEnabled) Modifier
                         .absoluteOffset {
                             val physical = if (isRtl) -offsetX.value else offsetX.value
                             IntOffset(physical.roundToInt(), 0)
@@ -289,12 +372,25 @@ fun XrayServerRow(
                             var startOffset = 0f
                             var travelled = 0f
                             var announced = false
+                            // Recent logical velocity (px/s) for flick detection: a quick
+                            // flick settles open/closed even from a short travel.
+                            var lastMoveTimeMs = 0L
+                            var velocityPxPerSec = 0f
                             detectHorizontalDragGestures(
-                                onDragStart = { startOffset = offsetX.value; travelled = 0f; announced = false },
+                                onDragStart = {
+                                    startOffset = offsetX.value; travelled = 0f; announced = false
+                                    lastMoveTimeMs = 0L; velocityPxPerSec = 0f
+                                },
                                 onDragEnd = {
                                     val v = offsetX.value
                                     val keep = if (startOffset != 0f) SwipeCloseFraction else SwipeOpenFraction
                                     settleTo(when {
+                                        // Flicking back from an open tray closes it (never
+                                        // flings straight through to the opposite side).
+                                        startOffset > 0f && velocityPxPerSec < -SwipeFlingVelocityPx -> 0f
+                                        startOffset < 0f && velocityPxPerSec > SwipeFlingVelocityPx -> 0f
+                                        velocityPxPerSec > SwipeFlingVelocityPx && leftLimitPx > 0f -> leftLimitPx
+                                        velocityPxPerSec < -SwipeFlingVelocityPx && rightLimitPx > 0f -> -rightLimitPx
                                         v > leftLimitPx * keep -> leftLimitPx
                                         v < -rightLimitPx * keep -> -rightLimitPx
                                         else -> 0f
@@ -303,7 +399,15 @@ fun XrayServerRow(
                                 onDragCancel = { settleTo(0f) },
                             ) { change, dragAmount ->
                                 change.consume()
-                                travelled += if (isRtl) -dragAmount else dragAmount
+                                val logicalDrag = if (isRtl) -dragAmount else dragAmount
+                                travelled += logicalDrag
+                                val nowMs = change.uptimeMillis
+                                if (lastMoveTimeMs != 0L && nowMs > lastMoveTimeMs) {
+                                    val instant = logicalDrag * 1000f / (nowMs - lastMoveTimeMs)
+                                    // Smooth so one jittery event cannot fake a flick.
+                                    velocityPxPerSec = velocityPxPerSec * 0.6f + instant * 0.4f
+                                }
+                                lastMoveTimeMs = nowMs
                                 // From rest, ignore the first few dp; once open, follow the finger right away.
                                 val effective = if (startOffset != 0f) travelled else when {
                                     travelled > deadZonePx -> travelled - deadZonePx
@@ -318,9 +422,39 @@ fun XrayServerRow(
                     else Modifier
                 )
                 // Background AFTER the offset so the card slides and reveals the actions behind it.
-                .background(pal.card, RowShape)
-                .then(if (isSelected) Modifier.background(pal.accent.copy(alpha = 0.06f), RowShape) else Modifier)
-                .border(borderWidth, borderColor, RowShape)
+                .background(pal.card, rowShape)
+                .then(if (isSelected) Modifier.background(pal.accent.copy(alpha = 0.08f), rowShape) else Modifier)
+                .then(
+                    when {
+                        // No full accent border around the selected row: the soft
+                        // green tint (above), the start-side accent bar (below)
+                        // and radio/ping state mark the selection.
+                        // Unified rows draw only the container outline (sides +
+                        // outer top/bottom) as hairlines, selected or not, so
+                        // there is no per-row card border or double line.
+                        unified -> Modifier.drawBehind {
+                            val sw = 1.dp.toPx()
+                            val c = pal.hairline
+                            drawLine(c, Offset(sw / 2, 0f), Offset(sw / 2, size.height), sw)
+                            drawLine(c, Offset(size.width - sw / 2, 0f), Offset(size.width - sw / 2, size.height), sw)
+                            if (isFirstInList) drawLine(c, Offset(0f, sw / 2), Offset(size.width, sw / 2), sw)
+                            if (isLastInList) drawLine(c, Offset(0f, size.height - sw / 2), Offset(size.width, size.height - sw / 2), sw)
+                        }
+                        else -> Modifier.border(1.dp, pal.hairline, rowShape)
+                    }
+                )
+                // Selected accent bar on the START side only: left in LTR,
+                // right in RTL. Drawn inside the offset column, so it moves
+                // with the row while swiping and never glitches over the tray.
+                // Color is the palette's active green: bright accent on dark,
+                // deeper green on light (navSelected), readable on the tint.
+                .then(
+                    if (isSelected) Modifier.drawBehind {
+                        val barWidth = 3.dp.toPx()
+                        val x = if (isRtl) size.width - barWidth / 2 else barWidth / 2
+                        drawLine(pal.navSelected, Offset(x, 0f), Offset(x, size.height), barWidth)
+                    } else Modifier
+                )
                 .clickable(interactionSource = interaction, indication = indication, role = Role.Button) {
                     when {
                         offsetX.value != 0f -> settleTo(0f)
@@ -343,8 +477,8 @@ fun XrayServerRow(
                     val autoTile = if (narrow && hideFlag) dimens.serverRowTinyTileSize else flagSize
                     NeutralTile(R.drawable.ic_lg_auto_awesome_24dp, pal, Modifier.size(autoTile), size = autoTile)
                     Column(Modifier.weight(1f)) {
-                        Text(autoTitle, color = pal.ink, fontSize = dimens.bodyTextSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = dimens.heroSmallSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(autoTitle, color = pal.ink, fontSize = dimens.serverRowTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     RadioMark(isSelected, pal)
                 } else {
@@ -358,12 +492,12 @@ fun XrayServerRow(
                             if (narrow) {
                                 NarrowServerName(parsed.title, pal.ink, dimens)
                             } else {
-                                Text(parsed.title, color = pal.ink, fontSize = dimens.bodyTextSize, fontWeight = FontWeight.SemiBold,
+                                Text(parsed.title, color = pal.ink, fontSize = dimens.serverRowTitleSize, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         val sub = if (subscriptionRemarks.isNotEmpty()) "$subtitle \u00B7 $subscriptionRemarks" else subtitle
-                        if (!narrow) Text(sub, color = pal.muted, fontSize = dimens.heroSmallSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!narrow) Text(sub, color = pal.muted, fontSize = dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // Narrow: the ping result moves to the line where the subtitle is hidden, so the name
                         // keeps the width the trailing indicator used to take (it showed only "GB-2-" / "NB-...").
                         if (narrow && trailing == null && !compactCell) {
@@ -381,6 +515,16 @@ fun XrayServerRow(
                         }
                     }
                 }
+            }
+            // Hairline divider between unified rows (inset past the tile, RTL-aware
+            // via start padding); the last row closes the container instead.
+            if (unified && !isLastInList) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(start = if (narrow) 52.dp else 76.dp, end = 12.dp)
+                        .height(1.dp)
+                        .background(pal.hairline)
+                )
             }
         }
     }

@@ -254,6 +254,8 @@
 
     <string name="title_pref_group_all_display">Enable show all groups</string>
     <string name="summary_pref_group_all_display">Add an extra "All Tabs" page</string>
+    <string name="title_pref_show_ping_numbers">نمایش عدد پینگ در لیست</string>
+    <string name="summary_pref_show_ping_numbers">خاموش: فقط یک دات رنگی کنار هر سرور. عدد دقیق پینگ همیشه در جزئیات سرور دیده می‌شود.</string>
     <!-- AboutActivity -->
     <string name="title_pref_feedback">بازخورد</string>
     <string name="summary_pref_feedback">بازخورد یا گزارش اشکالات در گیت‌ هاب</string>
@@ -266,7 +268,6 @@
     <string name="title_source_code">کد منبع</string>
     <string name="title_oss_license">مجوز های منبع باز</string>
     <string name="title_tg_channel">کانال تلگرام</string>
-    <string name="title_pref_promotion">تبلیغات</string>
 
     <string name="title_pref_auto_update_subscription">به‌ روزرسانی خودکار اشتراک ها</string>
     <string name="summary_pref_auto_update_subscription">اشتراک های خود را به طور خودکار با فاصله زمانی در پس زمینه به روز کنید. بسته به دستگاه، این ویژگی ممکن است همیشه کار نکند.</string>
@@ -493,6 +494,7 @@
     <string name="hero_connect">اتصال</string>
     <string name="hero_disconnect">قطع اتصال</string>
     <string name="hero_cancel_connect">لغو</string>
+    <string name="scroll_to_top">رفتن به بالای لیست</string>
     <string name="hero_retry">تلاش مجدد</string>
     <string name="xray_current_sub">اشتراک فعلی:</string>
     <string name="hero_ready">آماده اتصال</string>

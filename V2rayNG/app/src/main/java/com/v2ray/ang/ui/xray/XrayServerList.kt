@@ -105,7 +105,14 @@ internal fun XrayServerPage(
     var openSwipeGuid by rememberSaveable(groupId) { mutableStateOf<String?>(null) }
 
     @Composable
-    fun ServerRowFor(serverCache: ServersCache, compactCell: Boolean) {
+    fun ServerRowFor(
+        serverCache: ServersCache,
+        compactCell: Boolean,
+        unifiedIndex: Int = -1,
+        // Compact styling and swipe are separate concerns: two-pane landscape rows
+        // are compact but must still swipe; portrait grid cells stay swipe-less.
+        swipeEnabled: Boolean = !compactCell,
+    ) {
         val profile = serverCache.profile
         val subRemarks = remember(groupId, profile.subscriptionId) {
             if (groupId.isEmpty()) {
@@ -149,6 +156,7 @@ internal fun XrayServerPage(
             onPing = { onPingServer(serverCache.guid) },
             onPin = { onPinServer(serverCache.guid) },
             compactCell = compactCell,
+            swipeEnabled = swipeEnabled,
             narrow = layoutMode == XrayLayoutMode.Compact && !twoPane && windowWidthDp < dimens.heroNarrowWindowWidth,
             hideFlag = windowWidthDp < dimens.heroVeryNarrowWindowWidth,
             swipeKey = serverCache.guid,
@@ -157,6 +165,10 @@ internal fun XrayServerPage(
             autoTitle = if (persian) "خودکار" else "Auto",
             autoSubtitle = if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
             else "Automatically selects the best available connection",
+            // Single-column lists are one unified surface; grid cells stay cards.
+            unified = unifiedIndex >= 0,
+            isFirstInList = unifiedIndex == 0,
+            isLastInList = unifiedIndex >= 0 && unifiedIndex == servers.lastIndex,
         )
     }
 
@@ -239,17 +251,20 @@ internal fun XrayServerPage(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxHeight().verticalScrollbar(listState),
                 contentPadding = contentPadding,
-                verticalArrangement = Arrangement.spacedBy(dimens.listGap),
+                // Unified list: rows touch each other inside one container surface.
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                item(key = KEY_SERVERS_HEADER) { XrayServersHeader(servedTitle, serverCount, dark) }
-                itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { _, serverCache ->
+                item(key = KEY_SERVERS_HEADER) {
+                    Box(Modifier.padding(bottom = dimens.listGap)) { XrayServersHeader(servedTitle, serverCount, dark) }
+                }
+                itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
                     if (canReorder && reorderState != null) {
                         ReorderableItem(reorderState, key = serverCache.guid) { dragging ->
                             ReorderableListItem(scope = this, isDragging = dragging) {
-                                ServerRowFor(serverCache, compactCell = true)
+                                ServerRowFor(serverCache, compactCell = true, unifiedIndex = index, swipeEnabled = true)
                             }
                         }
-                    } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, compactCell = true) }
+                    } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, compactCell = true, unifiedIndex = index) }
                 }
             }
         }
@@ -363,21 +378,27 @@ internal fun XrayServerPage(
             state = listState,
             modifier = modifier.fillMaxSize().verticalScrollbar(listState),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(dimens.listGap),
+            // Unified list: rows touch each other inside one container surface;
+            // hero/header keep their spacing via bottom padding below.
+            verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             item(key = KEY_HERO) {
-                XrayHeroCard(
-                    hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
-                    onCheckIp = onCheckIp, onDetails = onDetails,
-                )
+                Box(Modifier.padding(bottom = dimens.listGap)) {
+                    XrayHeroCard(
+                        hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
+                        onCheckIp = onCheckIp, onDetails = onDetails,
+                    )
+                }
             }
-            item(key = KEY_SERVERS_HEADER) { XrayServersHeader(servedTitle, serverCount, dark) }
-            itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { _, serverCache ->
+            item(key = KEY_SERVERS_HEADER) {
+                Box(Modifier.padding(bottom = dimens.listGap)) { XrayServersHeader(servedTitle, serverCount, dark) }
+            }
+            itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
                 if (canReorder && reorderState != null) {
                     ReorderableItem(reorderState, key = serverCache.guid) { dragging ->
-                        ReorderableListItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, false) }
+                        ReorderableListItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, false, unifiedIndex = index) }
                     }
-                } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, false) }
+                } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, false, unifiedIndex = index) }
             }
         }
     }
