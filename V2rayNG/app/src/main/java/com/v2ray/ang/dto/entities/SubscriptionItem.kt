@@ -29,4 +29,8 @@ data class SubscriptionItem(
      * behavior is preserved).
      */
     var providerUpdateIntervalMinutes: Long = -1,
+    /** Hash of the provider routing the user chose to apply (so we don't ask again for the same one). */
+    var routingAppliedHash: String? = null,
+    /** Hash of the provider routing the user chose to ignore (so we don't ask again for the same one). */
+    var routingDeclinedHash: String? = null,
 )

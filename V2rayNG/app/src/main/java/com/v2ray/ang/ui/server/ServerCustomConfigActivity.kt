@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -64,6 +63,7 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassCard
@@ -72,10 +72,10 @@ import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.horizontalScrollbar
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
+import com.v2ray.ang.ui.glass.GlassTextMagnifier
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.flow.collectLatest
 
-private val CustomConfigAccent = Color(0xFF2FB26A)
 private val CustomEditorShape = RoundedCornerShape(18.dp)
 
 class ServerCustomConfigActivity : BaseComponentActivity() {
@@ -131,6 +131,12 @@ class ServerCustomConfigActivity : BaseComponentActivity() {
                 "${getString(R.string.toast_malformed_josn)} " +
                         "${e.cause?.message.orEmpty()}"
             )
+            return false
+        }
+
+        if (parsedProfile == null) {
+            // Hysteria / Hysteria2 outbounds are not supported any more.
+            toast(R.string.toast_incorrect_protocol)
             return false
         }
 
@@ -207,6 +213,7 @@ fun ServerCustomConfigScreen(
     onSave: (String, String) -> Boolean,
     onDelete: () -> Unit
 ) {
+    val pal = currentGlassPalette()
     var remarks by rememberSaveable { mutableStateOf(initialRemarks) }
     val textFieldState = rememberTextFieldState(initialText = initialContent)
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -314,7 +321,7 @@ fun ServerCustomConfigScreen(
     val persian = isPersianLocale()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -327,7 +334,7 @@ fun ServerCustomConfigScreen(
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = pal.danger,
                                 onClick = { showDeleteConfirm = true }
                             )
                         }
@@ -336,7 +343,7 @@ fun ServerCustomConfigScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
-                            tint = CustomConfigAccent,
+                            tint = pal.navSelected,
                             onClick = { onSave(remarks, textFieldState.text.toString()) }
                         )
                     }
@@ -363,145 +370,146 @@ fun ServerCustomConfigScreen(
             GlassSectionLabel(
                 text = if (persian) "\u06A9\u0627\u0646\u0641\u06CC\u06AF JSON" else "JSON config"
             )
-            GlassCard(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
-                shape = CustomEditorShape,
-                elevated = true
-            ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 4.dp, end = 2.dp, top = 10.dp, bottom = 2.dp)
-            ) {
-                Row(
+            GlassTextMagnifier(Modifier.weight(1f).fillMaxWidth()) {
+                GlassCard(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(verticalScroll)
+                        .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
+                    shape = CustomEditorShape,
+                    elevated = true
                 ) {
-                    val lineNumberColor =
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    val layoutForLineNumbers = textLayoutResult
-
-                    if (layoutForLineNumbers != null && layoutForLineNumbers.lineCount > 0) {
-                        val totalTextHeight = layoutForLineNumbers.size.height
-                        Canvas(
-                            modifier = Modifier
-                                .width(lineNumberWidth)
-                                .height(with(density) { totalTextHeight.toDp() })
-                        ) {
-                            val lc = layoutForLineNumbers.lineCount
-                            for (i in 0 until lc) {
-                                val lineLabel = (i + 1).toString()
-                                val measured = textMeasurer.measure(
-                                    text = lineLabel,
-                                    style = lineNumberStyle.copy(
-                                        color = lineNumberColor,
-                                        textAlign = TextAlign.End,
-                                    ),
-                                )
-                                val lineTop = layoutForLineNumbers.getLineTop(i)
-                                val lineBaseline = layoutForLineNumbers.getLineBaseline(i)
-                                val measuredBaseline = measured.firstBaseline
-                                val yOffset = lineBaseline - measuredBaseline
-                                val xOffset = size.width -
-                                        EditorConstants.LINE_NUMBER_HORIZONTAL_PADDING.toPx() -
-                                        measured.size.width
-                                drawText(
-                                    textLayoutResult = measured,
-                                    topLeft = Offset(
-                                        x = xOffset.coerceAtLeast(0f),
-                                        y = yOffset
-                                    )
-                                )
-                            }
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .width(lineNumberWidth)
-                                .padding(end = EditorConstants.LINE_NUMBER_HORIZONTAL_PADDING),
-                            contentAlignment = Alignment.TopEnd
-                        ) {
-                            Text(
-                                text = "1",
-                                style = lineNumberStyle.copy(color = lineNumberColor),
-                            )
-                        }
-                    }
-
-                    CompositionLocalProvider(
-                        LocalTextSelectionColors provides TextSelectionColors(
-                            handleColor = MaterialTheme.colorScheme.secondary,
-                            backgroundColor = MaterialTheme.colorScheme.secondary.copy(
-                                alpha = 0.4f
-                            )
-                        )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 4.dp, end = 2.dp, top = 10.dp, bottom = 2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(verticalScroll)
                     ) {
-                        BasicTextField(
-                            state = textFieldState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .horizontalScroll(horizontalScroll)
-                                .padding(end = 24.dp)
-                                .padding(bottom = 36.dp),
-                            textStyle = TextStyle(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = EditorConstants.FONT_SIZE,
-                                lineHeight = EditorConstants.LINE_HEIGHT,
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            lineLimits = TextFieldLineLimits.MultiLine(),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
-                            onTextLayout = { resultProvider ->
-                                textLayoutResult = resultProvider()
-                            },
-                            decorator = { innerTextField ->
-                                Box {
-                                    if (textFieldState.text.isEmpty()) {
-                                        Text(
-                                            text = "{ }",
-                                            style = TextStyle(
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = EditorConstants.FONT_SIZE,
-                                                lineHeight = EditorConstants.LINE_HEIGHT,
-                                                color = MaterialTheme.colorScheme.onSurface.copy(
-                                                    alpha = 0.38f
-                                                )
-                                            )
+                        val lineNumberColor =
+                            pal.muted.copy(alpha = 0.7f)
+                        val layoutForLineNumbers = textLayoutResult
+
+                        if (layoutForLineNumbers != null && layoutForLineNumbers.lineCount > 0) {
+                            val totalTextHeight = layoutForLineNumbers.size.height
+                            Canvas(
+                                modifier = Modifier
+                                    .width(lineNumberWidth)
+                                    .height(with(density) { totalTextHeight.toDp() })
+                            ) {
+                                val lc = layoutForLineNumbers.lineCount
+                                for (i in 0 until lc) {
+                                    val lineLabel = (i + 1).toString()
+                                    val measured = textMeasurer.measure(
+                                        text = lineLabel,
+                                        style = lineNumberStyle.copy(
+                                            color = lineNumberColor,
+                                            textAlign = TextAlign.End,
+                                        ),
+                                    )
+                                    val lineTop = layoutForLineNumbers.getLineTop(i)
+                                    val lineBaseline = layoutForLineNumbers.getLineBaseline(i)
+                                    val measuredBaseline = measured.firstBaseline
+                                    val yOffset = lineBaseline - measuredBaseline
+                                    val xOffset = size.width -
+                                            EditorConstants.LINE_NUMBER_HORIZONTAL_PADDING.toPx() -
+                                            measured.size.width
+                                    drawText(
+                                        textLayoutResult = measured,
+                                        topLeft = Offset(
+                                            x = xOffset.coerceAtLeast(0f),
+                                            y = yOffset
                                         )
-                                    }
-                                    innerTextField()
+                                    )
                                 }
                             }
-                        )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(lineNumberWidth)
+                                    .padding(end = EditorConstants.LINE_NUMBER_HORIZONTAL_PADDING),
+                                contentAlignment = Alignment.TopEnd
+                            ) {
+                                Text(
+                                    text = "1",
+                                    style = lineNumberStyle.copy(color = lineNumberColor),
+                                )
+                            }
+                        }
+
+                        CompositionLocalProvider(
+                            LocalTextSelectionColors provides TextSelectionColors(
+                                handleColor = pal.accent,
+                                backgroundColor = pal.accent.copy(
+                                    alpha = 0.4f
+                                )
+                            )
+                        ) {
+                            BasicTextField(
+                                state = textFieldState,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(horizontalScroll)
+                                    .padding(end = 24.dp)
+                                    .padding(bottom = 36.dp),
+                                textStyle = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = EditorConstants.FONT_SIZE,
+                                    lineHeight = EditorConstants.LINE_HEIGHT,
+                                    color = pal.ink
+                                ),
+                                lineLimits = TextFieldLineLimits.MultiLine(),
+                                cursorBrush = SolidColor(pal.accent),
+                                onTextLayout = { resultProvider ->
+                                    textLayoutResult = resultProvider()
+                                },
+                                decorator = { innerTextField ->
+                                    Box {
+                                        if (textFieldState.text.isEmpty()) {
+                                            Text(
+                                                text = "{ }",
+                                                style = TextStyle(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = EditorConstants.FONT_SIZE,
+                                                    lineHeight = EditorConstants.LINE_HEIGHT,
+                                                    color = pal.muted.copy(
+                                                        alpha = 0.8f
+                                                    )
+                                                )
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        }
                     }
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .width(
+                                EditorConstants.SCROLLBAR_THICKNESS +
+                                        EditorConstants.SCROLLBAR_PADDING * 2
+                            )
+                            .verticalScrollbar(scrollState = verticalScroll)
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(
+                                EditorConstants.SCROLLBAR_THICKNESS +
+                                        EditorConstants.SCROLLBAR_PADDING * 2
+                            )
+                            .horizontalScrollbar(scrollState = horizontalScroll)
+                    )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .width(
-                            EditorConstants.SCROLLBAR_THICKNESS +
-                                    EditorConstants.SCROLLBAR_PADDING * 2
-                        )
-                        .verticalScrollbar(scrollState = verticalScroll)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(
-                            EditorConstants.SCROLLBAR_THICKNESS +
-                                    EditorConstants.SCROLLBAR_PADDING * 2
-                        )
-                        .horizontalScrollbar(scrollState = horizontalScroll)
-                )
-            }
+                }
             }
         }
     }

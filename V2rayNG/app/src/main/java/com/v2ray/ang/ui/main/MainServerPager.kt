@@ -2,7 +2,6 @@ package com.v2ray.ang.ui.main
 
 import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.LinearEasing
@@ -12,7 +11,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -43,6 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -50,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.nullIfBlank
@@ -176,7 +177,14 @@ private fun ServerListPage(
             itemsIndexed(
                 items = servers,
                 key = { _, item -> item.guid },
-                contentType = { _, _ -> "server-row" }
+                // The Auto card always takes a full row of its own in the two-column grid;
+                // every other server keeps the normal single-cell span.
+                span = { _, item ->
+                    if (isAutoGroupProfile(item.profile)) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                },
+                contentType = { _, item ->
+                    if (isAutoGroupProfile(item.profile)) "auto-row" else "server-row"
+                }
             ) { _, serverCache ->
                 val content: @Composable () -> Unit = {
                     ServerItemColumn(
@@ -274,6 +282,10 @@ private fun ServerListPage(
     }
 }
 
+/** True for the single Auto/SMART policy-group entry that the Auto card represents. */
+private fun isAutoGroupProfile(profile: ProfileItem): Boolean =
+    AutoGroupManager.isAutoManaged(profile)
+
 @Composable
 private fun ServerItemRow(
     serverCache: ServersCache,
@@ -303,7 +315,7 @@ private fun ServerItemRow(
     }
     val typeDescription = remember(profile) { getProtocolDescription(profile) }
     val isAutoGroup = remember(profile) {
-        profile.configType == EConfigType.POLICYGROUP && profile.remarks == SMART_GROUP_REMARKS
+        AutoGroupManager.isAutoManaged(profile)
     }
     val protoIconRes = remember(profile, isAutoGroup) {
         when {
@@ -360,7 +372,7 @@ private fun ServerItemColumn(
     }
     val typeDescription = remember(profile) { getProtocolDescription(profile) }
     val isAutoGroup = remember(profile) {
-        profile.configType == EConfigType.POLICYGROUP && profile.remarks == SMART_GROUP_REMARKS
+        AutoGroupManager.isAutoManaged(profile)
     }
     val protoIconRes = remember(profile, isAutoGroup) {
         when {
@@ -430,6 +442,10 @@ fun ServerListItem(
     val autoGroupSubtitle =
         if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
         else "Automatically selects the best available connection"
+    // Live Auto status (provided only while the VPN runs). Read ONLY for the Auto row so that
+    // every other row is untouched when the status changes.
+    val autoLive = if (isAutoGroup) LocalAutoLive.current else null
+    var autoExpanded by remember { mutableStateOf(false) }
     // Landscape two-column cards are wide enough to keep the ping badge;
     // portrait two-column hides it (and the protocol icon) so the remarks /
     // address text gets the full card width.
@@ -582,6 +598,10 @@ fun ServerListItem(
                 ) {
                     if (offsetX.value != 0f) {
                         settleTo(0f)
+                    } else if (isAutoGroup && isSelected && autoLive != null) {
+                        // Already connected through Auto: tapping the card opens/closes its details
+                        // instead of re-selecting it.
+                        autoExpanded = !autoExpanded
                     } else {
                         onClick()
                     }
@@ -592,71 +612,72 @@ fun ServerListItem(
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // The protocol tile is dropped in two-column mode (portrait and
-            // landscape alike) so the text column gets ~50dp more width.
-            if (!doubleColumnDisplay) {
-                ProtoIcon(iconRes = protoIconRes, isComplex = isComplexProto, isLight = isLight, isAutoGroup = isAutoGroup, contentDescription = typeDescription)
-                Spacer(Modifier.width(12.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    // Pinned rows already float to the top of the group, but that
-                    // is invisible on its own once the list is long. A small
-                    // leading marker makes the reason for the ordering obvious.
-                    if (isPinned) {
-                        Box(
-                            Modifier
-                                .padding(end = 6.dp)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isLight) Color(0xFFFDEBD0) else Color(0xFF3A2E1C)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_lg_push_pin_24dp),
-                                contentDescription = null,
-                                tint = if (isLight) Color(0xFF8A5A00) else Color(0xFFFFC857),
-                                modifier = Modifier.size(11.dp)
+            if (isAutoGroup) {
+                // One merged card: tagline when idle, live status when connected through Auto.
+                AutoGroupContent(
+                    title = autoGroupTitle,
+                    subtitle = autoGroupSubtitle,
+                    isSelected = isSelected,
+                    live = autoLive,
+                    expanded = autoExpanded,
+                    // The Auto card spans the whole row in two-column mode, so it uses the roomy layout.
+                    compact = doubleColumnDisplay && !isLandscape && !isAutoGroup,
+                    iconRes = protoIconRes,
+                    iconDescription = typeDescription,
+                )
+            } else {
+                // The protocol tile is dropped in two-column mode (portrait and
+                // landscape alike) so the text column gets ~50dp more width.
+                if (!doubleColumnDisplay) {
+                    ProtoIcon(iconRes = protoIconRes, isComplex = isComplexProto, isLight = isLight, contentDescription = typeDescription)
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        // Pinned rows already float to the top of the group, but that
+                        // is invisible on its own once the list is long. A small
+                        // leading marker makes the reason for the ordering obvious.
+                        if (isPinned) {
+                            Box(
+                                Modifier
+                                    .padding(end = 6.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isLight) Color(0xFFFDEBD0) else Color(0xFF3A2E1C)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lg_push_pin_24dp),
+                                    contentDescription = null,
+                                    tint = if (isLight) Color(0xFF8A5A00) else Color(0xFFFFC857),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            remarks,
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        // Ping badge: always shown in single column and in
+                        // landscape two-column; hidden only in portrait
+                        // two-column where the card is too narrow.
+                        if (!doubleColumnDisplay || isLandscape) {
+                            PingBadge(
+                                testResult = testResult,
+                                testDelayMillis = testDelayMillis,
+                                isLight = isLight,
+                                isTesting = isTesting
                             )
                         }
                     }
-                    Text(
-                        if (isAutoGroup) autoGroupTitle else remarks,
-                        Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isAutoGroup || isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isAutoGroup) Color.White else scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    // Ping badge: always shown in single column and in
-                    // landscape two-column; hidden only in portrait
-                    // two-column where the card is too narrow, and always
-                    // hidden for the Auto row, which deliberately shows no
-                    // technical detail at all.
-                    if (!isAutoGroup && (!doubleColumnDisplay || isLandscape)) {
-                        PingBadge(
-                            testResult = testResult,
-                            testDelayMillis = testDelayMillis,
-                            isLight = isLight,
-                            isTesting = isTesting
-                        )
-                    }
-                }
-                Spacer(Modifier.height(3.dp))
-                if (isAutoGroup) {
-                    Text(
-                        autoGroupSubtitle,
-                        Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.85f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         remember(statistics) { prioritizeStatsOrder(statistics) },
                         Modifier.fillMaxWidth(),
@@ -665,90 +686,47 @@ fun ServerListItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // Only populated when this row is shown outside its own group tab
+                    // (e.g. while searching across every subscription at once), so it
+                    // tells you at a glance which subscription a mixed-in result is from.
+                    if (subscriptionRemarks.isNotEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            subscriptionRemarks,
+                            Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                // Only populated when this row is shown outside its own group tab
-                // (e.g. while searching across every subscription at once), so it
-                // tells you at a glance which subscription a mixed-in result is from.
-                // Skipped for the Auto row: it deliberately shows no extra detail.
-                if (!isAutoGroup && subscriptionRemarks.isNotEmpty()) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        subscriptionRemarks,
-                        Modifier.fillMaxWidth(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            // The Auto/SMART row drops the "›" info chevron (it shows no
-            // technical detail to drill into) and shows a radio-style dot in
-            // its place instead: an outline when this row isn't the active
-            // connection, filled solid white once it is.
-            if (isAutoGroup) {
-                Spacer(Modifier.width(4.dp))
-                AutoGroupSelectionDot(isSelected = isSelected)
-            } else {
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onInfo),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "\u203A",
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                run {
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onInfo),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "\u203A",
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * Standard radio-button anatomy (outer ring + inner dot), matching the
- * RadioButton used throughout Settings, in the spot every other row here
- * uses for its "›" info chevron. The ring is always visible; the inner dot
- * scales in only once this row is the active connection. Recolored to white
- * since it sits on the Auto row's colored gradient rather than a plain surface.
- */
-@Composable
-private fun AutoGroupSelectionDot(isSelected: Boolean) {
-    val dotScale by animateFloatAsState(
-        targetValue = if (isSelected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
-        label = "autoGroupRadioDotScale"
-    )
-    Box(
-        Modifier
-            .size(20.dp)
-            .clip(CircleShape)
-            .border(1.6.dp, Color.White.copy(alpha = 0.9f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            Modifier
-                .size(10.dp)
-                .graphicsLayer {
-                    scaleX = dotScale
-                    scaleY = dotScale
-                }
-                .clip(CircleShape)
-                .background(Color.White)
-        )
-    }
-}
-
 /** Small 38dp vector tile used for the protocol icon. */
 @Composable
-private fun ProtoIcon(iconRes: Int, isComplex: Boolean, isLight: Boolean, isAutoGroup: Boolean = false, contentDescription: String? = null) {
+private fun ProtoIcon(iconRes: Int, isComplex: Boolean, isLight: Boolean, contentDescription: String? = null) {
     val bg = when {
-        isAutoGroup -> Color.White.copy(alpha = 0.24f)
         isComplex -> colorFabActive
         isLight -> Color(0xFF454854)
         else -> Color(0xFF2E323B)

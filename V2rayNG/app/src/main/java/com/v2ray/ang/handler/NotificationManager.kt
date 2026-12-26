@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.toSpeedString
 import com.v2ray.ang.ui.main.MainActivity
@@ -91,9 +92,14 @@ object NotificationManager {
                 ""
             }
 
+        val notificationTitle = when {
+            currentConfig != null && AutoGroupManager.isAutoManaged(currentConfig) -> "Auto"
+            else -> currentConfig?.remarks ?: service.getString(R.string.app_name)
+        }
+
         mBuilder = NotificationCompat.Builder(service, channelId)
             .setSmallIcon(R.drawable.ic_stat_name)
-            .setContentTitle(currentConfig?.remarks ?: service.getString(R.string.app_name))
+            .setContentTitle(notificationTitle)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setShowWhen(false)
@@ -124,6 +130,23 @@ object NotificationManager {
         val service = getService() ?: return
         val notification = mBuilder?.build()
         if (notification == null) showNotification(null) else service.startForeground(NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * Shows which server Auto is currently using in the notification title. [label] is
+     * exactly AutoStatusUi.current -- the same value the Auto card displays -- as
+     * published by AutoRuntime. A null/blank label (Auto stopped or not selected yet)
+     * resets the title to plain "Auto".
+     */
+    fun updateAutoStatus(label: String?) {
+        val builder = mBuilder ?: return
+        getService() ?: return
+        if (label.isNullOrBlank()) {
+            builder.setContentTitle("Auto")
+        } else {
+            builder.setContentTitle("Auto - $label")
+        }
+        getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
     }
 
     /**
@@ -240,20 +263,22 @@ object NotificationManager {
         var directDownlink = 0L
 
         CoreServiceManager.consumeAccumulatedTrafficStats().forEach { stat ->
-            when {
-                stat.tag == AppConfig.TAG_DIRECT -> {
+            when (CoreServiceManager.classifyTraffic(stat.tag)) {
+                CoreServiceManager.TrafficKind.DIRECT -> {
                     when (stat.direction) {
                         AppConfig.UPLINK -> directUplink += stat.value
                         AppConfig.DOWNLINK -> directDownlink += stat.value
                     }
                 }
 
-                stat.tag.startsWith(AppConfig.TAG_PROXY) -> {
+                CoreServiceManager.TrafficKind.PROXY -> {
                     when (stat.direction) {
                         AppConfig.UPLINK -> proxyUplink += stat.value
                         AppConfig.DOWNLINK -> proxyDownlink += stat.value
                     }
                 }
+
+                else -> Unit
             }
         }
 

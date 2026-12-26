@@ -91,8 +91,6 @@ data class V2rayConfig(
             var password: String? = null,
             /*Shadowsocks*/
             var method: String? = null,
-            /*Hysteria/Hysteria2*/
-            var version: Int? = null,
             /*Wireguard*/
             var secretKey: String? = null,
             val peers: List<WireGuardBean>? = null,
@@ -139,7 +137,6 @@ data class V2rayConfig(
             var quicSettings: QuicSettingBean? = null,
             var realitySettings: TlsSettingsBean? = null,
             var grpcSettings: GrpcSettingsBean? = null,
-            var hysteriaSettings: HysteriaSettingsBean? = null,
             var finalmask: Any? = null,
             val dsSettings: Any? = null,
             var sockopt: SockoptBean? = null
@@ -264,11 +261,6 @@ data class V2rayConfig(
                 var multiMode: Boolean? = null,
                 var idle_timeout: Int? = null,
                 var health_check_timeout: Int? = null
-            )
-
-            data class HysteriaSettingsBean(
-                var version: Int,
-                var auth: String? = null
             )
 
             //https://xtls.github.io/config/transport.html#finalmaskobject

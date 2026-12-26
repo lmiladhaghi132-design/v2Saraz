@@ -21,12 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -45,9 +42,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
+import com.v2ray.ang.ui.glass.GlassTextMagnifier
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.contentGlassSourceOrNull
+import com.styropyr0.prismal.components.PrismalGlassProgressBar
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +76,8 @@ fun AppTopBar(
     compact: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
+    val pal = currentGlassPalette()
+    val backLabel = if (isPersianLocale()) "بازگشت" else "Back"
     Column {
         if (compact) {
             CompactTopBar(
@@ -104,7 +112,7 @@ fun AppTopBar(
                         Box(modifier = Modifier.padding(start = 6.dp, end = 2.dp)) {
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_arrow_back_24dp),
-                                contentDescription = "Back",
+                                contentDescription = backLabel,
                                 onClick = if (isSearchActive) onSearchClose else onBackClick
                             )
                         }
@@ -113,9 +121,9 @@ fun AppTopBar(
                 actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = containerColor,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-                    actionIconContentColor = MaterialTheme.colorScheme.onSurface
+                    titleContentColor = pal.ink,
+                    navigationIconContentColor = pal.ink,
+                    actionIconContentColor = pal.ink
                 ),
                 // Landscape phones commonly place the camera cutout along this top edge
                 // rather than centered, so the status-bar-only default inset used to let
@@ -132,7 +140,20 @@ fun AppTopBar(
             enter = expandVertically(),
             exit = shrinkVertically()
         ) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colorFabActive)
+            val glassState = contentGlassSourceOrNull()
+            if (glassState != null) {
+                // Prismal glass track (fixed 8dp). Track alpha follows the app theme, not the system theme.
+                PrismalGlassProgressBar(
+                    progress = { 0f },
+                    indeterminate = true,
+                    backdrop = glassState.prismal,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    trackAlpha = if (LocalDarkTheme.current) 0.36f else 0.2f,
+                    accentColor = pal.accent,
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = pal.accent, trackColor = pal.hairline)
+            }
         }
     }
 }
@@ -157,6 +178,7 @@ private fun CompactTopBar(
     containerColor: Color,
     actions: @Composable RowScope.() -> Unit
 ) {
+    val backLabel = if (isPersianLocale()) "بازگشت" else "Back"
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -179,7 +201,7 @@ private fun CompactTopBar(
             Box(modifier = Modifier.padding(start = 4.dp, end = 2.dp)) {
                 GlassIconButton(
                     painter = painterResource(R.drawable.ic_arrow_back_24dp),
-                    contentDescription = "Back",
+                    contentDescription = backLabel,
                     onClick = if (isSearchActive) onSearchClose else onBackClick,
                     size = 36.dp
                 )
@@ -214,85 +236,64 @@ private fun SearchInputField(
     onQueryChange: (String) -> Unit,
     placeholder: String?
 ) {
+    val pal = currentGlassPalette()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
-            placeholder = { if (placeholder != null) Text(placeholder, style = TextStyle(color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)) },
-            shape = CircleShape,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.12f else 0.90f),
-                unfocusedContainerColor = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.07f else 0.60f),
-                focusedBorderColor = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.24f else 0.85f),
-                unfocusedBorderColor = Color.White.copy(alpha = if (LocalDarkTheme.current) 0.16f else 0.60f),
-                cursorColor = MaterialTheme.colorScheme.secondary,
-                selectionColors = TextSelectionColors(
-                    handleColor = MaterialTheme.colorScheme.secondary,
-                    backgroundColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
-                )
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            // Inside the pill as a trailing icon, so the field keeps its full
-            // width and the button reads as part of the same surface instead of
-            // a loose glyph parked next to it.
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    ClearQueryChip(onClick = { onQueryChange("") })
-                }
-            },
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(focusRequester)
-        )
+        GlassTextMagnifier(Modifier.weight(1f)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(color = pal.ink, fontSize = 16.sp),
+                placeholder = { if (placeholder != null) Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = pal.muted, fontSize = 16.sp)) },
+                shape = CircleShape,
+                colors = glassFieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // Inside the pill as a trailing icon, so the field keeps its full
+                // width and the button reads as part of the same surface instead of
+                // a loose glyph parked next to it.
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        ClearQueryChip(onClick = { onQueryChange("") })
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+            )
+        }
     }
 }
 
 /**
- * The "clear the query" affordance inside a search field.
- *
- * Deliberately built on the exact same recipe as [GlassIconButton] -- the same
- * `glassSurface(CircleShape, strength = 0.7f)` body, rim light and shadow, and
- * the same [glassInkSoft] glyph tint -- so it belongs to the same family as the
- * +/more bubbles sitting next to it in the top bar. Only the scale differs
- * (34dp instead of 44dp) because it has to sit inside the field.
- *
- * The glyph itself is drawn instead of using
- * `android.R.drawable.ic_menu_close_clear_cancel`: that platform asset carries
- * its own heavy black bitmap at a fixed weight and ignores the glass palette,
- * which is what made the old button look bolted on.
+ * The "clear the query" affordance inside a search field: a flat ink-tinted circle (the field itself is a
+ * flat card, so no glass here) with a drawn X glyph. The tap area is 48 dp; the visible circle is 30 dp.
  */
 @Composable
 private fun ClearQueryChip(onClick: () -> Unit) {
-    val ink = glassInkSoft()
-    val light = glassIsLight()
+    val pal = currentGlassPalette()
+    val label = if (isPersianLocale()) "پاک کردن" else "Clear"
     Box(
         modifier = Modifier
-            .padding(end = 6.dp)
-            .size(34.dp)
-            // The +/more bubbles sit on the gray page backdrop, where the default
-            // White-72% glass body reads clearly. This chip instead sits *inside*
-            // the white search field, so that same body is white on white. In dark
-            // mode that's fine, since there the body is a white veil over a dark
-            // field -- but in light mode it all but disappears. Light mode
-            // therefore gets the backdrop gray as an explicit body tint, which
-            // keeps the rim light and shadow of glassSurface intact and simply
-            // gives them something to sit against.
-            .glassSurface(
-                shape = CircleShape,
-                strength = 0.7f,
-                tint = if (light) Color(0xFFE4E8EF) else Color.Unspecified
-            )
-            .clickable(onClick = onClick),
+            .size(48.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(11.dp)) {
-            val stroke = 1.8.dp.toPx()
-            drawLine(ink, Offset(0f, 0f), Offset(size.width, size.height), stroke, StrokeCap.Round)
-            drawLine(ink, Offset(size.width, 0f), Offset(0f, size.height), stroke, StrokeCap.Round)
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(pal.ink.copy(alpha = 0.08f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(11.dp)) {
+                val stroke = 1.8.dp.toPx()
+                drawLine(pal.muted, Offset(0f, 0f), Offset(size.width, size.height), stroke, StrokeCap.Round)
+                drawLine(pal.muted, Offset(size.width, 0f), Offset(0f, size.height), stroke, StrokeCap.Round)
+            }
         }
     }
 }
@@ -344,5 +345,36 @@ fun ReorderableGridItem(
             .then(with(scope) { reorderableDragHandle() })
     ) {
         content()
+    }
+}
+
+/**
+ * Flat accent action button (replaces Material's FloatingActionButton, which carries a shadow):
+ * solid accent circle, onAccent icon, 56 dp, press/hover overlay from [glassClickable].
+ */
+@Composable
+fun FlatFab(
+    painter: androidx.compose.ui.graphics.painter.Painter,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val dark = LocalDarkTheme.current
+    val pal = currentGlassPalette()
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .background(pal.accent)
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
+            .glassClickable(CircleShape, dark, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Icon(
+            painter = painter,
+            contentDescription = null,
+            tint = pal.onAccent,
+            modifier = Modifier.size(24.dp)
+        )
     }
 }

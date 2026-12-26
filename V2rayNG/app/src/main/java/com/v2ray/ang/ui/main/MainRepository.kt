@@ -87,17 +87,17 @@ class MainRepository(
                 AppConfig.MSG_SPEED_UPDATE -> {
                     val content = safeIntent.getStringExtra("content").orEmpty()
                     val parts = content.split("|")
-                    // Third field is URL-encoded by CoreServiceManager since a server's
-                    // remarks are free text and could otherwise contain '|' and break
-                    // this split.
-                    val activeAutoMemberLabel = parts.getOrNull(2)
-                        ?.takeIf { it.isNotEmpty() }
-                        ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-                        ?.takeIf { it.isNotBlank() }
                     MainServiceEvent.UsageUpdate(
                         totalDownloadBytes = parts.getOrNull(0)?.toLongOrNull() ?: 0L,
-                        totalUploadBytes = parts.getOrNull(1)?.toLongOrNull() ?: 0L,
-                        activeAutoMemberLabel = activeAutoMemberLabel
+                        totalUploadBytes = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                    )
+                }
+
+                AppConfig.MSG_AUTO_STATUS_UPDATE -> {
+                    val json = safeIntent.getStringExtra("content").orEmpty()
+                    MainServiceEvent.AutoStatusUpdate(
+                        if (json.isBlank()) null
+                        else com.v2ray.ang.util.JsonUtil.fromJsonSafe(json, com.v2ray.ang.core.auto.runtime.AutoStatusUi::class.java)
                     )
                 }
 
@@ -270,6 +270,8 @@ class MainRepository(
     }
 
     override fun getSubsList(): List<String> = MmkvManager.decodeSubsList()
+
+    override fun setSubsList(ids: List<String>) = MmkvManager.encodeSubsList(ids.toMutableList())
 
     override suspend fun importBatchConfig(
         server: String?,

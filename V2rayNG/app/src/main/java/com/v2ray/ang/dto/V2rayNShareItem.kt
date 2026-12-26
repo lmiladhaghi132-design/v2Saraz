@@ -50,11 +50,6 @@ data class V2rayNShareItem(
         val WgInterfaceAddress: String?,
         val WgReserved: String?,
         val WgMtu: Int?,
-        val SalamanderPass: String?,
-        val UpMbps: Int?,
-        val DownMbps: Int?,
-        val Ports: String?,
-        val HopInterval: String?,
         val GroupType: String?,
         val ChildItems: String?,
         val SubChildItems: String?,
@@ -84,7 +79,6 @@ data class V2rayNShareItem(
             4 -> EConfigType.SOCKS
             5 -> EConfigType.VLESS
             6 -> EConfigType.TROJAN
-            7 -> EConfigType.HYSTERIA2
             // 8 -> EConfigType.TUIC
             9 -> EConfigType.WIREGUARD
             10 -> EConfigType.HTTP
@@ -92,11 +86,10 @@ data class V2rayNShareItem(
             102 -> EConfigType.PROXYCHAIN
             else -> error("Unknown ConfigType: $ConfigType")
         }
-        val network = if (configType == EConfigType.HYSTERIA2) "hysteria" else
-            when (Network) {
-                "raw" -> "tcp"
-                else -> NetworkType.fromString(Network).type
-            }
+        val network = when (Network) {
+            "raw" -> "tcp"
+            else -> NetworkType.fromString(Network).type
+        }
         val profile = ProfileItem(
             configType = configType,
             remarks = Remarks.orEmpty(),
@@ -144,11 +137,6 @@ data class V2rayNShareItem(
             localAddress = ProtoExtraObj?.WgInterfaceAddress,
             reserved = ProtoExtraObj?.WgReserved,
             mtu = ProtoExtraObj?.WgMtu,
-            obfsPassword = ProtoExtraObj?.SalamanderPass,
-            portHopping = ProtoExtraObj?.Ports,
-            portHoppingInterval = ProtoExtraObj?.HopInterval,
-            bandwidthDown = ProtoExtraObj?.DownMbps?.takeIf { it > 0 }?.let { "${it}Mbps" },
-            bandwidthUp = ProtoExtraObj?.UpMbps?.takeIf { it > 0 }?.let { "${it}Mbps" },
             policyGroupType = when (ProtoExtraObj?.MultipleLoad) {
                 2 -> BalancerStrategyType.RANDOM.policyGroupType
                 3 -> BalancerStrategyType.ROUND_ROBIN.policyGroupType

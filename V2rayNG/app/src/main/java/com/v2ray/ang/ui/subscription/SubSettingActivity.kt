@@ -1,11 +1,10 @@
 package com.v2ray.ang.ui.subscription
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.viewModels
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,15 +24,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,11 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,17 +58,26 @@ import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
+import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.SettingsGroup
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.glassSwitchColors
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.compose.GlassDivider
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
+import com.v2ray.ang.ui.compose.GlassSheetIcons
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
 import com.v2ray.ang.ui.compose.QRCodeDialog
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
-import com.v2ray.ang.ui.compose.glassInkFaint
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
@@ -82,10 +86,6 @@ import com.v2ray.ang.util.QRCodeDecoder
 import com.v2ray.ang.util.Utils
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-
-private val AccentGreen = Color(0xFF2FB26A)
-private val AccentPurple = Color(0xFF6B63D6)
-private val AccentRed = Color(0xFFD1534A)
 
 class SubSettingActivity : BaseComponentActivity() {
     private val viewModel: SubscriptionsViewModel by viewModels()
@@ -127,10 +127,9 @@ class SubSettingActivity : BaseComponentActivity() {
 }
 
 /**
- * Subscription groups, rebuilt on the liquid-glass concept: gradient page,
- * frosted bubbles in the top bar, one glass card per group holding the name,
- * url and timestamp with an enable switch, and a tinted action strip below.
- * The share picker and the update options are glass bottom sheets.
+ * Subscription groups: flat palette background, glass circle buttons in the top bar, one flat card per
+ * group (name, url, timestamp, enable switch, action strip). The share picker and the update options
+ * are glass bottom sheets with flat content.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -168,23 +167,13 @@ fun SubSettingScreen(
         val toIndex = subscriptions.indexOfFirst { it.guid == to.key }
         viewModel.move(fromIndex, toIndex)
     }
-    val shareSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val updateSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val pageBrush = Brush.verticalGradient(
-        if (isLight) {
-            listOf(Color(0xFFF5F7FB), Color(0xFFEBEEF4))
-        } else {
-            listOf(Color(0xFF15171B), Color(0xFF1B1E24))
-        }
-    )
+    val persian = isPersianLocale()
+    fun t(en: String, fa: String) = if (persian) fa else en
+    val pal = currentGlassPalette()
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(pageBrush),
-        containerColor = Color.Transparent,
+        modifier = Modifier.fillMaxSize(),
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -276,7 +265,7 @@ fun SubSettingScreen(
                     Text(
                         text = if (isPersianLocale()) "موردی با این عبارت پیدا نشد" else "No matching subscription",
                         fontSize = 15.sp,
-                        color = glassInkFaint(),
+                        color = pal.muted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -289,28 +278,30 @@ fun SubSettingScreen(
 
     if (shareTarget != null) {
         val (_, url) = shareTarget!!
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { shareTarget = null },
-            sheetState = shareSheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }
         ) {
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 28.dp)) {
-                GlassSheetTitle(text = stringResource(R.string.title_sub_setting))
-                shareSubMethodEntries.forEachIndexed { index, label ->
-                    GlassSheetItem(
-                        title = label,
-                        glyph = if (index == 0) "\u25A4" else "\u29C9",
-                        onClick = {
-                            shareTarget = null
-                            when (index) {
-                                0 -> showQRCodeBitmap = onShareQRCode(url)
-                                1 -> onShareClipboard(url)
+            GlassSheetBody(title = stringResource(R.string.title_sub_setting)) {
+                GlassSheetGroup {
+                    shareSubMethodEntries.forEachIndexed { index, label ->
+                        if (index > 0) GlassDivider()
+                        GlassSheetItem(
+                            title = label,
+                            icon = if (index == 0) painterResource(R.drawable.ic_lg_qr_code_scanner_24dp)
+                            else GlassSheetIcons.copy(),
+                            onClick = {
+                                shareTarget = null
+                                when (index) {
+                                    0 -> showQRCodeBitmap = onShareQRCode(url)
+                                    1 -> onShareClipboard(url)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
@@ -342,9 +333,8 @@ fun SubSettingScreen(
         var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
         var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, false)
 
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showUpdateDialog = false },
-            sheetState = updateSheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             tonalElevation = 0.dp,
@@ -352,48 +342,64 @@ fun SubSettingScreen(
         ) {
             Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
                 GlassSheetTitle(text = stringResource(R.string.title_sub_update))
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_sub_update),
-                    checked = updateSubscription,
-                    onCheckedChange = { updateSubscription = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_auto_test_after_update_subscription),
-                    summary = stringResource(R.string.summary_pref_auto_test_after_update_subscription),
-                    checked = autoTestAfterUpdateSubscription,
-                    onCheckedChange = { autoTestAfterUpdateSubscription = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_auto_remove_invalid_after_test),
-                    summary = stringResource(R.string.summary_pref_auto_remove_invalid_after_test),
-                    checked = autoRemoveInvalidAfterTest,
-                    enabled = autoTestAfterUpdateSubscription,
-                    onCheckedChange = { autoRemoveInvalidAfterTest = it }
-                )
-                SettingsSwitchItem(
-                    title = stringResource(R.string.title_pref_auto_sort_after_test),
-                    summary = stringResource(R.string.summary_pref_auto_sort_after_test),
-                    checked = autoSortAfterTest,
-                    enabled = autoTestAfterUpdateSubscription,
-                    onCheckedChange = { autoSortAfterTest = it }
-                )
+                SettingsGroup {
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_sub_update),
+                        checked = updateSubscription,
+                        onCheckedChange = { updateSubscription = it }
+                    )
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_auto_test_after_update_subscription),
+                        summary = stringResource(R.string.summary_pref_auto_test_after_update_subscription),
+                        checked = autoTestAfterUpdateSubscription,
+                        onCheckedChange = { autoTestAfterUpdateSubscription = it }
+                    )
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_auto_remove_invalid_after_test),
+                        summary = stringResource(R.string.summary_pref_auto_remove_invalid_after_test),
+                        checked = autoRemoveInvalidAfterTest,
+                        enabled = autoTestAfterUpdateSubscription,
+                        onCheckedChange = { autoRemoveInvalidAfterTest = it }
+                    )
+                    SettingsSwitchItem(
+                        title = stringResource(R.string.title_pref_auto_sort_after_test),
+                        summary = stringResource(R.string.summary_pref_auto_sort_after_test),
+                        checked = autoSortAfterTest,
+                        enabled = autoTestAfterUpdateSubscription,
+                        onCheckedChange = { autoSortAfterTest = it }
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { showUpdateDialog = false }) {
-                        Text(text = stringResource(android.R.string.cancel))
+                    TextButton(
+                        onClick = { showUpdateDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = stringResource(android.R.string.cancel),
+                            color = pal.muted,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    TextButton(onClick = {
-                        showUpdateDialog = false
-                        onSubUpdate()
-                    }) {
+                    TextButton(
+                        onClick = {
+                            showUpdateDialog = false
+                            onSubUpdate()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text(
                             text = stringResource(android.R.string.ok),
-                            color = AccentGreen,
-                            fontWeight = FontWeight.Bold
+                            color = pal.navSelected,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -402,7 +408,7 @@ fun SubSettingScreen(
     }
 }
 
-/** Concept `.row-wrap` for a subscription group. */
+/** Flat card for a subscription group: card fill + hairline, no shadow. */
 @Composable
 private fun SubscriptionCard(
     remarks: String,
@@ -415,11 +421,12 @@ private fun SubscriptionCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val persian = isPersianLocale()
+    fun t(en: String, fa: String) = if (persian) fa else en
+    val pal = currentGlassPalette()
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        elevated = true,
-        strength = if (isDragging) 1.15f else 1f
+        shape = RoundedCornerShape(Glass.RadiusCard)
     ) {
         Row(
             modifier = Modifier
@@ -430,9 +437,9 @@ private fun SubscriptionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = remarks,
-                    fontSize = 14.5.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = pal.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -441,7 +448,7 @@ private fun SubscriptionCard(
                     Text(
                         text = url,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.outline,
+                        color = pal.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -450,18 +457,16 @@ private fun SubscriptionCard(
                 Text(
                     text = lastUpdated,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.outline,
-                    maxLines = 1
+                    color = pal.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Switch(
                 checked = enabled,
                 onCheckedChange = onEnabledChange,
                 modifier = Modifier.scale(0.8f),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AccentGreen
-                )
+                colors = glassSwitchColors()
             )
         }
 
@@ -477,23 +482,23 @@ private fun SubscriptionCard(
             if (url.isNotEmpty()) {
                 SubActionChip(
                     painter = painterResource(R.drawable.ic_share_24dp),
-                    label = "Share",
-                    accent = AccentPurple,
+                    label = t("Share", "اشتراک‌گذاری"),
+                    iconTint = pal.muted,
                     onClick = onShare,
                     modifier = Modifier.weight(1f)
                 )
             }
             SubActionChip(
                 painter = painterResource(R.drawable.ic_edit_24dp),
-                label = "Edit",
-                accent = MaterialTheme.colorScheme.onSurfaceVariant,
+                label = t("Edit", "ویرایش"),
+                iconTint = pal.muted,
                 onClick = onEdit,
                 modifier = Modifier.weight(1f)
             )
             SubActionChip(
                 painter = painterResource(R.drawable.ic_delete_24dp),
-                label = "Delete",
-                accent = AccentRed,
+                label = t("Delete", "حذف"),
+                iconTint = pal.danger,
                 onClick = onDelete,
                 modifier = Modifier.weight(1f)
             )
@@ -501,27 +506,30 @@ private fun SubscriptionCard(
     }
 }
 
-/** Flat text action used inside a subscription card (no nested surface). */
+/** Flat text action used inside a subscription card (no nested surface). Label in ink, icon tinted. */
 @Composable
 private fun SubActionChip(
     painter: Painter,
     label: String,
-    accent: Color,
+    iconTint: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .glassClickable(CircleShape, dark, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painter = painter,
-            contentDescription = label,
-            tint = accent,
+            contentDescription = null,
+            tint = iconTint,
             modifier = Modifier.size(17.dp)
         )
         Spacer(modifier = Modifier.size(6.dp))
@@ -529,8 +537,9 @@ private fun SubActionChip(
             text = label,
             fontSize = 12.5.sp,
             fontWeight = FontWeight.Bold,
-            color = accent,
-            maxLines = 1
+            color = pal.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

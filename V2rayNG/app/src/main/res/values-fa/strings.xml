@@ -38,7 +38,6 @@
     <string name="menu_item_import_config_manually_http">افزودن [HTTP]</string>
     <string name="menu_item_import_config_manually_trojan">افزودن [Trojan]</string>
     <string name="menu_item_import_config_manually_wireguard">افزودن [Wireguard]</string>
-    <string name="menu_item_import_config_manually_hysteria2">افزودن [Hysteria2]</string>
     <string name="confirm_delete_visible_profiles">آیا مطمئن هستید که می‌خواهید همه پروفایل‌های نمایش‌داده‌شده را حذف کنید؟</string>
     <string name="confirm_delete_duplicate_profiles">آیا مطمئن هستید که می‌خواهید همه پروفایل‌های تکراری نمایش‌داده‌شده را حذف کنید؟</string>
     <string name="confirm_delete_invalid_profiles">لطفاً ابتدا پروفایل‌ها را آزمایش کنید. آیا مطمئن هستید که می‌خواهید همه پروفایل‌های نامعتبر نمایش‌داده‌شده را حذف کنید؟</string>
@@ -116,11 +115,6 @@
     <string name="toast_malformed_josn">کانفیگ درست نیست</string>
     <string name="server_lab_request_host6">هاست (SNI) (اختیاری)</string>
     <string name="toast_action_not_allowed">این عمل ممنوع است</string>
-    <string name="server_obfs_password">رمز عبور obfs</string>
-    <string name="server_lab_port_hop">پورت پرش (درگاه سرور را بازنویسی می کند)</string>
-    <string name="server_lab_port_hop_interval">فاصله پورت پرش (ثانیه)</string>
-    <string name="server_lab_bandwidth_down">کاهش پهنای باند (واحد)</string>
-    <string name="server_lab_bandwidth_up">افزایش پهنای باند (واحد)</string>
     <string name="server_lab_xhttp_mode">حالت XHTTP</string>
     <string name="server_lab_xhttp_extra">خام JSON XHTTP Extra، قالب: { XHTTPObject }</string>
     <string name="server_lab_final_mask">finalMask raw JSON, format: { FinalMaskObject }</string>
@@ -293,10 +287,12 @@
     <string name="logcat_copy">کپی</string>
     <string name="logcat_clear">پاک کردن</string>
     <string name="logcat_share">اشتراک‌گذاری گزارش</string>
+    <string name="logcat_save">ذخیره به صورت txt</string>
     <string name="title_service_restart">راه‌اندازی مجدد خدمات</string>
     <string name="title_del_all_config">حذف تمام کانفیگ های گروه فعلی</string>
     <string name="title_del_duplicate_config">حذف کانفیگ های تکراری گروه فعلی</string>
     <string name="title_del_invalid_config">حذف کانفیگ های نامعتبر گروه فعلی (ابتدا آزمایش کنید)</string>
+    <string name="title_danger_zone">منطقه خطر</string>
     <string name="title_export_all">خروجی گرفتن کانفیگ های غیرسفارشی گروه فعلی در کلیپ ‌بورد</string>
     <string name="title_sub_setting">تنظیمات گروه‌ اشتراک</string>
     <string name="sub_setting_remarks">ملاحظات</string>
@@ -493,5 +489,16 @@
 
     <!-- =====================AmneziaWG/WireGuard===================== -->
     <string name="title_awg_tunnels">وایرگارد / AmneziaWG</string>
+
+    <string name="hero_connect">اتصال</string>
+    <string name="hero_disconnect">قطع اتصال</string>
+    <string name="hero_retry">تلاش مجدد</string>
+    <string name="xray_current_sub">اشتراک فعلی:</string>
+    <string name="hero_ready">آماده اتصال</string>
+    <string name="hero_auto_ready">خودکار بهترین سرور را انتخاب می‌کند</string>
+    <string name="hero_selected_server">سرور انتخاب‌شده</string>
+    <string name="hero_auto_best">خودکار · بهترین سرور موجود</string>
+    <string name="hero_connect_failed_title">اتصال برقرار نشد</string>
+    <string name="hero_connect_failed_subtitle">سرور را بررسی کنید و دوباره تلاش کنید</string>
 
 </resources>

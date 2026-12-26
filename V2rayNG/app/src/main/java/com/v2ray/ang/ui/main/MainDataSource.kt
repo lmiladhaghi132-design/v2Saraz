@@ -52,6 +52,8 @@ interface MainDataSource : Closeable {
     fun clearAllTestDelayResults(guids: List<String>)
     fun sortByTestResultsForSub(subId: String)
     fun getSubsList(): List<String>
+    /** Persists the display order of the real subscriptions (virtual "All" entry excluded). */
+    fun setSubsList(ids: List<String>)
 
     suspend fun importBatchConfig(
         server: String?,

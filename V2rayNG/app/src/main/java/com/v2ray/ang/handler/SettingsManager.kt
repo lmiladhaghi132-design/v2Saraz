@@ -51,7 +51,9 @@ object SettingsManager {
         //ensureDefaultSubscription()
         initRoutingRulesets(context)
         migrateServerListToSubscriptions()
-        migrateHysteria2PinSHA256()
+        migrateLeastPingProbeInterval()
+        // purgeRemovedConfigTypes() (Hysteria cleanup) is no longer run at startup: it decoded every stored
+        // profile on each start. The function is kept; call it manually if old Hysteria profiles ever need removing.
     }
 
     /**
@@ -305,6 +307,18 @@ object SettingsManager {
         return null
     }
 
+    /**
+     * Port currently in use, WITHOUT generating a new random one.
+     * Returns null when the port is dynamic and the core has not been started yet.
+     */
+    fun peekSocksPort(): Int? {
+        return if (IsDynamicSocksPort()) {
+            runtimeSocksPort
+        } else {
+            Utils.parseInt(MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_PORT), AppConfig.PORT_SOCKS.toInt())
+        }
+    }
+
     fun getSocksUsername(): String? {
         return MmkvManager.decodeSettingsString(AppConfig.PREF_SOCKS_USERNAME)?.trim()?.takeIf { it.isNotEmpty() }
     }
@@ -537,29 +551,36 @@ object SettingsManager {
         }
     }
 
-    private fun migrateHysteria2PinSHA256() {
-        // Check if migration has already been done
-        val migrationKey = "hysteria2_pin_sha256_migrated"
-        if (MmkvManager.decodeSettingsBool(migrationKey, false)) {
-            return
+    /**
+     * Move the old built-in leastPing probe default from 3m to 2s.
+     *
+     * Only the exact old default is migrated; a user who explicitly chose a
+     * different interval keeps that value.
+     */
+    private fun migrateLeastPingProbeInterval() {
+        val migrationKey = "least_ping_probe_interval_2s_migrated"
+        if (MmkvManager.decodeSettingsBool(migrationKey, false)) return
+
+        val current = MmkvManager.decodeSettingsString(AppConfig.PREF_OBSERVATORY_LEAST_PING_INTERVAL)
+        if (current == "3m") {
+            MmkvManager.encodeSettings(
+                AppConfig.PREF_OBSERVATORY_LEAST_PING_INTERVAL,
+                AppConfig.OBSERVATORY_LEAST_PING_INTERVAL
+            )
         }
-
-        val serverList = decodeAllServerList()
-
-        for (guid in serverList) {
-            val profile = decodeServerConfig(guid) ?: continue
-            if (profile.configType != EConfigType.HYSTERIA2) {
-                continue
-            }
-            if (profile.pinSHA256.isNullOrEmpty() || !profile.pinnedCA256.isNullOrEmpty()) {
-                continue
-            }
-            profile.pinnedCA256 = profile.pinSHA256
-            profile.pinSHA256 = null
-            MmkvManager.encodeServerConfig(guid, profile)
-        }
-
         MmkvManager.encodeSettings(migrationKey, true)
+    }
+
+    /**
+     * Hysteria / Hysteria2 are no longer supported: delete any profile of those types
+     * that is still stored (including ones brought back by a backup restore).
+     * Runs on every start; it is a single pass over the stored profile keys.
+     */
+    private fun purgeRemovedConfigTypes() {
+        val removed = MmkvManager.purgeRemovedConfigTypes()
+        if (removed > 0) {
+            LogUtil.i(AppConfig.TAG, "Removed $removed unsupported Hysteria profile(s)")
+        }
     }
 
     /**

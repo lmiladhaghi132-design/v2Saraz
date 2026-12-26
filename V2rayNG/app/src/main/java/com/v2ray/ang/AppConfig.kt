@@ -13,9 +13,6 @@ object AppConfig {
     const val WEBDAV_BACKUP_DIR = "backups"
     const val WEBDAV_BACKUP_FILE_NAME = "backup_ng.zip"
 
-    /** Legacy configuration keys. */
-    const val ANG_CONFIG = "ang_config"
-
     // Default subscription ID for ungrouped servers
     const val DEFAULT_SUBSCRIPTION_ID = "__default_subscription__"
 
@@ -38,7 +35,6 @@ object AppConfig {
     const val PREF_LOCAL_DNS_ENABLED = "pref_local_dns_enabled"
     const val PREF_FAKE_DNS_ENABLED = "pref_fake_dns_enabled"
     const val PREF_APPEND_HTTP_PROXY = "pref_append_http_proxy"
-    const val PREF_LOCAL_DNS_PORT = "pref_local_dns_port"
     const val PREF_VPN_DNS = "pref_vpn_dns"
     const val PREF_VPN_BYPASS_LAN = "pref_vpn_bypass_lan"
     const val PREF_VPN_INTERFACE_ADDRESS_CONFIG_INDEX = "pref_vpn_interface_address_config_index"
@@ -58,8 +54,6 @@ object AppConfig {
     const val PREF_AUTO_STRATEGY = "pref_auto_strategy"
     const val PREF_AUTO_STABLE_EXIT = "pref_auto_stable_exit"
     const val PREF_AUTO_CONFIG_JSON = "pref_auto_config_json"
-    /** Auto uses warm keep-alive probes (probeMode=WARM). Unset = WARM (default); false = legacy probes (Settings > Auto > "Legacy probes"). Read once per Auto session. */
-    const val PREF_AUTO_WARM_PROBE = "pref_auto_warm_probe"
     /** Max Auto members kept live in Core, as a string: "0" = all (default), else one of AutoGroupManager.ALLOWED_LIVE_LIMITS. */
     const val PREF_AUTO_LIVE_LIMIT = "pref_auto_live_limit"
     const val PREF_OBSERVATORY_LEAST_PING_INTERVAL = "pref_observatory_least_ping_interval"
@@ -180,10 +174,8 @@ object AppConfig {
     const val GEOIP_ONLY_CN_PRIVATE_URL = "$GITHUB_RAW_URL/Loyalsoldier/geoip/release/$GEOIP_ONLY_CN_PRIVATE_DAT"
 
     /** Ports and addresses for various services. */
-    const val PORT_LOCAL_DNS = "10853"
     const val PORT_SOCKS = "10808"
     const val WIREGUARD_LOCAL_ADDRESS_V4 = "172.16.0.2/32"
-    const val WIREGUARD_LOCAL_ADDRESS_V6 = "2606:4700:110:8f81:d551:a0:532e:a2b3/128"
     const val WIREGUARD_LOCAL_MTU = "1420"
     const val LOOPBACK = "127.0.0.1"
 
@@ -235,7 +227,6 @@ object AppConfig {
     const val VLESS = "vless://"
     const val TROJAN = "trojan://"
     const val WIREGUARD = "wireguard://"
-    const val TUIC = "tuic://"
     const val V2RAYNFMTS = "v2rayn://"
 
     /** Give a good name to this, IDK*/

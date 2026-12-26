@@ -8,14 +8,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import com.tencent.mmkv.MMKV
 import com.v2ray.ang.AppConfig.DEFAULT_SUBSCRIPTION_ID
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.AppConfig.PREF_IS_BOOTED
 import com.v2ray.ang.AppConfig.PREF_ROUTING_RULESET
 import com.v2ray.ang.dto.entities.AssetUrlCache
 import com.v2ray.ang.dto.entities.AssetUrlItem
 import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.dto.entities.PendingSubRouting
 import com.v2ray.ang.dto.entities.RulesetItem
 import com.v2ray.ang.dto.entities.ServerAffiliationInfo
-import com.v2ray.ang.dto.entities.ServerHealthRecord
+import com.v2ray.ang.core.auto.NodeSnapshot
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.dto.entities.WebDavConfig
@@ -33,10 +35,12 @@ object MmkvManager {
     private const val ID_PROFILE_FULL_CONFIG = "PROFILE_FULL_CONFIG"
     private const val ID_SERVER_RAW = "SERVER_RAW"
     private const val ID_SERVER_AFF = "SERVER_AFF"
-    private const val ID_SERVER_HEALTH = "SERVER_HEALTH"
+    private const val ID_SERVER_HEALTH = "SERVER_HEALTH" // legacy AutoEngine records, cleared on migration
+    private const val ID_AUTO_SNAPSHOT = "AUTO_NODE_SNAPSHOT"
     private const val ID_SUB = "SUB"
     private const val ID_ASSET = "ASSET"
     private const val ID_SETTING = "SETTING"
+    private const val ID_SUB_ROUTING_PENDING = "SUB_ROUTING_PENDING"
     private const val KEY_SELECTED_SERVER = "SELECTED_SERVER"
     private const val KEY_ANG_CONFIGS = "ANG_CONFIGS"
     private const val KEY_SUB_SERVER_PREFIX = "SUB_SERVERS_"
@@ -48,10 +52,11 @@ object MmkvManager {
     private val profileFullStorage by lazy { MMKV.mmkvWithID(ID_PROFILE_FULL_CONFIG, MMKV.MULTI_PROCESS_MODE) }
     private val serverRawStorage by lazy { MMKV.mmkvWithID(ID_SERVER_RAW, MMKV.MULTI_PROCESS_MODE) }
     private val serverAffStorage by lazy { MMKV.mmkvWithID(ID_SERVER_AFF, MMKV.MULTI_PROCESS_MODE) }
-    private val serverHealthStorage by lazy { MMKV.mmkvWithID(ID_SERVER_HEALTH, MMKV.MULTI_PROCESS_MODE) }
+    private val autoSnapshotStorage by lazy { MMKV.mmkvWithID(ID_AUTO_SNAPSHOT, MMKV.MULTI_PROCESS_MODE) }
     private val subStorage by lazy { MMKV.mmkvWithID(ID_SUB, MMKV.MULTI_PROCESS_MODE) }
     private val assetStorage by lazy { MMKV.mmkvWithID(ID_ASSET, MMKV.MULTI_PROCESS_MODE) }
     private val settingsStorage by lazy { MMKV.mmkvWithID(ID_SETTING, MMKV.MULTI_PROCESS_MODE) }
+    private val subRoutingPendingStorage by lazy { MMKV.mmkvWithID(ID_SUB_ROUTING_PENDING, MMKV.MULTI_PROCESS_MODE) }
 
     //endregion
 
@@ -157,7 +162,69 @@ object MmkvManager {
         if (json.isNullOrBlank()) {
             return null
         }
-        return JsonUtil.fromJsonSafe(json, ProfileItem::class.java)
+        val item = JsonUtil.fromJsonSafe(json, ProfileItem::class.java) ?: return null
+        // Gson leaves configType null when the stored name is no longer in EConfigType
+        // (e.g. a Hysteria profile restored from an old backup). Treat it as missing.
+        val type: EConfigType? = item.configType
+        if (type == null) return null
+        return item
+    }
+
+    // Config types that were removed from the app. Stored profiles of these types are deleted.
+    private val REMOVED_CONFIG_TYPE_REGEX =
+        Regex("\"configType\"\\s*:\\s*\"(HYSTERIA2|HYSTERIA)\"")
+
+    /**
+     * Deletes every stored profile whose config type has been removed from the app
+     * (Hysteria / Hysteria2), from all subscriptions, pins, selection and group references.
+     * Works on the raw JSON, because those profiles can no longer be decoded into [ProfileItem].
+     *
+     * @return the number of profiles removed.
+     */
+    fun purgeRemovedConfigTypes(): Int {
+        val keys = profileFullStorage.allKeys() ?: return 0
+        val doomed = keys.filterTo(mutableSetOf()) { guid ->
+            val json = profileFullStorage.decodeString(guid)
+            !json.isNullOrEmpty() && REMOVED_CONFIG_TYPE_REGEX.containsMatchIn(json)
+        }
+        if (doomed.isEmpty()) return 0
+
+        // Server lists of every subscription (and the default one)
+        val listIds = (decodeSubsList() + DEFAULT_SUBSCRIPTION_ID).distinct()
+        listIds.forEach { subId ->
+            val list = decodeServerList(subId)
+            if (list.removeAll(doomed)) encodeServerList(list, subId)
+        }
+
+        // Selection, pins and per-server data
+        if (getSelectServer() in doomed) mainStorage.remove(KEY_SELECTED_SERVER)
+        val pinned = decodePinnedServerGuids()
+        if (pinned.any { it in doomed }) encodePinnedServerGuids(pinned - doomed)
+        doomed.forEach { guid ->
+            profileFullStorage.remove(guid)
+            serverAffStorage.remove(guid)
+            serverRawStorage.remove(guid)
+            autoSnapshotStorage.remove(guid)
+        }
+
+        // Groups / proxy chains that listed a removed profile as a member
+        fun cleaned(csv: String?): String? {
+            if (csv.isNullOrBlank()) return csv
+            val parts = csv.split(",")
+            val kept = parts.filter { it.trim() !in doomed }
+            return if (kept.size == parts.size) csv else kept.joinToString(",")
+        }
+        profileFullStorage.allKeys()?.forEach { guid ->
+            val profile = decodeServerConfig(guid) ?: return@forEach
+            val members = cleaned(profile.policyGroupMemberGuids)
+            val chain = cleaned(profile.proxyChainProfiles)
+            if (members != profile.policyGroupMemberGuids || chain != profile.proxyChainProfiles) {
+                profile.policyGroupMemberGuids = members
+                profile.proxyChainProfiles = chain
+                profileFullStorage.encode(guid, JsonUtil.toJson(profile))
+            }
+        }
+        return doomed.size
     }
 
 
@@ -222,7 +289,7 @@ object MmkvManager {
         }
         profileFullStorage.remove(guid)
         serverAffStorage.remove(guid)
-        serverHealthStorage.remove(guid)
+        autoSnapshotStorage.remove(guid)
     }
 
     /**
@@ -241,7 +308,7 @@ object MmkvManager {
             }
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
-            serverHealthStorage.remove(guid)
+            autoSnapshotStorage.remove(guid)
         }
 
         serverList.clear()
@@ -270,7 +337,7 @@ object MmkvManager {
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
             serverRawStorage.remove(guid)
-            serverHealthStorage.remove(guid)
+            autoSnapshotStorage.remove(guid)
         }
     }
 
@@ -321,77 +388,29 @@ object MmkvManager {
     }
 
     /**
-     * Decodes the Auto Engine health record for one server.
-     * Returns null when no record has ever been written for this guid
-     * (i.e. the server has never been tested or connected to).
-     *
-     * @param guid The server GUID.
+     * Decodes the persisted Auto summary of one server (smoothed latency, jitter, loss, last
+     * seen), or null if none was ever stored. Lets a new session start from knowledge.
      */
-    fun decodeServerHealthRecord(guid: String): ServerHealthRecord? {
-        if (guid.isBlank()) {
-            return null
-        }
-        val json = serverHealthStorage.decodeString(guid)
-        if (json.isNullOrBlank()) {
-            return null
-        }
-        return JsonUtil.fromJsonSafe(json, ServerHealthRecord::class.java)
+    fun decodeAutoSnapshot(guid: String): NodeSnapshot? {
+        if (guid.isBlank()) return null
+        val json = autoSnapshotStorage.decodeString(guid)
+        if (json.isNullOrBlank()) return null
+        return JsonUtil.fromJsonSafe(json, NodeSnapshot::class.java)
     }
 
-    /**
-     * Persists the Auto Engine health record for one server. Callers should
-     * read-modify-write via [decodeServerHealthRecord] (or use
-     * [com.v2ray.ang.core.autoengine.HealthRecordUpdater], which returns a
-     * new record from an existing one) rather than constructing a record
-     * from scratch, or unrelated fields will be lost.
-     *
-     * @param guid The server GUID.
-     * @param record The health record to persist. [ServerHealthRecord.guid]
-     *   is overwritten with [guid] so the two never drift apart.
-     */
-    fun encodeServerHealthRecord(guid: String, record: ServerHealthRecord) {
-        if (guid.isBlank()) {
-            return
-        }
-        val toSave = if (record.guid == guid) record else record.copy(guid = guid)
-        serverHealthStorage.encode(guid, JsonUtil.toJson(toSave))
+    fun encodeAutoSnapshot(guid: String, snapshot: NodeSnapshot) {
+        if (guid.isBlank()) return
+        autoSnapshotStorage.encode(guid, JsonUtil.toJson(snapshot.copy(guid = guid)))
     }
 
-    /**
-     * Decodes health records for every guid that currently has one stored.
-     * Servers that were never tested simply have no entry here — callers
-     * ranking a candidate pool should treat a missing record as "unknown",
-     * not as "bad", and fall back to [ServerHealthRecord] defaults.
-     */
-    fun decodeAllServerHealthRecords(): Map<String, ServerHealthRecord> {
-        val keys = serverHealthStorage.allKeys() ?: return emptyMap()
-        val result = LinkedHashMap<String, ServerHealthRecord>(keys.size)
-        keys.forEach { guid ->
-            decodeServerHealthRecord(guid)?.let { result[guid] = it }
-        }
-        return result
+    /** Forget everything the Auto system has learned (servers themselves are untouched). */
+    fun clearAllAutoSnapshots() {
+        autoSnapshotStorage.clearAll()
     }
 
-    /**
-     * Removes the health record for one server, e.g. when the user manually
-     * asks the Auto Engine to "forget" a server's history.
-     *
-     * @param guid The server GUID.
-     */
-    fun removeServerHealthRecord(guid: String) {
-        if (guid.isBlank()) {
-            return
-        }
-        serverHealthStorage.remove(guid)
-    }
-
-    /**
-     * Removes all stored Auto Engine health records. Independent from
-     * server removal so it can be exposed as a standalone "reset auto
-     * engine learning" action without touching server configs themselves.
-     */
-    fun clearAllServerHealthRecords() {
-        serverHealthStorage.clearAll()
+    /** One-time removal of the records written by the previous AutoEngine (different schema). */
+    fun clearLegacyAutoEngineData() {
+        MMKV.mmkvWithID(ID_SERVER_HEALTH, MMKV.MULTI_PROCESS_MODE).clearAll()
     }
 
     /**
@@ -404,7 +423,7 @@ object MmkvManager {
         profileFullStorage.clearAll()
         serverAffStorage.clearAll()
         serverRawStorage.clearAll()
-        serverHealthStorage.clearAll()
+        autoSnapshotStorage.clearAll()
 
         decodeSubscriptions().forEach { sub ->
             encodeServerList(mutableListOf(), sub.guid)
@@ -508,6 +527,7 @@ object MmkvManager {
      */
     fun removeSubscription(subid: String) {
         subStorage.remove(subid)
+        removePendingSubRouting(subid)
         val subsList = decodeSubsList()
         subsList.remove(subid)
         encodeSubsList(subsList)
@@ -544,6 +564,25 @@ object MmkvManager {
     fun decodeSubscription(subscriptionId: String): SubscriptionItem? {
         val json = subStorage.decodeString(subscriptionId) ?: return null
         return JsonUtil.fromJsonSafe(json, SubscriptionItem::class.java)
+    }
+
+    /** Stores a provider routing that is waiting for the user's decision (one per subscription). */
+    fun encodePendingSubRouting(item: PendingSubRouting) {
+        subRoutingPendingStorage.encode(item.subId, JsonUtil.toJson(item))
+    }
+
+    fun decodePendingSubRouting(subId: String): PendingSubRouting? {
+        val json = subRoutingPendingStorage.decodeString(subId) ?: return null
+        return JsonUtil.fromJsonSafe(json, PendingSubRouting::class.java)
+    }
+
+    fun decodePendingSubRoutings(): List<PendingSubRouting> =
+        subRoutingPendingStorage.allKeys().orEmpty()
+            .mapNotNull { decodePendingSubRouting(it) }
+            .sortedBy { it.createdAt }
+
+    fun removePendingSubRouting(subId: String) {
+        subRoutingPendingStorage.remove(subId)
     }
 
     /**

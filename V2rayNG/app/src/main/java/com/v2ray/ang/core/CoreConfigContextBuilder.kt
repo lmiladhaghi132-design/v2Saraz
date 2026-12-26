@@ -43,10 +43,7 @@ object CoreConfigContextBuilder {
         }
 
         // Step 1: Resolve the main outbound (always tag = TAG_PROXY).
-        val primaryResolvedOutbound = resolveOutbound(AppConfig.TAG_PROXY, config) ?: run {
-            LogUtil.e(AppConfig.TAG, "Failed to resolve main outbound for '${config.remarks}'")
-            return null
-        }
+        val primaryResolvedOutbound = resolveOutbound(AppConfig.TAG_PROXY, config)
 
         // Step 2: Resolve all non-builtin routing outbound tags.
         val routingResolvedOutbounds = resolveRoutingOutbounds()
@@ -72,7 +69,7 @@ object CoreConfigContextBuilder {
      * Custom Tag profile be used anywhere a routing/fallback/policy-group
      * target can be used, the same as any other protocol type.
      */
-    private fun resolveOutbound(tag: String, profile: ProfileItem): CoreConfigContext.ResolvedOutbound? {
+    private fun resolveOutbound(tag: String, profile: ProfileItem): CoreConfigContext.ResolvedOutbound {
         val (resolvedProfiles, resolvedType) = when (profile.configType) {
             EConfigType.CUSTOM -> Pair(listOf(profile), CoreResolvedType.NORMAL)
 
@@ -129,10 +126,7 @@ object CoreConfigContextBuilder {
                             LogUtil.w(AppConfig.TAG, "Routing tag '$tag' has no matching profile — will fall back to proxy at routing time")
                             return@forEach
                         }
-                        val resolvedOutbound = resolveOutbound(tag, profile) ?: run {
-                            LogUtil.w(AppConfig.TAG, "Cannot resolve outbound for routing tag '$tag', skipping")
-                            return@forEach
-                        }
+                        val resolvedOutbound = resolveOutbound(tag, profile)
                         if (resolvedOutbound.resolvedProfiles.isEmpty()) {
                             LogUtil.w(AppConfig.TAG, "Routing outbound '$tag' resolved to empty list, skipping")
                             return@forEach
@@ -182,32 +176,18 @@ object CoreConfigContextBuilder {
                     // Legacy subscription/filter matching only applies when we
                     // fell back to the full scan; an explicit AutoEngine member
                     // list is authoritative on its own.
-                    if (usingExplicitMembers) {
-                        true
-                    } else {
-                        val subscriptionId = config.policyGroupSubscriptionId
-                        if (subscriptionId.isNullOrBlank()) {
-                            true
-                        } else {
-                            profile.subscriptionId == subscriptionId
-                        }
-                    }
+                    usingExplicitMembers ||
+                            config.policyGroupSubscriptionId.let { it.isNullOrBlank() || profile.subscriptionId == it }
                 }
                 .filter { profile ->
-                    if (usingExplicitMembers) {
-                        true
-                    } else {
-                        val filter = config.policyGroupFilter
-                        if (filter.isNullOrBlank()) {
-                            true
-                        } else {
-                            try {
-                                Regex(filter).containsMatchIn(profile.remarks)
-                            } catch (_: Exception) {
-                                profile.remarks.contains(filter)
+                    usingExplicitMembers ||
+                            config.policyGroupFilter.let { filter ->
+                                filter.isNullOrBlank() || try {
+                                    Regex(filter).containsMatchIn(profile.remarks)
+                                } catch (_: Exception) {
+                                    profile.remarks.contains(filter)
+                                }
                             }
-                        }
-                    }
                 }
                 .filter { it.server.isNotNullEmpty() }
                 .filter { Utils.isPureIpAddress(it.server!!) || Utils.isValidUrl(it.server!!) }

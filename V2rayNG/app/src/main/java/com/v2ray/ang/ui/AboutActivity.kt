@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -47,7 +46,7 @@ import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassDialogShape
 import com.v2ray.ang.ui.compose.SettingsMenuItem
-import com.v2ray.ang.ui.compose.colorFabActive
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassInkFaint
 import com.v2ray.ang.ui.compose.glassInkSoft
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
@@ -128,9 +127,9 @@ fun AboutScreen(onBackClick: () -> Unit) {
             title = {
                 Text(
                     text = stringResource(R.string.title_oss_license),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = currentGlassPalette().ink,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             },
             text = {
@@ -139,6 +138,7 @@ fun AboutScreen(onBackClick: () -> Unit) {
                         .fillMaxWidth()
                         .heightIn(min = 300.dp)
                         .clip(RoundedCornerShape(Glass.RadiusField))
+                        // Plate stays white: the bundled license HTML is authored for a white page.
                         .background(Color.White)
                 ) {
                     AndroidView(
@@ -155,7 +155,7 @@ fun AboutScreen(onBackClick: () -> Unit) {
                 TextButton(onClick = { showOssDialog = false }) {
                     Text(
                         text = stringResource(android.R.string.ok),
-                        color = colorFabActive,
+                        color = currentGlassPalette().navSelected,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -183,22 +183,22 @@ private fun AboutHeroCard(versionText: String, appIdText: String) {
                 modifier = Modifier
                     .size(58.dp)
                     .clip(RoundedCornerShape(Glass.RadiusCard))
-                    .background(colorFabActive.copy(alpha = 0.14f)),
+                    .background(currentGlassPalette().ink.copy(alpha = 0.06f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "V",
-                    color = colorFabActive,
+                    color = currentGlassPalette().navSelected,
                     fontSize = 26.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = stringResource(R.string.app_name),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = currentGlassPalette().ink,
                 fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(

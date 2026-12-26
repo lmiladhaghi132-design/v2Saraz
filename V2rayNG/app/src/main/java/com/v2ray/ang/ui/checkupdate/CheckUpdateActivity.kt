@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -45,7 +44,7 @@ import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassDialogShape
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
-import com.v2ray.ang.ui.compose.colorFabActive
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassInkFaint
 import com.v2ray.ang.ui.compose.glassInkSoft
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
@@ -131,9 +130,9 @@ fun CheckUpdateScreen(
                         R.string.update_new_version_found,
                         result.latestVersion ?: ""
                     ),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = currentGlassPalette().ink,
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             },
             text = {
@@ -150,7 +149,7 @@ fun CheckUpdateScreen(
                 }) {
                     Text(
                         text = stringResource(R.string.update_now),
-                        color = colorFabActive,
+                        color = currentGlassPalette().navSelected,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -185,22 +184,22 @@ private fun VersionHeroCard(versionText: String, appIdText: String) {
                 modifier = Modifier
                     .size(52.dp)
                     .clip(RoundedCornerShape(Glass.RadiusCard))
-                    .background(colorFabActive.copy(alpha = 0.14f)),
+                    .background(currentGlassPalette().ink.copy(alpha = 0.06f)),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "\u2191",
-                    color = colorFabActive,
+                    color = currentGlassPalette().navSelected,
                     fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = versionText,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = currentGlassPalette().ink,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -225,13 +224,13 @@ private fun GlassPrimaryButton(
             .fillMaxWidth()
             .height(50.dp)
             .clip(CircleShape)
-            .background(if (enabled) colorFabActive else colorFabActive.copy(alpha = 0.45f))
+            .background(if (enabled) currentGlassPalette().accent else currentGlassPalette().accent.copy(alpha = 0.45f))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = currentGlassPalette().onAccent,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )

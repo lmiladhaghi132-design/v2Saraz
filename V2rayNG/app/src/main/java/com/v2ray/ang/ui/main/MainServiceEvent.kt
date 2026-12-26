@@ -14,17 +14,12 @@ sealed class MainServiceEvent {
     data class MeasureConfigNotify(val progress: String) : MainServiceEvent()
     data class MeasureConfigFinish(val finishedCount: String?) : MainServiceEvent()
 
-    /**
-     * Cumulative proxy bytes for the current VPN session, since the connection started.
-     *
-     * [activeAutoMemberLabel] rides along on the same 1s tick (see CoreServiceManager's
-     * traffic monitor) since it's derived from the exact same per-tag stats read, at no
-     * extra cost: the remarks of whichever Auto/SMART policy-group member most recently
-     * carried real traffic, or null when not applicable (see MainUiState for details).
-     */
+    /** Cumulative proxy bytes for the current VPN session, since the connection started. */
     data class UsageUpdate(
         val totalDownloadBytes: Long,
-        val totalUploadBytes: Long,
-        val activeAutoMemberLabel: String? = null
+        val totalUploadBytes: Long
     ) : MainServiceEvent()
+
+    /** Full Auto status; null when Auto is not running. */
+    data class AutoStatusUpdate(val status: com.v2ray.ang.core.auto.runtime.AutoStatusUi?) : MainServiceEvent()
 }

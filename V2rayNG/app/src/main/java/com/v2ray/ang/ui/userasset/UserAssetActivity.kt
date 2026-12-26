@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.userasset
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -24,12 +25,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,13 +63,19 @@ import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
+import com.v2ray.ang.ui.compose.GlassDivider
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
 import com.v2ray.ang.ui.compose.SelectListDialog
-import com.v2ray.ang.ui.compose.glassInkFaint
-import com.v2ray.ang.ui.compose.glassIsLight
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
+import androidx.compose.ui.semantics.Role
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
@@ -85,7 +89,6 @@ import java.text.DateFormat
 import java.util.Date
 
 private val AssetRowShape = RoundedCornerShape(18.dp)
-private val AssetAccent = Color(0xFF2FB26A)
 
 class UserAssetActivity : HelperBaseComponentActivity() {
 
@@ -282,11 +285,11 @@ fun UserAssetScreen(
     var showAddMenu by remember { mutableStateOf(false) }
     var deleteTargetGuid by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -307,7 +310,7 @@ fun UserAssetScreen(
                             painter = painterResource(R.drawable.ic_cloud_download_24dp),
                             contentDescription = stringResource(R.string.menu_item_download_file),
                             onClick = onDownloadClick,
-                            tint = AssetAccent
+                            tint = pal.navSelected
                         )
                     }
                 }
@@ -355,31 +358,34 @@ fun UserAssetScreen(
     }
 
     if (showAddMenu) {
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showAddMenu = false },
-            sheetState = addSheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }
         ) {
-            GlassSheetTitle(text = stringResource(R.string.menu_item_add_asset))
-            GlassSheetItem(
-                title = stringResource(R.string.menu_item_add_file),
-                onClick = { showAddMenu = false; onAddFileClick() },
-                icon = painterResource(R.drawable.ic_add_24dp)
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.menu_item_add_url),
-                onClick = { showAddMenu = false; onAddUrlClick() },
-                icon = painterResource(R.drawable.ic_cloud_download_24dp)
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.menu_item_scan_qrcode),
-                onClick = { showAddMenu = false; onAddQrcodeClick() },
-                icon = painterResource(R.drawable.ic_scan_24dp)
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+            GlassSheetBody(title = stringResource(R.string.menu_item_add_asset)) {
+                GlassSheetGroup {
+                    GlassSheetItem(
+                        title = stringResource(R.string.menu_item_add_file),
+                        onClick = { showAddMenu = false; onAddFileClick() },
+                        icon = painterResource(R.drawable.ic_add_24dp)
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.menu_item_add_url),
+                        onClick = { showAddMenu = false; onAddUrlClick() },
+                        icon = painterResource(R.drawable.ic_cloud_download_24dp)
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.menu_item_scan_qrcode),
+                        onClick = { showAddMenu = false; onAddQrcodeClick() },
+                        icon = painterResource(R.drawable.ic_lg_qr_code_scanner_24dp)
+                    )
+                }
+            }
         }
     }
 
@@ -412,15 +418,14 @@ private fun UserAssetItem(
         stringResource(R.string.msg_file_not_found)
     }
     val showEditButton = item.assetUrl.locked != true && item.assetUrl.url != "file"
-    val isLight = glassIsLight()
+    val pal = currentGlassPalette()
     // A missing file is the one state worth shouting about on this screen, so the
     // accent strip turns red instead of green.
-    val stripColor = if (missing) MaterialTheme.colorScheme.error else AssetAccent
+    val stripColor = if (missing) pal.danger else pal.accent
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = AssetRowShape,
-        elevated = true
+        shape = AssetRowShape
     ) {
         Row(
             modifier = Modifier
@@ -441,7 +446,7 @@ private fun UserAssetItem(
                     text = item.assetUrl.remarks,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = pal.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -449,7 +454,7 @@ private fun UserAssetItem(
                 Text(
                     text = propertiesText,
                     fontSize = 12.sp,
-                    color = if (missing) MaterialTheme.colorScheme.error else glassInkFaint(),
+                    color = if (missing) pal.ink else pal.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -458,8 +463,7 @@ private fun UserAssetItem(
                 AssetActionButton(
                     iconRes = R.drawable.ic_edit_24dp,
                     contentDescription = stringResource(R.string.menu_item_edit_config),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    isLight = isLight,
+                    tint = pal.muted,
                     onClick = onEdit
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -467,39 +471,45 @@ private fun UserAssetItem(
             AssetActionButton(
                 iconRes = R.drawable.ic_delete_24dp,
                 contentDescription = stringResource(R.string.menu_item_del_config),
-                tint = MaterialTheme.colorScheme.error,
-                isLight = isLight,
+                tint = pal.danger,
                 onClick = onDeleteClick
             )
         }
     }
 }
 
-/** Compact tinted chip button, sized to sit comfortably inside a list row. */
+/** Flat icon chip (ink 6% fill) with a 48 dp touch target, sized to sit inside a list row. */
 @Composable
 private fun AssetActionButton(
     iconRes: Int,
     contentDescription: String,
     tint: Color,
-    isLight: Boolean,
     onClick: () -> Unit
 ) {
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (isLight) tint.copy(alpha = 0.10f) else tint.copy(alpha = 0.16f)
-            )
-            .clickable(onClick = onClick),
+            .size(48.dp)
+            .clip(shape)
+            .glassClickable(shape, dark, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(18.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(pal.ink.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 
@@ -511,11 +521,11 @@ private fun GeoSourceCard(
     onSelected: (String) -> Unit
 ) {
     var showDialog by remember { mutableStateOf(false) }
+    val pal = currentGlassPalette()
 
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = AssetRowShape,
-        elevated = true
+        shape = AssetRowShape
     ) {
         Row(
             modifier = Modifier
@@ -529,7 +539,7 @@ private fun GeoSourceCard(
                     text = title,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = pal.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -537,7 +547,7 @@ private fun GeoSourceCard(
                 Text(
                     text = value,
                     fontSize = 12.sp,
-                    color = glassInkFaint(),
+                    color = pal.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

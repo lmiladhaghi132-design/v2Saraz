@@ -1,10 +1,18 @@
 package com.v2ray.ang.ui.routing
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.glassSwitchColors
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,14 +30,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +70,10 @@ import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
+import com.v2ray.ang.ui.compose.GlassSheetIcons
+import com.v2ray.ang.ui.compose.GlassDivider
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
@@ -73,10 +81,6 @@ import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.SelectListDialog
 import com.v2ray.ang.ui.compose.SettingsListItem
 import com.v2ray.ang.ui.settings.SettingsFilter
-import com.v2ray.ang.ui.compose.colorConfigType
-import com.v2ray.ang.ui.compose.colorFabActive
-import com.v2ray.ang.ui.compose.glassInkFaint
-import com.v2ray.ang.ui.compose.glassIsLight
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
@@ -90,8 +94,7 @@ import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-private val RuleRowShape = RoundedCornerShape(18.dp)
-private val RuleAccent = Color(0xFF2FB26A)
+private val RuleRowShape = RoundedCornerShape(22.dp)
 
 /** Index of the most recently imported predefined ruleset. */
 private const val PREF_SELECTED_PREDEFINED_RULESET = "pref_selected_predefined_ruleset"
@@ -224,8 +227,8 @@ fun RoutingSettingScreen(
         PREF_SELECTED_PREDEFINED_RULESET,
         DEFAULT_PREDEFINED_RULESET_INDEX
     )
-    val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -246,7 +249,7 @@ fun RoutingSettingScreen(
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -307,7 +310,8 @@ fun RoutingSettingScreen(
                         entries = domainStrategies,
                         values = domainStrategies,
                         selectedValue = domainStrategy,
-                        onSelected = { onDomainStrategySelected(it) }
+                        onSelected = { onDomainStrategySelected(it) },
+                        titleWeight = FontWeight.SemiBold
                     )
                 }
                 item(key = "rules_header") {
@@ -348,7 +352,7 @@ fun RoutingSettingScreen(
                     Text(
                         text = if (persian) "\u0645\u0648\u0631\u062F\u06CC \u0628\u0627 \u0627\u06CC\u0646 \u0639\u0628\u0627\u0631\u062A \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F" else "No matching rule",
                         fontSize = 15.sp,
-                        color = glassInkFaint(),
+                        color = pal.muted,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -360,50 +364,54 @@ fun RoutingSettingScreen(
     }
 
     if (showMenu) {
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showMenu = false },
-            sheetState = menuSheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }
         ) {
-            GlassSheetTitle(
-                text = if (persian) "\u0645\u062F\u06CC\u0631\u06CC\u062A \u0642\u0648\u0627\u0646\u06CC\u0646" else "Manage rules"
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.routing_settings_import_predefined_rulesets),
-                glyph = "\u2699",
-                onClick = {
-                    showMenu = false
-                    showPresetDialog = true
+            GlassSheetBody(
+                title = if (persian) "\u0645\u062F\u06CC\u0631\u06CC\u062A \u0642\u0648\u0627\u0646\u06CC\u0646" else "Manage rules"
+            ) {
+                GlassSheetGroup {
+                    GlassSheetItem(
+                        title = stringResource(R.string.routing_settings_import_predefined_rulesets),
+                        icon = GlassSheetIcons.settings(),
+                        onClick = {
+                            showMenu = false
+                            showPresetDialog = true
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.routing_settings_import_rulesets_from_clipboard),
+                        icon = GlassSheetIcons.paste(),
+                        onClick = {
+                            showMenu = false
+                            onImportClipboard()
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.routing_settings_import_rulesets_from_qrcode),
+                        icon = painterResource(R.drawable.ic_lg_qr_code_scanner_24dp),
+                        onClick = {
+                            showMenu = false
+                            onImportQRcode()
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.routing_settings_export_rulesets_to_clipboard),
+                        icon = GlassSheetIcons.copy(),
+                        onClick = {
+                            showMenu = false
+                            onExportClipboard()
+                        }
+                    )
                 }
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.routing_settings_import_rulesets_from_clipboard),
-                glyph = "\u2398",
-                onClick = {
-                    showMenu = false
-                    onImportClipboard()
-                }
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.routing_settings_import_rulesets_from_qrcode),
-                icon = painterResource(R.drawable.ic_scan_24dp),
-                onClick = {
-                    showMenu = false
-                    onImportQRcode()
-                }
-            )
-            GlassSheetItem(
-                title = stringResource(R.string.routing_settings_export_rulesets_to_clipboard),
-                icon = painterResource(R.drawable.ic_share_24dp),
-                onClick = {
-                    showMenu = false
-                    onExportClipboard()
-                }
-            )
-            Spacer(Modifier.height(12.dp))
+            }
         }
     }
 
@@ -434,23 +442,22 @@ private fun RoutingRulesetItem(
     onEnabledChange: (Boolean) -> Unit
 ) {
     val isEnabled = ruleset.enabled ?: false
-    val isLight = glassIsLight()
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val persian = isPersianLocale()
     // A disabled rule still occupies a slot in the ordered chain, so it must stay
     // readable rather than being hidden. Dimming the text and draining the accent
     // strip communicates "inactive" without making the row hard to scan.
-    val stripeColor = when {
-        isEnabled -> RuleAccent
-        isLight -> Color(0xFFD8DAE0)
-        else -> Color(0xFF3A3F4A)
-    }
+    val stripeColor = if (isEnabled) pal.accent else pal.muted.copy(alpha = 0.35f)
     val titleAlpha = if (isEnabled) 1f else 0.55f
 
-    GlassCard(shape = RuleRowShape, elevated = true) {
+    GlassCard(shape = RuleRowShape) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RuleRowShape)
-                .clickable(onClick = onEdit)
+                .glassClickable(RuleRowShape, dark, role = Role.Button, onClick = onEdit)
+                .heightIn(min = 56.dp)
                 .padding(start = 0.dp, top = 0.dp, end = 12.dp, bottom = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -473,7 +480,7 @@ private fun RoutingRulesetItem(
                         text = ruleset.remarks ?: "",
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = titleAlpha),
+                        color = pal.ink.copy(alpha = titleAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -482,9 +489,9 @@ private fun RoutingRulesetItem(
                         Spacer(Modifier.width(6.dp))
                         Icon(
                             painter = painterResource(R.drawable.ic_lock_24dp),
-                            contentDescription = "Locked",
+                            contentDescription = if (persian) "قفل‌شده" else "Locked",
                             modifier = Modifier.size(14.dp),
-                            tint = glassInkFaint()
+                            tint = pal.muted
                         )
                     }
                 }
@@ -494,8 +501,8 @@ private fun RoutingRulesetItem(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = domainIpInfo,
-                        fontSize = 11.5.sp,
-                        color = glassInkFaint(),
+                        fontSize = 12.sp,
+                        color = pal.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -508,14 +515,16 @@ private fun RoutingRulesetItem(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(colorConfigType.copy(alpha = if (isLight) 0.12f else 0.22f))
+                            .background(pal.ink.copy(alpha = 0.06f))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = ruleset.outboundTag,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = colorConfigType
+                            color = pal.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -525,10 +534,7 @@ private fun RoutingRulesetItem(
                 checked = isEnabled,
                 onCheckedChange = onEnabledChange,
                 modifier = Modifier.scale(0.8f),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
-                    checkedTrackColor = colorFabActive
-                )
+                colors = glassSwitchColors()
             )
         }
     }

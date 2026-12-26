@@ -7,7 +7,7 @@ import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.CoreConfigManager
-import com.v2ray.ang.core.autoengine.AutoEngine
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.dto.SubscriptionUpdateResult
 import com.v2ray.ang.dto.UrlContentRequest
 import com.v2ray.ang.dto.UrlContentResponse
@@ -17,7 +17,6 @@ import com.v2ray.ang.dto.entities.SubscriptionItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.fmt.CustomFmt
-import com.v2ray.ang.fmt.Hysteria2Fmt
 import com.v2ray.ang.fmt.ShadowsocksFmt
 import com.v2ray.ang.fmt.SocksFmt
 import com.v2ray.ang.fmt.TrojanFmt
@@ -35,8 +34,6 @@ import kotlinx.coroutines.runBlocking
 
 object AngConfigManager {
 
-    private const val SMART_GROUP_REMARKS = "SMART"
-
     // Parser mapping for different config types (lazy initialized)
     private val configFmtParsers: Map<String, (String) -> ProfileItem?> by lazy {
         mapOf(
@@ -48,182 +45,37 @@ object AngConfigManager {
             EConfigType.TROJAN.protocolScheme to TrojanFmt::parse,
             EConfigType.VLESS.protocolScheme to VlessFmt::parse,
             EConfigType.WIREGUARD.protocolScheme to WireguardFmt::parse,
-            EConfigType.HYSTERIA2.protocolScheme to Hysteria2Fmt::parse,
-            AppConfig.HY2 to Hysteria2Fmt::parse,
             AppConfig.V2RAYNFMTS to V2rayNFmt::parse
         )
     }
 
     /**
-     * Creates or refreshes the pinned policy group for one subscription.
-     * Reads the user-selected strategy from MMKV (pref_smart_balancer_strategy).
-     * If SMART group is disabled (pref_smart_group_enabled = false), removes
-     * any existing SMART group for this subscription instead.
+     * (Re)builds the Auto group of one subscription (shown in the list as SMART). Cheap and
+     * network-free: membership is ranked from stored measurements; real probing happens in
+     * the Auto runtime while connected. See [AutoGroupManager].
      *
-     * @param autoSelection When null (the default), membership is left for
-     *   CoreConfigContextBuilder to resolve at build time the same way it
-     *   always has: every server under this subscription matching the empty
-     *   filter. When provided (only ever produced by
-     *   [com.v2ray.ang.core.autoengine.AutoEngine.selectCandidates]), the
-     *   group's membership and fallback are pinned to that pre-ranked
-     *   selection instead. Passing this is entirely additive — existing
-     *   callers that never pass it get byte-for-byte the same behavior as
-     *   before this parameter existed.
-     * @return true only when a new SMART config had to be created.
+     * @return true only when a new group had to be created.
      */
-    fun createOrUpdateSmartPolicyGroup(
-        subscriptionId: String,
-        subRemarks: String,
-        autoSelection: AutoEngine.Selection? = null
-    ): Boolean {
-        if (subscriptionId.isBlank()) return false
-
-        val enabled = MmkvManager.decodeSettingsBool("pref_smart_group_enabled", true)
-        if (!enabled) {
-            removeSmartPolicyGroup(subscriptionId)
-            return false
-        }
-
-        val strategyValue = MmkvManager.decodeSettingsString("pref_smart_balancer_strategy", "") ?: ""
-        val strategyLabel = when (strategyValue) {
-            "1" -> "Least Load"
-            "2" -> "Random"
-            "3" -> "Round Robin"
-            else -> "Least Ping"
-        }
-
-        val existingGuid = findSmartPolicyGroupGuid(subscriptionId)
-
-        val config = existingGuid?.let(MmkvManager::decodeServerConfig)
-            ?: ProfileItem.create(EConfigType.POLICYGROUP)
-
-        config.remarks = SMART_GROUP_REMARKS
-        config.policyGroupType = strategyValue
-        config.policyGroupSubscriptionId = subscriptionId
-        config.policyGroupFilter = ""
-        config.policyGroupTestOutbounds = true
-        config.subscriptionId = subscriptionId
-        config.description = "$strategyLabel - $subRemarks"
-
-        if (autoSelection != null && autoSelection.members.isNotEmpty()) {
-            config.policyGroupMemberGuids = autoSelection.members.joinToString(",")
-            // policyGroupFallbackTag is a server *remarks* string (resolved via
-            // SettingsManager.getServerViaRemarks), not a guid — translate here
-            // so AutoEngine itself never needs to know about that convention.
-            config.policyGroupFallbackTag = autoSelection.fallbackGuid
-                ?.let { MmkvManager.decodeServerConfig(it) }
-                ?.remarks
-                ?.takeIf { it.isNotBlank() }
-        } else {
-            // No fresh Auto Engine selection this round: fall back to the
-            // legacy "scan the whole subscription" resolution exactly as
-            // before, rather than pinning a possibly-stale member list.
-            config.policyGroupMemberGuids = null
-            config.policyGroupFallbackTag = null
-        }
-
-        val smartGuid = MmkvManager.encodeServerConfig(existingGuid.orEmpty(), config)
-        MmkvManager.pinServerConfig(smartGuid)
-
-        val created = existingGuid == null
-        LogUtil.i(
-            AppConfig.TAG,
-            "SMART group ${if (created) "created" else "updated"} ($strategyLabel) and pinned for $subRemarks" +
-                if (autoSelection != null) " [auto: ${autoSelection.members.size} members]" else ""
-        )
-        return created
-    }
+    fun refreshSmartPolicyGroup(subscriptionId: String, subRemarks: String): Boolean =
+        AutoGroupManager.refresh(subscriptionId, subRemarks)
 
     /**
-     * Runs the Auto Engine's multi-stage candidate selection for one
-     * subscription and pins the result as that subscription's SMART group.
-     *
-     * This is the intended entry point once Auto Mode is wired into the UI
-     * (settings toggle) and background refresh triggers — it is not yet
-     * called from anywhere in the app. Existing SMART creation call sites
-     * (subscription update, subscription import) are untouched by this step
-     * and keep using the legacy full-subscription-scan path via the
-     * [createOrUpdateSmartPolicyGroup] overload above; wiring them to this
-     * suspend entry point is a deliberate follow-up, not done here, since it
-     * would require those call sites' enclosing functions to become suspend
-     * as well and deserves its own review rather than riding along with this
-     * change.
-     *
-     * @return true only when a new SMART config had to be created.
+     * Rebuilds the Auto group of the subscription [subscriptionId] using its stored remarks.
+     * Call after anything that changes which servers a subscription holds (manual import,
+     * manual add / edit / delete of a server). A blank id means the default group.
      */
-    suspend fun runAutoEngineForSubscription(
-        context: Context,
-        subscriptionId: String,
-        subRemarks: String,
-        engineConfig: AutoEngine.Config = AutoEngine.Config()
-    ): Boolean {
-        val selection = AutoEngine.selectCandidates(context, subscriptionId, engineConfig)
-        return createOrUpdateSmartPolicyGroup(subscriptionId, subRemarks, autoSelection = selection)
+    fun refreshSmartPolicyGroupFor(subscriptionId: String?) {
+        // Servers outside any subscription belong to the default group.
+        val id = subscriptionId?.takeIf { it.isNotBlank() } ?: AppConfig.DEFAULT_SUBSCRIPTION_ID
+        val remarks = MmkvManager.decodeSubscription(id)?.remarks
+            ?: if (id == AppConfig.DEFAULT_SUBSCRIPTION_ID) "Default" else return
+        runCatching { refreshSmartPolicyGroup(id, remarks) }
+            .onFailure { LogUtil.e(AppConfig.TAG, "Failed to refresh Auto group for $id", it) }
     }
 
-    /**
-     * Single entry point subscription update/import use to (re)build a
-     * subscription's SMART/Auto group, so the "which path runs" decision
-     * lives in exactly one place. Branches on `pref_auto_engine_enabled`
-     * (surfaced in Settings as the "Auto" advanced toggle):
-     *  - off (default): behaves exactly as before this preference existed —
-     *    the legacy full-subscription-scan SMART group.
-     *  - on: runs AutoEngine's multi-stage candidate selection first and
-     *    pins its ranked result instead (see [runAutoEngineForSubscription]).
-     *
-     * [runAutoEngineForSubscription] is suspend (it does real, isolated
-     * network probing via RealPingWorkerService when its own health cache
-     * is stale); this function stays synchronous like its callers, which
-     * already block on subscription-fetch network I/O, so the suspend call
-     * is bridged with `runBlocking` here — the same bridging pattern already
-     * used elsewhere in this project for a sync function awaiting a
-     * coroutine (see CoreRootService.stopCoreLoop).
-     */
-    fun refreshSmartPolicyGroup(subscriptionId: String, subRemarks: String): Boolean {
-        val useAutoEngine = MmkvManager.decodeSettingsBool("pref_auto_engine_enabled", false)
-        if (!useAutoEngine) {
-            return createOrUpdateSmartPolicyGroup(subscriptionId, subRemarks)
-        }
-        return try {
-            runBlocking {
-                runAutoEngineForSubscription(AngApplication.application, subscriptionId, subRemarks)
-            }
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "AutoEngine selection failed, falling back to legacy SMART group", e)
-            createOrUpdateSmartPolicyGroup(subscriptionId, subRemarks)
-        }
-    }
-
-    /**
-     * Finds the guid of the pinned SMART/Auto policy group for one
-     * subscription, if one currently exists. Shared by every code path that
-     * needs to locate that profile (creation/removal above,
-     * [com.v2ray.ang.core.autoengine.AutoEngineSessionMonitor] below) so
-     * there is exactly one place that knows how SMART groups are located.
-     */
-    fun findSmartPolicyGroupGuid(subscriptionId: String): String? {
-        val candidateGuids = buildList {
-            addAll(MmkvManager.decodeServerList(subscriptionId))
-            addAll(MmkvManager.decodeServerList(""))
-        }.distinct()
-
-        return candidateGuids.firstOrNull { guid ->
-            val config = MmkvManager.decodeServerConfig(guid)
-            config != null &&
-                config.configType == EConfigType.POLICYGROUP &&
-                config.policyGroupSubscriptionId == subscriptionId
-        }
-    }
-
-    /**
-     * Removes the SMART policy group for a subscription when SMART is disabled.
-     */
-    private fun removeSmartPolicyGroup(subscriptionId: String) {
-        val smartGuid = findSmartPolicyGroupGuid(subscriptionId) ?: return
-
-        MmkvManager.removeServer(smartGuid)
-        LogUtil.i(AppConfig.TAG, "SMART group removed for subscription $subscriptionId")
-    }
+    /** Guid of the Auto group of one subscription, if it exists. */
+    fun findSmartPolicyGroupGuid(subscriptionId: String): String? =
+        AutoGroupManager.find(subscriptionId)
 
     /** Parses the standard subscription-userinfo response header. */
     private fun applySubscriptionUserInfo(subscription: SubscriptionItem, rawHeader: String?) {
@@ -384,7 +236,6 @@ object AngConfigManager {
                 EConfigType.VLESS -> VlessFmt.toUri(config)
                 EConfigType.TROJAN -> TrojanFmt.toUri(config)
                 EConfigType.WIREGUARD -> WireguardFmt.toUri(config)
-                EConfigType.HYSTERIA2 -> Hysteria2Fmt.toUri(config)
                 else -> {}
             }
         } catch (e: Exception) {
@@ -409,6 +260,11 @@ object AngConfigManager {
         if (count <= 0) {
             count = parseCustomConfigServer(server, subid, append)
         }
+
+        // Manually imported configs (clipboard / file / QR into a subscription group) must be
+        // reflected in that subscription's Auto group too; previously only URL-based
+        // subscription updates rebuilt it.
+        if (count > 0) refreshSmartPolicyGroupFor(subid)
 
         var countSub = parseBatchSubscription(server)
         if (countSub <= 0) {
@@ -830,6 +686,17 @@ object AngConfigManager {
                 applySubscriptionUserInfo(it.subscription, configResponse?.subscriptionUserInfo)
                 applyProviderUpdateInterval(it.subscription, configResponse?.profileUpdateInterval)
                 MmkvManager.encodeSubscription(it.guid, it.subscription)
+                // If the provider ships its own routing, park it and let the user choose
+                // between it and the app's current routing (never applied silently).
+                SubscriptionRouting.onSubscriptionUpdated(
+                    subId = it.guid,
+                    subscription = it.subscription,
+                    rawHeader = configResponse?.routing,
+                    routingEnable = configResponse?.routingEnable,
+                    autorouting = configResponse?.autorouting,
+                    body = configText,
+                    userAgent = userAgent
+                )
                 // Reschedule the periodic auto-update work now, in case the
                 // provider just advertised a new preferred interval via
                 // profile-update-interval (or the user's manual interval changed).
@@ -864,6 +731,7 @@ object AngConfigManager {
             aff != null && aff.testDelayMillis < 0L
         }
         MmkvManager.removeServers(invalidServers, subId)
+        refreshSmartPolicyGroupFor(subId)
     }
 
     /**

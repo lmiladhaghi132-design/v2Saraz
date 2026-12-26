@@ -1,9 +1,20 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.compose.isPersianLocale
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,12 +23,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
@@ -25,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,7 +52,6 @@ import com.v2ray.ang.ui.compose.GlassSheetHandle
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
-import com.v2ray.ang.ui.compose.colorPingRed
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 
 internal enum class ServerMenuAction(
@@ -63,50 +74,59 @@ internal fun serverMenuActions(
 }
 
 /**
- * Row used inside the Add/More bottom sheets: a small glyph badge plus a
- * label, matching the concept's `.sheet-item` (icon + text, red for
- * destructive actions).
+ * Row used inside the Add bottom sheet: flat card row (card fill + hairline, 22 dp radius) with a
+ * glyph and a label. Destructive rows tint only the icon; the label stays ink.
  */
 @Composable
-private fun SheetMenuItem(
+internal fun SheetMenuItem(
     @DrawableRes iconRes: Int,
     text: String,
     danger: Boolean = false,
     onClick: () -> Unit
 ) {
-    val contentColor = if (danger) colorPingRed else MaterialTheme.colorScheme.onSurface
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val shape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(vertical = 3.dp)
+            .clip(shape)
+            .background(pal.card)
+            .border(1.dp, pal.hairline, shape)
+            .glassClickable(shape, dark, role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = contentColor,
+            tint = if (danger) pal.danger else pal.ink,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(14.dp))
         Text(
             text = text,
             fontSize = 14.5.sp,
-            fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Medium,
-            color = contentColor,
+            fontWeight = FontWeight.SemiBold,
+            color = pal.ink,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
-/** Thin separator between sheet-item groups, matching `.sheet-divider`. */
+/** Separator between sheet-item groups: a hairline in the palette colour. */
 @Composable
 private fun SheetDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .height(1.dp)
+            .background(glassPalette(LocalDarkTheme.current).hairline)
     )
 }
 
@@ -114,7 +134,7 @@ private fun SheetDivider() {
 fun ImportMenuContent(
     onAction: (MainAction) -> Unit
 ) {
-    Column {
+    Column(Modifier.padding(horizontal = 16.dp)) {
         SheetMenuItem(R.drawable.ic_lg_qr_code_scanner_24dp, stringResource(R.string.menu_item_import_config_qrcode)) { onAction(MainAction.ImportQRcode) }
         SheetMenuItem(R.drawable.ic_lg_content_paste_24dp, stringResource(R.string.menu_item_import_config_clipboard)) { onAction(MainAction.ImportClipboard) }
         SheetMenuItem(R.drawable.ic_lg_folder_open_24dp, stringResource(R.string.menu_item_import_config_local)) { onAction(MainAction.ImportConfigLocal) }
@@ -129,29 +149,6 @@ fun ImportMenuContent(
         SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_http)) { onAction(MainAction.ImportManually(EConfigType.HTTP.value)) }
         SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_trojan)) { onAction(MainAction.ImportManually(EConfigType.TROJAN.value)) }
         SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_wireguard)) { onAction(MainAction.ImportManually(EConfigType.WIREGUARD.value)) }
-        SheetMenuItem(R.drawable.ic_lg_add_circle_outline_24dp, stringResource(R.string.menu_item_import_config_manually_hysteria2)) { onAction(MainAction.ImportManually(EConfigType.HYSTERIA2.value)) }
-    }
-}
-
-@Composable
-fun MoreMenuContent(
-    onAction: (MainAction) -> Unit,
-    onDelAllConfig: () -> Unit,
-    onDelDuplicateConfig: () -> Unit,
-    onDelInvalidConfig: () -> Unit
-) {
-    Column {
-        SheetMenuItem(R.drawable.ic_lg_restart_alt_24dp, stringResource(R.string.title_service_restart)) { onAction(MainAction.RestartService) }
-        SheetMenuItem(R.drawable.ic_delete_24dp, stringResource(R.string.title_del_all_config), danger = true, onClick = onDelAllConfig)
-        SheetMenuItem(R.drawable.ic_delete_24dp, stringResource(R.string.title_del_duplicate_config), danger = true, onClick = onDelDuplicateConfig)
-        SheetMenuItem(R.drawable.ic_delete_24dp, stringResource(R.string.title_del_invalid_config), danger = true, onClick = onDelInvalidConfig)
-        SheetDivider()
-        SheetMenuItem(R.drawable.ic_lg_content_copy_standard_24dp, stringResource(R.string.title_export_all)) { onAction(MainAction.ExportAll) }
-        SheetMenuItem(R.drawable.ic_lg_my_location_24dp, stringResource(R.string.title_locate_selected_config)) { onAction(MainAction.LocateSelectedServer) }
-        SheetMenuItem(R.drawable.ic_lg_sort_standard_24dp, stringResource(R.string.title_sort_by_test_results)) { onAction(MainAction.SortByTestResults) }
-        SheetMenuItem(R.drawable.ic_flash_on_24dp, stringResource(R.string.title_ping_all_server)) { onAction(MainAction.TestAllServers) }
-        SheetMenuItem(R.drawable.ic_lg_speed_24dp, stringResource(R.string.title_real_ping_all_server)) { onAction(MainAction.TestRealAllServers) }
-        SheetMenuItem(R.drawable.ic_lg_sync_standard_24dp, stringResource(R.string.title_sub_update)) { onAction(MainAction.UpdateSubscriptions) }
     }
 }
 
@@ -173,7 +170,7 @@ fun ShareMethodDialog(
 
     // Concept `.sheet`: rounded glass panel from the bottom with a grab handle,
     // a title, glyph + label rows and a red destructive row — not a dialog.
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = GlassSheetShape,
@@ -181,37 +178,46 @@ fun ShareMethodDialog(
         tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() }
     ) {
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 28.dp)) {
+        // Content wraps its height; GlassSheet already adds its own bottom inset.
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             if (profile.remarks.isNotBlank()) {
                 GlassSheetTitle(text = profile.remarks)
             }
-            menuActions.forEach { action ->
-                if (action == ServerMenuAction.Edit) {
-                    SheetDivider()
+            val cardShape = RoundedCornerShape(22.dp)
+            val cardPal = glassPalette(LocalDarkTheme.current)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(cardPal.card)
+                    .border(1.dp, cardPal.hairline, cardShape)
+            ) {
+                menuActions.forEachIndexed { index, action ->
+                    if (index > 0) InfoDivider()
+                    GlassSheetItem(
+                        title = stringResource(action.labelRes),
+                        icon = painterResource(
+                            when (action) {
+                                ServerMenuAction.ShareQRCode -> R.drawable.ic_lg_qr_code_scanner_24dp
+                                ServerMenuAction.ShareClipboard -> R.drawable.ic_lg_content_copy_standard_24dp
+                                ServerMenuAction.ShareFullContent -> R.drawable.ic_lg_description_standard_24dp
+                                ServerMenuAction.Edit -> R.drawable.ic_lg_edit_standard_24dp
+                                ServerMenuAction.Delete -> R.drawable.ic_delete_24dp
+                            }
+                        ),
+                        danger = action == ServerMenuAction.Delete,
+                        onClick = {
+                            onDismiss()
+                            when (action) {
+                                ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
+                                ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
+                                ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
+                                ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
+                                ServerMenuAction.Delete -> onRemove(guid)
+                            }
+                        }
+                    )
                 }
-                GlassSheetItem(
-                    title = stringResource(action.labelRes),
-                    icon = painterResource(
-                        when (action) {
-                            ServerMenuAction.ShareQRCode -> R.drawable.ic_lg_qr_code_scanner_24dp
-                            ServerMenuAction.ShareClipboard -> R.drawable.ic_lg_content_copy_standard_24dp
-                            ServerMenuAction.ShareFullContent -> R.drawable.ic_lg_description_standard_24dp
-                            ServerMenuAction.Edit -> R.drawable.ic_lg_edit_standard_24dp
-                            ServerMenuAction.Delete -> R.drawable.ic_delete_24dp
-                        }
-                    ),
-                    danger = action == ServerMenuAction.Delete,
-                    onClick = {
-                        onDismiss()
-                        when (action) {
-                            ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
-                            ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
-                            ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
-                            ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
-                            ServerMenuAction.Delete -> onRemove(guid)
-                        }
-                    }
-                )
             }
         }
     }
@@ -225,21 +231,24 @@ data class ConfigInfoData(
     val testDelayMillis: Long
 )
 
-/** Concept action pill used at the bottom of the config info sheet. */
+/** Action pill at the bottom of the config info sheet: filled = accent + onAccent, otherwise flat card + hairline. */
 @Composable
 private fun InfoSheetAction(
     label: String,
-    accent: androidx.compose.ui.graphics.Color,
     filled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
-            .background(if (filled) accent else accent.copy(alpha = 0.10f))
-            .clickable(onClick = onClick),
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(if (filled) pal.accent else pal.card)
+            .then(if (filled) Modifier else Modifier.border(1.dp, pal.hairline, shape))
+            .glassClickable(shape, dark, role = Role.Button, onClick = onClick),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -247,7 +256,7 @@ private fun InfoSheetAction(
             text = label,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = if (filled) androidx.compose.ui.graphics.Color.White else accent,
+            color = if (filled) pal.onAccent else pal.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -256,27 +265,42 @@ private fun InfoSheetAction(
 
 @Composable
 private fun InfoRow(label: String, value: String) {
+    val pal = glassPalette(LocalDarkTheme.current)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .padding(vertical = 10.dp),
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            fontSize = 13.sp,
+            color = pal.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.width(12.dp))
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
+            fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = pal.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+private fun InfoDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(glassPalette(LocalDarkTheme.current).hairline)
+    )
 }
 
 /**
@@ -293,7 +317,16 @@ fun ConfigInfoSheet(
     onEdit: () -> Unit = {}
 ) {
     val profile = data.profile
+    val persian = isPersianLocale()
+    fun t(en: String, fa: String) = if (persian) fa else en
+    val pal = glassPalette(LocalDarkTheme.current)
     val latency = data.testResult.trim().ifEmpty { "\u2014" }
+    val density = LocalDensity.current
+    val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    val availableSheetHeight = (windowHeightDp - safeTop - safeBottom - 20.dp).coerceAtLeast(0.dp)
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
     val protocol = remember(profile) {
         if (profile.configType.isComplexType()) {
             profile.configType.name
@@ -306,7 +339,7 @@ fun ConfigInfoSheet(
         }
     }
 
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = GlassSheetShape,
@@ -314,28 +347,42 @@ fun ConfigInfoSheet(
         tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() }
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Column(
+            Modifier
+                .heightIn(max = maxSheetHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 4.dp),
+        ) {
             Text(
                 profile.remarks,
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = pal.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            InfoRow("Address", profile.server?.takeIf { it.isNotBlank() } ?: "\u2014")
-            HorizontalDivider()
-            InfoRow("Port", profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014")
-            HorizontalDivider()
-            InfoRow("Protocol", protocol.ifBlank { "\u2014" })
-            HorizontalDivider()
-            InfoRow("Latency", latency)
-            HorizontalDivider()
-            InfoRow("Traffic", "\u2014 / \u221e")
-            HorizontalDivider()
-            InfoRow("Expires", "\u221e")
+            Spacer(Modifier.height(10.dp))
+            val cardShape = RoundedCornerShape(22.dp)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(pal.card)
+                    .border(1.dp, pal.hairline, cardShape)
+                    .padding(horizontal = 16.dp)
+            ) {
+                InfoRow(t("Address", "آدرس"), profile.server?.takeIf { it.isNotBlank() } ?: "\u2014")
+                InfoDivider()
+                InfoRow(t("Port", "پورت"), profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014")
+                InfoDivider()
+                InfoRow(t("Protocol", "پروتکل"), protocol.ifBlank { "\u2014" })
+                InfoDivider()
+                InfoRow(t("Latency", "تأخیر"), latency)
+                InfoDivider()
+                InfoRow(t("Traffic", "ترافیک"), "\u2014 / \u221e")
+                InfoDivider()
+                InfoRow(t("Expires", "انقضا"), "\u221e")
+            }
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -343,14 +390,12 @@ fun ConfigInfoSheet(
             ) {
                 InfoSheetAction(
                     label = stringResource(R.string.action_edit),
-                    accent = androidx.compose.ui.graphics.Color(0xFF2FB26A),
                     filled = true,
                     onClick = onEdit,
                     modifier = Modifier.weight(1f)
                 )
                 InfoSheetAction(
                     label = stringResource(android.R.string.cancel),
-                    accent = MaterialTheme.colorScheme.onSurfaceVariant,
                     filled = false,
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f)

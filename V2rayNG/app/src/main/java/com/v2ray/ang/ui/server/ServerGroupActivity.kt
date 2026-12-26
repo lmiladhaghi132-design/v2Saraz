@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -44,7 +43,8 @@ import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
-import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.FormSwitchRow
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 
@@ -244,9 +244,10 @@ fun ServerGroupScreen(
     val supportsObservatory = BalancerStrategyType.from(selectedType).supportsObservatory
     val scrollState = rememberScrollState()
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -259,7 +260,7 @@ fun ServerGroupScreen(
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = pal.danger,
                                 onClick = { showDeleteConfirm = true }
                             )
                         }
@@ -268,7 +269,7 @@ fun ServerGroupScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
-                            tint = ServerGroupAccent,
+                            tint = pal.navSelected,
                             onClick = {
                                 val typeIdx = typeEntries.indexOf(typeValue).coerceAtLeast(0)
                                 val subIdx = subDisplay.indexOf(subValue).coerceAtLeast(0)
@@ -310,7 +311,7 @@ fun ServerGroupScreen(
 
             if (supportsObservatory) {
                 GlassSectionLabel(text = if (persian) "تست و جایگزین" else "Testing")
-                SettingsSwitchItem(
+                FormSwitchRow(
                     title = stringResource(R.string.title_policy_group_test_outbounds),
                     checked = testOutbounds,
                     onCheckedChange = { testOutbounds = it }
@@ -338,4 +339,3 @@ fun ServerGroupScreen(
     }
 }
 
-private val ServerGroupAccent = Color(0xFF2FB26A)

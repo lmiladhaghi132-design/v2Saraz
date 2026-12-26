@@ -39,11 +39,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.jvm.Volatile
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.ProcessFinder
@@ -138,7 +139,7 @@ object CoreServiceManager {
             val protocol = ob.get("protocol")?.takeIf { it.isJsonPrimitive }?.asString?.lowercase()
             when (protocol) {
                 null, "blackhole", "dns", "loopback" -> Unit
-                "freedom" -> direct.add(tag)
+                AppConfig.PROTOCOL_FREEDOM -> direct.add(tag)
                 else -> proxy.add(tag)
             }
         }
@@ -320,7 +321,6 @@ object CoreServiceManager {
                     ?.let { content = it }
             }
             coreController.startLoop(content, tunFd)
-            started = isRunning()
             if (autoInfo != null) {
                 // Safe degradation: Auto remains observational/passive until the next real Core
                 // restart produces a working RoutingService. No isolated health Core is created.
@@ -588,7 +588,7 @@ object CoreServiceManager {
                 }
             }
 
-            var result = if (time >= 0) {
+            val result = if (time >= 0) {
                 service.getString(R.string.connection_test_available, time)
             } else {
                 service.getString(R.string.connection_test_error, errorStr)
@@ -632,7 +632,7 @@ object CoreServiceManager {
             while (isActive) {
                 try {
                     if (!isRunning()) {
-                        delay(500L)
+                        delay(500.milliseconds)
                         continue
                     }
 
@@ -696,7 +696,7 @@ object CoreServiceManager {
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "Traffic monitor error", e)
                 }
-                delay(if (screenIsOn) 1000L else 5000L)
+                delay(if (screenIsOn) 1.seconds else 5.seconds)
             }
         }
     }
@@ -836,7 +836,7 @@ object CoreServiceManager {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Restart service")
                     serviceControl.stopService()
                     Thread.sleep(500L)
-                    com.v2ray.ang.core.LauncherManager.startService(serviceControl.getService())
+                    LauncherManager.startService(serviceControl.getService())
                 }
 
                 AppConfig.MSG_MEASURE_DELAY -> {

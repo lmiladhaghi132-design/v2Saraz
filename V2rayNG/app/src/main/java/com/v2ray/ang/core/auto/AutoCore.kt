@@ -35,6 +35,20 @@ class AutoCore(
     private class PendingCause(var cause: PriorityCause, var at: Long)
     private val pendingCause = HashMap<String, PendingCause>()
 
+    /** WARM: nodes that already got their one immediate follow-up probe after a first cold sample (per session; cleared on start / network change). */
+    private val warmFollowUpDone = HashSet<String>()
+
+    /**
+     * WARM only: the active node has a cold sample but no warm one yet, so the card has nothing to show. Ask for ONE immediate
+     * priority probe (the prober makes it warm); reuses the existing priority mechanism, no schedule/budget/failover change.
+     */
+    private fun requestWarmFollowUp(guid: String, now: Long) {
+        if (!warmGates || guid != conn.bestNode) return
+        val m = nodes[guid]?.metrics ?: return
+        if (!m.hasCold() || m.hasWarmSamples() || !warmFollowUpDone.add(guid)) return
+        requestPriority(guid, PriorityCause.WAKE_ON_USE, now)
+    }
+
     /** Same as scheduler.requestPriority, plus the cause bookkeeping for the counters. Behavior is identical. */
     private fun requestPriority(guid: String, cause: PriorityCause, now: Long) {
         scheduler.requestPriority(guid, now)
@@ -98,6 +112,7 @@ class AutoCore(
         generation++
         phase = AutoPhase.DISCOVERING
         pendingCause.clear()
+        warmFollowUpDone.clear()
         screenOn = true
         powerSave = false
         disruptive = false
@@ -169,6 +184,7 @@ class AutoCore(
         scheduler.resetForGeneration()
         scheduler.refillBurst()
         passive.reset()
+        warmFollowUpDone.clear()
         probeOutcomes.clear()
         lastInstabilityAt = now
         policy.reset()
@@ -283,6 +299,7 @@ class AutoCore(
             net.record(r.guid, now, true, r.rttMs?.toDouble() ?: 0.0, baseline, signal)
             record(node.machine.onEvidence(true, m, now, false), m)
             if (failover.attempt?.verifying?.contains(r.guid) == true) failover.onCandidateVerified(r.guid)
+            if (!r.warm) requestWarmFollowUp(r.guid, now)
         } else {
             net.record(r.guid, now, false, 0.0, baseline, signal)
             if (evaluateNetwork(now)) onGlobalDegradation(now)
@@ -365,6 +382,7 @@ class AutoCore(
         if (p == null || p.guid != guid) return drive(now)
         if (ok) {
             conn.setBest(guid, now)
+            requestWarmFollowUp(guid, now)
             val ev = SwitchEvent(now, p.kind, p.from, guid, p.reason)
             lastSwitch = ev
             events.add(ev)
@@ -740,12 +758,15 @@ class AutoCore(
         val standby = pool.healthyRanked.firstOrNull { it.guid != best }?.guid
         // WARM: restored (seeded) numbers are history, not a measurement of this session: show "—" until the first live sample.
         val live = n?.metrics?.takeIf { !warmGates || it.liveSampleCount >= 1 }
+        // WARM: latency/jitter are shown only from a WARM sample of this session (a cold-chain RTT is not what the user feels);
+        // the cold-only fallback in NodeMetrics stays for internal ranking.
+        val shown = n?.metrics?.takeIf { !warmGates || it.hasWarmSamples() }
         return AutoStatus(
             phase = phase,
             currentGuid = best,
             currentState = n?.state,
-            latencyMs = live?.takeIf(NodeMetrics::hasRtt)?.ewmaRttMs?.toLong(),
-            jitterMs = live?.jitterMs?.toLong(),
+            latencyMs = shown?.takeIf(NodeMetrics::hasRtt)?.ewmaRttMs?.toLong(),
+            jitterMs = shown?.jitterMs?.toLong(),
             lossPercent = live?.lossRatio()?.times(100.0),
             health = grade,
             standbyGuid = standby,

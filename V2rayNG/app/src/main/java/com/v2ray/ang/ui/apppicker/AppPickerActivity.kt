@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.apppicker
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,7 +10,7 @@ import android.os.Bundle
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,12 +30,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +47,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,14 +60,20 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.AppInfo
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
-import com.v2ray.ang.ui.compose.GlassCard
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.rowSelectedFill
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
+import com.v2ray.ang.ui.compose.GlassSheetIcons
+import com.v2ray.ang.ui.compose.GlassDivider
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
-import com.v2ray.ang.ui.compose.glassInkFaint
-import com.v2ray.ang.ui.compose.glassIsLight
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import android.graphics.Canvas as AndroidCanvas
@@ -150,14 +158,15 @@ fun AppPickerScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(searchQuery) {
         onSearch(searchQuery)
     }
 
+    val pal = currentGlassPalette()
+
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -222,32 +231,33 @@ fun AppPickerScreen(
     }
 
     if (showMenu) {
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showMenu = false },
-            sheetState = menuSheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }
         ) {
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 28.dp)) {
-                GlassSheetTitle(text = title)
-                GlassSheetItem(
-                    title = stringResource(R.string.menu_item_select_all),
-                    glyph = "\u2713",
-                    onClick = { showMenu = false; onSelectAll() }
-                )
-                GlassSheetItem(
-                    title = stringResource(R.string.menu_item_invert_selection),
-                    glyph = "\u21C4",
-                    onClick = { showMenu = false; onInvertSelection() }
-                )
+            GlassSheetBody(title = title) {
+                GlassSheetGroup {
+                    GlassSheetItem(
+                        title = stringResource(R.string.menu_item_select_all),
+                        icon = GlassSheetIcons.selectAll(),
+                        onClick = { showMenu = false; onSelectAll() }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.menu_item_invert_selection),
+                        icon = GlassSheetIcons.invert(),
+                        onClick = { showMenu = false; onInvertSelection() }
+                    )
+                }
             }
         }
     }
 }
 
-/** .row-wrap plate for one selectable app. */
+/** Flat plate for one selectable app: card fill + hairline; selected = 1.5 dp accent border + 6% accent fill. */
 @Composable
 private fun PickerAppRow(
     appName: String,
@@ -256,61 +266,60 @@ private fun PickerAppRow(
     checked: Boolean,
     onToggle: () -> Unit
 ) {
-    val isLight = glassIsLight()
-    val selectedTint = if (isLight) Color(0xFFE6F7EE) else Color(0xFF17301F)
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
 
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = PickerRowShape,
-        elevated = true
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(PickerRowShape)
+            .background(pal.card)
+            .then(if (checked) Modifier.background(pal.rowSelectedFill()) else Modifier)
+            .border(if (checked) 1.5.dp else 1.dp, if (checked) pal.accent else pal.hairline, PickerRowShape)
+            .semantics { selected = checked }
+            .glassClickable(PickerRowShape, dark, role = Role.Checkbox) { onToggle() }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(PickerRowShape)
-                .background(if (checked) selectedTint.copy(alpha = 0.9f) else Color.Transparent)
-                .clickable { onToggle() }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .size(38.dp)
+                .clip(PickerIconShape)
+                .background(pal.ink.copy(alpha = 0.06f)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(PickerIconShape)
-                    .background(if (isLight) Color(0xFFF1F3F7) else Color(0xFF2E323B)),
-                contentAlignment = Alignment.Center
-            ) {
-                PickerAppIcon(icon = icon)
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = appName,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = packageName,
-                    fontSize = 11.5.sp,
-                    color = glassInkFaint(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { onToggle() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = Color(0xFF2FB26A),
-                    uncheckedColor = glassInkFaint(),
-                    checkmarkColor = Color.White
-                )
+            PickerAppIcon(icon = icon)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = appName,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = pal.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = packageName,
+                fontSize = 12.sp,
+                color = pal.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        // The row owns the click; the checkbox is display-only.
+        Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            colors = CheckboxDefaults.colors(
+                checkedColor = pal.accent,
+                uncheckedColor = pal.muted,
+                checkmarkColor = pal.onAccent
+            )
+        )
     }
 }
 
@@ -361,5 +370,5 @@ private fun pickerDrawableToBitmap(drawable: Drawable): Bitmap {
 
 // Hoisted: the picker list can hold hundreds of rows and these shapes are
 // identical for every one of them.
-private val PickerRowShape = RoundedCornerShape(18.dp)
+private val PickerRowShape = RoundedCornerShape(22.dp)
 private val PickerIconShape = RoundedCornerShape(11.dp)

@@ -178,7 +178,7 @@ class ProbeTrafficFilterTest {
 
     private fun simWithFlow(screenOff: Boolean, filter: Boolean = true, flowBps: Pair<Long, Long> = 2_000L to 20_000L, afterSampleMs: Long = 6_000): Triple<AutoSim, Long, Long> {
         // pre-3b wake rule (4 s even with the screen off): this helper documents the Step 3 filter, not the 3b screen-off rule
-        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, probeTrafficFilterEnabled = filter, wakeOnUseMinSampleAgeScreenOffMs = 4_000L)))
+        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, probeTrafficFilterEnabled = filter, wakeOnUseMinSampleAgeScreenOffMs = 4_000L)), warm = true)
         val ids = (0 until 12).map { "n$it" }
         ids.forEachIndexed { i, g -> sim.model(g, Models.ok(40L + i * 7)) }
         sim.start(ids, "n0")

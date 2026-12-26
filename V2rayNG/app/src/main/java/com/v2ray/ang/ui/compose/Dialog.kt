@@ -3,7 +3,7 @@ package com.v2ray.ang.ui.compose
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -39,42 +39,60 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
+import com.v2ray.ang.ui.glass.GlassTextMagnifier
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 
-/** Shared dialog title: 17sp ExtraBold ink, matching GlassScreenTitle weight. */
+/** Shared dialog title: 17sp Bold ink. */
 @Composable
 private fun GlassDialogTitle(text: String) {
     Text(
         text = text,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = currentGlassPalette().ink,
         fontSize = 17.sp,
-        fontWeight = FontWeight.ExtraBold
+        fontWeight = FontWeight.Bold
     )
 }
 
-/** Shared dialog action: green for confirm, faint ink for dismiss. */
+/**
+ * Shared dialog action: accent for the primary button, muted for dismiss, danger ONLY for a destructive
+ * confirm. (Accent text uses `navSelected`: the accent itself on dark, a darker green on light so it keeps 4.5:1.)
+ */
 @Composable
 private fun GlassDialogAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     accent: Boolean = true,
+    destructive: Boolean = false,
     leading: @Composable (() -> Unit)? = null
 ) {
-    TextButton(onClick = onClick, modifier = modifier) {
+    val pal = currentGlassPalette()
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
         if (leading != null) {
             leading()
             Spacer(Modifier.width(8.dp))
         }
         Text(
             text = text,
-            color = if (accent) colorFabActive else glassInkFaint(),
+            color = when {
+                destructive -> pal.danger
+                accent -> pal.navSelected
+                else -> pal.muted
+            },
             fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -87,7 +105,8 @@ fun ConfirmDialog(
     dismissText: String? = stringResource(android.R.string.cancel),
     confirmIcon: @Composable (() -> Unit)? = null,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    destructive: Boolean = false
 ) {
     val confirmFocusRequester = remember { FocusRequester() }
     val dismissFocusRequester = remember { FocusRequester() }
@@ -112,6 +131,7 @@ fun ConfirmDialog(
                 text = confirmText,
                 onClick = { onConfirm(); onDismiss() },
                 modifier = Modifier.focusRequester(confirmFocusRequester),
+                destructive = destructive,
                 leading = confirmIcon
             )
         },
@@ -127,7 +147,73 @@ fun ConfirmDialog(
         },
         shape = GlassDialogShape,
         tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor()
+        containerColor = glassSheetContainerColor(),
+        titleContentColor = currentGlassPalette().ink,
+        textContentColor = currentGlassPalette().muted
+    )
+}
+
+/**
+ * Two-choice dialog. Unlike [ConfirmDialog], tapping outside / pressing back only calls
+ * [onDismiss] ("decide later") and never counts as either choice.
+ */
+@Composable
+fun ChoiceDialog(
+    title: String,
+    message: String,
+    primaryText: String,
+    secondaryText: String,
+    onPrimary: () -> Unit,
+    onSecondary: () -> Unit,
+    onDismiss: () -> Unit,
+    /** While true a spinner with [loadingText] replaces the buttons, so the user knows to wait. */
+    loading: Boolean = false,
+    loadingText: String = ""
+) {
+    val pal = currentGlassPalette()
+    AlertDialog(
+        onDismissRequest = { if (!loading) onDismiss() },
+        title = { GlassDialogTitle(title) },
+        text = {
+            Column {
+                Text(
+                    text = message,
+                    color = glassInkSoft(),
+                    fontSize = 14.sp
+                )
+                if (loading) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = pal.accent
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Text(
+                            text = loadingText,
+                            color = glassInkSoft(),
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!loading) GlassDialogAction(text = primaryText, onClick = onPrimary)
+        },
+        dismissButton = {
+            if (!loading) GlassDialogAction(text = secondaryText, onClick = onSecondary, accent = false)
+        },
+        shape = GlassDialogShape,
+        tonalElevation = 0.dp,
+        containerColor = glassSheetContainerColor(),
+        titleContentColor = currentGlassPalette().ink,
+        textContentColor = currentGlassPalette().muted
     )
 }
 
@@ -144,12 +230,13 @@ fun DeleteConfirmDialog(
             Icon(
                 painter = painterResource(R.drawable.ic_delete_24dp),
                 contentDescription = null,
-                tint = colorFabActive,
+                tint = currentGlassPalette().danger,
                 modifier = Modifier.size(18.dp)
             )
         },
         onConfirm = onConfirm,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        destructive = true
     )
 }
 
@@ -180,24 +267,26 @@ fun InputDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 fields.forEachIndexed { index, field ->
-                    OutlinedTextField(
-                        value = field.value,
-                        onValueChange = { onFieldChange(index, it) },
-                        label = {
-                            Text(
-                                text = field.label,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        singleLine = field.singleLine,
-                        maxLines = if (field.singleLine) 1 else 5,
-                        visualTransformation = field.visualTransformation,
-                        keyboardOptions = field.keyboardOptions,
-                        shape = RoundedCornerShape(Glass.RadiusField),
-                        colors = glassFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    GlassTextMagnifier(Modifier.fillMaxWidth(), surface = glassSheetContainerColor()) {
+                        OutlinedTextField(
+                            value = field.value,
+                            onValueChange = { onFieldChange(index, it) },
+                            label = {
+                                Text(
+                                    text = field.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            singleLine = field.singleLine,
+                            maxLines = if (field.singleLine) 1 else 5,
+                            visualTransformation = field.visualTransformation,
+                            keyboardOptions = field.keyboardOptions,
+                            shape = RoundedCornerShape(Glass.RadiusField),
+                            colors = glassFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         },
@@ -209,7 +298,9 @@ fun InputDialog(
         },
         shape = GlassDialogShape,
         tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor()
+        containerColor = glassSheetContainerColor(),
+        titleContentColor = currentGlassPalette().ink,
+        textContentColor = currentGlassPalette().muted
     )
 }
 
@@ -227,6 +318,7 @@ fun QRCodeDialog(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(Glass.RadiusField))
+                    // QR plate stays white: scanners need dark modules on a light quiet zone in both themes.
                     .background(Color.White)
                     .padding(10.dp)
             ) {
@@ -247,7 +339,9 @@ fun QRCodeDialog(
         },
         shape = GlassDialogShape,
         tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor()
+        containerColor = glassSheetContainerColor(),
+        titleContentColor = currentGlassPalette().ink,
+        textContentColor = currentGlassPalette().muted
     )
 }
 
@@ -281,25 +375,35 @@ fun SelectListDialog(
                     contentType = { _, _ -> "select-row" }
                 ) { index, option ->
                     val isSelected = index == selectedIndex
+                    val dark = LocalDarkTheme.current
+                    val pal = glassPalette(dark)
+                    val rowShape = RoundedCornerShape(Glass.RadiusField)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(Glass.RadiusField))
-                            .background(
-                                if (isSelected) colorFabActive.copy(alpha = 0.12f)
-                                else Color.Transparent
+                            .clip(rowShape)
+                            .then(if (isSelected) Modifier.background(pal.rowSelectedFill(), rowShape) else Modifier)
+                            .border(
+                                if (isSelected) 1.5.dp else 1.dp,
+                                if (isSelected) pal.accent else pal.hairline,
+                                rowShape
                             )
-                            .clickable { onSelected(index, option) }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .semantics { selected = isSelected }
+                            .glassClickable(
+                                rowShape, dark,
+                                role = if (showRadio) Role.RadioButton else Role.Button
+                            ) { onSelected(index, option) }
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (showRadio) {
                             RadioButton(
                                 selected = isSelected,
-                                onClick = { onSelected(index, option) },
+                                onClick = null,
                                 colors = RadioButtonDefaults.colors(
-                                    selectedColor = colorFabActive,
-                                    unselectedColor = glassInkFaint()
+                                    selectedColor = pal.accent,
+                                    unselectedColor = pal.muted
                                 ),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -307,10 +411,11 @@ fun SelectListDialog(
                         }
                         Text(
                             text = option,
-                            color = if (isSelected) colorFabActive
-                            else MaterialTheme.colorScheme.onSurface,
+                            color = pal.ink,
                             fontSize = 15.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -326,6 +431,8 @@ fun SelectListDialog(
         },
         shape = GlassDialogShape,
         tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor()
+        containerColor = glassSheetContainerColor(),
+        titleContentColor = currentGlassPalette().ink,
+        textContentColor = currentGlassPalette().muted
     )
 }

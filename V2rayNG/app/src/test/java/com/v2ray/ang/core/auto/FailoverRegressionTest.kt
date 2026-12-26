@@ -37,8 +37,12 @@ class FailoverRegressionTest {
         assertEquals("A", a.action.from)
         assertEquals("same instant as the failure", run.beginAt, a.at)
         assertTrue(a.action.reason, a.action.reason.contains("fresh healthy standby"))
-        // no verification probe was needed
-        assertEquals(0, run.sim.probes.count { it.priority && it.guid == "B" })
+        // No failover-verification probe was needed. A separate WARM-mode follow-up probe
+        // may run after B becomes active; it is not part of failover verification.
+        assertEquals(
+            0L,
+            run.sim.core.counters.total.priorityProbesByCause[PriorityCause.FAILOVER_VERIFY.ordinal],
+        )
     }
 
     @Test

@@ -18,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -171,10 +173,14 @@ fun TaskerScreen(
                     ) {
                         RadioButton(
                             selected = selectedPosition.value == index,
-                            onClick = { selectedPosition.value = index }
+                            onClick = { selectedPosition.value = index },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = currentGlassPalette().accent,
+                                unselectedColor = currentGlassPalette().muted
+                            )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = remarks, style = MaterialTheme.typography.bodyLarge)
+                        Text(text = remarks, style = MaterialTheme.typography.bodyLarge, color = currentGlassPalette().ink)
                     }
                 }
             }

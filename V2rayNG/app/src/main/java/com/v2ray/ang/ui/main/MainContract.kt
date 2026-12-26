@@ -47,15 +47,8 @@ data class MainUiState(
     /** Cumulative proxy bytes since the current VPN connection started; 0 when not connected. */
     val totalDownloadBytes: Long = 0L,
     val totalUploadBytes: Long = 0L,
-    /**
-     * Best-effort label of the specific server an active Auto/SMART session
-     * is actually routing traffic through right now (e.g. "DE - Frankfurt
-     * #2"), so the UI can show the user what AUTO picked instead of just
-     * "Auto". Null when not connected, connected through a manual (non
-     * policy-group) config, or before the first byte of real traffic has
-     * been attributed to a member this session.
-     */
-    val activeAutoMemberLabel: String? = null
+    /** Live status of the Auto system (null when not running). */
+    val autoStatus: com.v2ray.ang.core.auto.runtime.AutoStatusUi? = null
 )
 
 /**

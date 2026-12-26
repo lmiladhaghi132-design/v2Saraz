@@ -1,11 +1,12 @@
 package com.v2ray.ang.ui.logcat
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,16 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,17 +45,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toast
+import com.v2ray.ang.extension.toastError
+import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassDivider
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
 import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import com.v2ray.ang.ui.compose.GlassSheetTitle
-import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.glassInkFaint
 import com.v2ray.ang.ui.compose.glassInkSoft
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
@@ -78,6 +77,27 @@ import java.util.Locale
 class LogcatActivity : BaseComponentActivity() {
     private val viewModel: LogcatViewModel by viewModels()
 
+    // Own launcher with text/plain so the system keeps the ".txt" extension
+    // (the shared FileChooserHelper is fixed to application/zip).
+    private val saveLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val logText = viewModel.filteredLogs.value.joinToString("\n")
+        lifecycleScope.launch(Dispatchers.IO) {
+            val ok = try {
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(logText.toByteArray(Charsets.UTF_8))
+                } != null
+            } catch (e: Exception) {
+                false
+            }
+            withContext(Dispatchers.Main) {
+                if (ok) toastSuccess(R.string.toast_success) else toastError(R.string.toast_failure)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
     }
@@ -87,8 +107,15 @@ class LogcatActivity : BaseComponentActivity() {
         LogcatScreen(
             viewModel = viewModel,
             onBackClick = { finish() },
-            onShareLogcat = { shareLogcat() }
+            onShareLogcat = { shareLogcat() },
+            onSaveLogcat = { saveLogcat() }
         )
+    }
+
+    /** Save the current (filtered) logcat to a .txt file; file name = date + hour + minute. */
+    private fun saveLogcat() {
+        val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())
+        saveLauncher.launch("$timestamp.txt")
     }
 
     private fun shareLogcat() {
@@ -146,7 +173,8 @@ class LogcatActivity : BaseComponentActivity() {
 fun LogcatScreen(
     viewModel: LogcatViewModel,
     onBackClick: () -> Unit,
-    onShareLogcat: () -> Unit
+    onShareLogcat: () -> Unit,
+    onSaveLogcat: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -158,10 +186,10 @@ fun LogcatScreen(
     var showMenu by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val pal = currentGlassPalette()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -189,8 +217,8 @@ fun LogcatScreen(
                             modifier = Modifier.padding(end = 8.dp)
                         )
                     }
-                    GlassGlyphButton(
-                        glyph = "\u22EF",
+                    GlassIconButton(
+                        painter = painterResource(R.drawable.ic_more_vert_24dp),
                         contentDescription = stringResource(R.string.title_logcat),
                         onClick = { showMenu = true },
                         modifier = Modifier.padding(end = 10.dp)
@@ -199,18 +227,13 @@ fun LogcatScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            GlassIconButton(
+                painter = painterResource(R.drawable.ic_restore_24dp),
+                contentDescription = stringResource(R.string.pull_down_to_refresh),
                 onClick = { viewModel.loadLogcat() },
-                shape = CircleShape,
-                containerColor = colorFabActive,
-                contentColor = Color.White
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_restore_24dp),
-                    contentDescription = stringResource(R.string.pull_down_to_refresh),
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+                tint = pal.navSelected,
+                size = 56.dp
+            )
         }
     ) { innerPadding ->
         LazyColumn(
@@ -238,42 +261,51 @@ fun LogcatScreen(
     }
 
     if (showMenu) {
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showMenu = false },
-            sheetState = sheetState,
             shape = GlassSheetShape,
             containerColor = glassSheetContainerColor(),
             dragHandle = { GlassSheetHandle() }
         ) {
-            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
-                GlassSheetTitle(text = stringResource(R.string.title_logcat))
-                GlassSheetItem(
-                    title = stringResource(R.string.logcat_copy),
-                    icon = painterResource(R.drawable.ic_copy),
-                    onClick = {
-                        showMenu = false
-                        viewModel.copyLogcat()
-                    }
-                )
-                GlassDivider()
-                GlassSheetItem(
-                    title = stringResource(R.string.logcat_share),
-                    icon = painterResource(R.drawable.ic_share_24dp),
-                    onClick = {
-                        showMenu = false
-                        onShareLogcat()
-                    }
-                )
-                GlassDivider()
-                GlassSheetItem(
-                    title = stringResource(R.string.logcat_clear),
-                    icon = painterResource(R.drawable.ic_delete_24dp),
-                    danger = true,
-                    onClick = {
-                        showMenu = false
-                        scope.launch(Dispatchers.IO) { viewModel.clearLogcat() }
-                    }
-                )
+            GlassSheetBody(title = stringResource(R.string.title_logcat)) {
+                GlassSheetGroup {
+                    GlassSheetItem(
+                        title = stringResource(R.string.logcat_copy),
+                        icon = painterResource(R.drawable.ic_copy),
+                        onClick = {
+                            showMenu = false
+                            viewModel.copyLogcat()
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.logcat_share),
+                        icon = painterResource(R.drawable.ic_share_24dp),
+                        onClick = {
+                            showMenu = false
+                            onShareLogcat()
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.logcat_save),
+                        icon = painterResource(R.drawable.ic_save_24dp),
+                        onClick = {
+                            showMenu = false
+                            onSaveLogcat()
+                        }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = stringResource(R.string.logcat_clear),
+                        icon = painterResource(R.drawable.ic_delete_24dp),
+                        danger = true,
+                        onClick = {
+                            showMenu = false
+                            scope.launch(Dispatchers.IO) { viewModel.clearLogcat() }
+                        }
+                    )
+                }
             }
         }
     }
@@ -302,8 +334,8 @@ private fun LogcatItem(log: String, onLongClick: () -> Unit) {
             if (tag.isNotEmpty()) {
                 Text(
                     text = tag,
-                    color = glassInkFaint(),
-                    fontSize = 11.5.sp,
+                    color = currentGlassPalette().muted,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -311,35 +343,11 @@ private fun LogcatItem(log: String, onLongClick: () -> Unit) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = content,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = currentGlassPalette().ink,
                     fontSize = 12.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
             }
         }
-    }
-}
-
-/** .icon-btn variant that renders a glyph instead of a drawable. */
-@Composable
-private fun GlassGlyphButton(
-    glyph: String,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .glassSurface(shape = CircleShape, strength = 0.7f)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = glyph,
-            color = glassInkSoft(),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }

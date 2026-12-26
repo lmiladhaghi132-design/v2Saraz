@@ -4,42 +4,16 @@
     "type": "APK",
     "kind": "Directory"
   },
-  "applicationId": "com.v2ray.ang.fdroid",
+  "applicationId": "com.v2saraz.ng.fdroid",
   "variantName": "fdroidRelease",
   "elements": [
     {
       "type": "UNIVERSAL",
       "filters": [],
       "attributes": [],
-      "versionCode": 5074200,
-      "versionName": "2.3.2",
-      "outputFile": "v2rayNG_2.3.2-fdroid_universal.apk"
-    },
-    {
-      "type": "ONE_OF_MANY",
-      "filters": [
-        {
-          "filterType": "ABI",
-          "value": "x86_64"
-        }
-      ],
-      "attributes": [],
-      "versionCode": 5074203,
-      "versionName": "2.3.2",
-      "outputFile": "v2rayNG_2.3.2-fdroid_x86_64.apk"
-    },
-    {
-      "type": "ONE_OF_MANY",
-      "filters": [
-        {
-          "filterType": "ABI",
-          "value": "x86"
-        }
-      ],
-      "attributes": [],
-      "versionCode": 5074204,
-      "versionName": "2.3.2",
-      "outputFile": "v2rayNG_2.3.2-fdroid_x86.apk"
+      "versionCode": 5000100,
+      "versionName": "3.0.0",
+      "outputFile": "v2rayNG_3.0.0-fdroid_universal.apk"
     },
     {
       "type": "ONE_OF_MANY",
@@ -50,22 +24,9 @@
         }
       ],
       "attributes": [],
-      "versionCode": 5074201,
-      "versionName": "2.3.2",
-      "outputFile": "v2rayNG_2.3.2-fdroid_arm64-v8a.apk"
-    },
-    {
-      "type": "ONE_OF_MANY",
-      "filters": [
-        {
-          "filterType": "ABI",
-          "value": "armeabi-v7a"
-        }
-      ],
-      "attributes": [],
-      "versionCode": 5074202,
-      "versionName": "2.3.2",
-      "outputFile": "v2rayNG_2.3.2-fdroid_armeabi-v7a.apk"
+      "versionCode": 5000101,
+      "versionName": "3.0.0",
+      "outputFile": "v2rayNG_3.0.0-fdroid_arm64-v8a.apk"
     }
   ],
   "elementType": "File",
@@ -74,22 +35,16 @@
       "minApi": 28,
       "maxApi": 30,
       "baselineProfiles": [
-        "baselineProfiles/1/v2rayNG_2.3.2-fdroid_universal.dm",
-        "baselineProfiles/1/v2rayNG_2.3.2-fdroid_x86_64.dm",
-        "baselineProfiles/1/v2rayNG_2.3.2-fdroid_x86.dm",
-        "baselineProfiles/1/v2rayNG_2.3.2-fdroid_arm64-v8a.dm",
-        "baselineProfiles/1/v2rayNG_2.3.2-fdroid_armeabi-v7a.dm"
+        "baselineProfiles/1/v2rayNG_3.0.0-fdroid_universal.dm",
+        "baselineProfiles/1/v2rayNG_3.0.0-fdroid_arm64-v8a.dm"
       ]
     },
     {
       "minApi": 31,
       "maxApi": 2147483647,
       "baselineProfiles": [
-        "baselineProfiles/0/v2rayNG_2.3.2-fdroid_universal.dm",
-        "baselineProfiles/0/v2rayNG_2.3.2-fdroid_x86_64.dm",
-        "baselineProfiles/0/v2rayNG_2.3.2-fdroid_x86.dm",
-        "baselineProfiles/0/v2rayNG_2.3.2-fdroid_arm64-v8a.dm",
-        "baselineProfiles/0/v2rayNG_2.3.2-fdroid_armeabi-v7a.dm"
+        "baselineProfiles/0/v2rayNG_3.0.0-fdroid_universal.dm",
+        "baselineProfiles/0/v2rayNG_3.0.0-fdroid_arm64-v8a.dm"
       ]
     }
   ],

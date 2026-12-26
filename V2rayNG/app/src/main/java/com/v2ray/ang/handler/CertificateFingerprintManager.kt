@@ -16,11 +16,7 @@ object CertificateFingerprintManager {
 
     fun fetchForManualFill(profile: ProfileItem): String? {
         val request = buildRequest(profile) ?: return null
-        val result = if (profile.configType == EConfigType.HYSTERIA2) {
-            fetch("quic", request) { Libv2ray.fetchQuicCertSha256(it) }
-        } else {
-            fetch("tls", request) { Libv2ray.fetchTlsCertSha256(it) }
-        }
+        val result = fetch("tls", request) { Libv2ray.fetchTlsCertSha256(it) }
 
         return result
             ?.takeIf { it.error.isBlank() }
@@ -43,7 +39,7 @@ object CertificateFingerprintManager {
     }
 
     private fun isFetchable(profile: ProfileItem): Boolean {
-        return profile.configType == EConfigType.HYSTERIA2 || profile.security == AppConfig.TLS
+        return profile.security == AppConfig.TLS
     }
 
     private fun fetch(

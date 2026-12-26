@@ -19,7 +19,9 @@ enum class BalancerStrategyType(
     LEAST_LOAD("leastLoad", "1", requiresBurstObservatory = true),
     RANDOM("random", "2", supportsObservatory = true),
     ROUND_ROBIN("roundRobin", "3", supportsObservatory = true),
-    LEAST_PING("leastPing", "", requiresObservatory = true); // default / else
+    // Auto/leastPing needs a real fallback so an observation outage does not
+    // collapse routing onto Xray's first outbound.
+    LEAST_PING("leastPing", "", requiresObservatory = true, supportsObservatory = true); // default / else
 
     companion object {
         fun from(policyGroupType: String?): BalancerStrategyType =

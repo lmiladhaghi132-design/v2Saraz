@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,26 +17,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.v2ray.ang.ui.glass.GlassPalette
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 
 /**
  * Liquid Glass design kit — the single source of truth for the app-wide
@@ -50,51 +61,40 @@ import androidx.compose.ui.unit.sp
  * every screen of the app, not just MainScreen.
  */
 object Glass {
-    val RadiusCard = 18.dp
+    val RadiusCard = 24.dp
     val RadiusField = 16.dp
     val RadiusChip = 10.dp
     val ItemGap = 10.dp
 }
 
+/** The palette for the current app theme (dark flag comes from [LocalDarkTheme]). */
 @Composable
-fun glassIsLight(): Boolean = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+fun currentGlassPalette(): GlassPalette = glassPalette(LocalDarkTheme.current)
 
-/** .ink-soft */
+/** Selected row fill: accent at 6% (same as XrayServerRow). Pair with a 1.5 dp accent border. */
+fun GlassPalette.rowSelectedFill(): Color = accent.copy(alpha = 0.06f)
+
 @Composable
-fun glassInkSoft(): Color = MaterialTheme.colorScheme.onSurfaceVariant
+fun glassIsLight(): Boolean = !LocalDarkTheme.current
 
-/** .ink-faint */
+/** .ink-soft: delegates to the palette's muted ink. */
 @Composable
-fun glassInkFaint(): Color = MaterialTheme.colorScheme.outline
+fun glassInkSoft(): Color = currentGlassPalette().muted
 
-/**
- * The ambient wash every screen sits on:
- * radial highlight at the top + vertical gradient, exactly like the concept
- * `body` background.
- */
+/** .ink-faint: delegates to the palette's muted ink. */
+@Composable
+fun glassInkFaint(): Color = currentGlassPalette().muted
+
+/** Flat solid screen background from the palette. No gradients. */
 @Composable
 fun AppBackdrop(modifier: Modifier = Modifier) {
-    val light = glassIsLight()
-    val top = if (light) Color(0xFFECEEF3) else Color(0xFF0F1117)
-    val bottom = if (light) Color(0xFFDFE2E9) else Color(0xFF161A22)
-    val glow = if (light) Color(0xFFF6F7FA) else Color(0xFF1B2130)
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(top, bottom)))
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(glow.copy(alpha = 0.9f), Color.Transparent),
-                    radius = 900f
-                )
-            )
-    )
+    val pal = currentGlassPalette()
+    Box(modifier = modifier.fillMaxSize().background(pal.background))
 }
 
 /**
- * Translucent glass body + rim light, the CSS equivalent of
- * `background:rgba(255,255,255,.5); border:1px solid rgba(255,255,255,.7)`.
+ * Flat card: palette card fill + hairline border. No shadow, no gradient.
+ * (Name kept so every existing screen picks up the new look. [elevated] and [strength] are ignored.)
  */
 @Composable
 fun Modifier.glassSurface(
@@ -103,38 +103,12 @@ fun Modifier.glassSurface(
     strength: Float = 1f,
     tint: Color = Color.Unspecified
 ): Modifier {
-    val light = glassIsLight()
-    // Every glass card in the app funnels through here, so the body colour and
-    // the rim gradient are cached instead of being rebuilt on each
-    // recomposition of each card.
-    val body = remember(light, strength, tint) {
-        when {
-            tint != Color.Unspecified -> tint
-            light -> Color.White.copy(alpha = (0.72f * strength).coerceIn(0f, 1f))
-            else -> Color.White.copy(alpha = (0.07f * strength).coerceIn(0f, 1f))
-        }
-    }
-    val rim = remember(light) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (light) 0.95f else 0.22f),
-                Color.White.copy(alpha = if (light) 0.45f else 0.08f)
-            )
-        )
-    }
-    var m: Modifier = this
-    if (elevated) {
-        m = m.shadow(
-            elevation = if (light) 8.dp else 10.dp,
-            shape = shape,
-            ambientColor = Color(0x14141E1E),
-            spotColor = Color(0x1A141E1E)
-        )
-    }
-    return m
+    val pal = currentGlassPalette()
+    val fill = if (tint != Color.Unspecified) tint else pal.card
+    return this
         .clip(shape)
-        .background(body)
-        .border(1.dp, rim, shape)
+        .background(fill)
+        .border(1.dp, pal.hairline, shape)
 }
 
 /** .row-wrap / generic glass container */
@@ -152,7 +126,7 @@ fun GlassCard(
     )
 }
 
-/** .icon-btn — 44dp translucent circle with rim light. Pass a smaller [size] for compact bars. */
+/** Header circle button: Prismal glass when a glass source is available, flat circle otherwise. */
 @Composable
 fun GlassIconButton(
     painter: Painter,
@@ -163,20 +137,32 @@ fun GlassIconButton(
     enabled: Boolean = true,
     size: Dp = 44.dp
 ) {
-    val resolved = if (tint == Color.Unspecified) glassInkSoft() else tint
-    Box(
-        modifier = modifier
-            .size(size)
-            .glassSurface(shape = CircleShape, strength = 0.7f)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    val pal = currentGlassPalette()
+    val resolved = if (tint == Color.Unspecified) pal.ink else tint
+    val glass = com.v2ray.ang.ui.glass.LocalLiquidGlass.current
+    val icon: @Composable () -> Unit = {
         Icon(
             painter = painter,
-            contentDescription = contentDescription,
+            contentDescription = null,
             tint = if (enabled) resolved else resolved.copy(alpha = 0.38f),
             modifier = Modifier.size(size * 20f / 44f)
         )
+    }
+    if (glass != null && com.v2ray.ang.ui.glass.isPrismalGlassSupported()) {
+        com.v2ray.ang.ui.glass.PrismalCircleButtonBase(
+            onClick = onClick, glass = glass,
+            modifier = modifier.semantics { if (contentDescription != null) this.contentDescription = contentDescription },
+            enabled = enabled, size = size, content = icon,
+        )
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .glassSurface(shape = CircleShape)
+                .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) { icon() }
     }
 }
 
@@ -186,9 +172,9 @@ fun GlassScreenTitle(text: String, modifier: Modifier = Modifier, fontSize: Text
     Text(
         text = text,
         modifier = modifier,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = currentGlassPalette().ink,
         fontSize = fontSize,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Bold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -200,8 +186,8 @@ fun GlassSectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         modifier = modifier.padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 8.dp),
-        color = glassInkFaint(),
-        fontSize = 11.5.sp,
+        color = currentGlassPalette().muted,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 0.5.sp
     )
@@ -210,20 +196,17 @@ fun GlassSectionLabel(text: String, modifier: Modifier = Modifier) {
 /** .sheet-divider — hairline between item groups. */
 @Composable
 fun GlassDivider(modifier: Modifier = Modifier) {
-    val light = glassIsLight()
+    val pal = currentGlassPalette()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp)
             .height(1.dp)
-            .background(
-                if (light) Color.Black.copy(alpha = 0.06f)
-                else Color.White.copy(alpha = 0.10f)
-            )
+            .background(pal.hairline)
     )
 }
 
-/** .sheet-item — glyph/icon + 600 weight label, optional danger colour. */
+/** .sheet-item - fixed 40 dp icon slot (24 dp icon), SemiBold ink label, >= 52 dp tall. Danger = red ICON only. */
 @Composable
 fun GlassSheetItem(
     title: String,
@@ -235,40 +218,36 @@ fun GlassSheetItem(
     enabled: Boolean = true,
     trailing: @Composable (() -> Unit)? = null
 ) {
-    val content = when {
-        danger -> MaterialTheme.colorScheme.error
-        enabled -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val pal = currentGlassPalette()
+    val content = if (enabled) pal.ink else pal.disabledInk
+    val iconTint = when {
+        danger -> pal.danger
+        enabled -> pal.ink
+        else -> pal.disabledInk
     }
-    val iconTint = if (danger) MaterialTheme.colorScheme.error else glassInkFaint()
+    val shape = RoundedCornerShape(14.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .clip(shape)
+            .glassClickable(shape, pal.dark, enabled = enabled, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 52.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        when {
-            icon != null -> {
-                Icon(
-                    painter = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(Modifier.width(14.dp))
-            }
-
-            glyph != null -> {
-                Text(
-                    text = glyph,
-                    color = iconTint,
-                    fontSize = 15.sp,
-                    modifier = Modifier.width(20.dp)
-                )
-                Spacer(Modifier.width(14.dp))
+        if (icon != null || glyph != null) {
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.CenterStart) {
+                if (icon != null) {
+                    Icon(
+                        painter = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else if (glyph != null) {
+                    Text(text = glyph, color = iconTint, fontSize = 20.sp)
+                }
             }
         }
         Text(
@@ -284,6 +263,46 @@ fun GlassSheetItem(
     }
 }
 
+/** One flat card (card fill + 1 dp hairline, 22 dp radius) that holds a group of [GlassSheetItem]s and [GlassDivider]s. */
+@Composable
+fun GlassSheetGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val pal = currentGlassPalette()
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(pal.card)
+            .border(1.dp, pal.hairline, shape),
+        content = content
+    )
+}
+
+/** Sheet body: title + content with the same 16 dp edge as the main-screen sheets. */
+@Composable
+fun GlassSheetBody(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        GlassSheetTitle(text = title, modifier = Modifier.padding(horizontal = 2.dp))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+    }
+}
+
+/** Vector icons for sheet rows that have no drawable resource (all 24 dp outlined, tinted by [GlassSheetItem]). */
+object GlassSheetIcons {
+    @Composable fun selectAll(): Painter = rememberVectorPainter(Icons.Outlined.SelectAll)
+    @Composable fun invert(): Painter = rememberVectorPainter(Icons.Outlined.SwapHoriz)
+    @Composable fun autoSelect(): Painter = rememberVectorPainter(Icons.Outlined.AutoAwesome)
+    @Composable fun paste(): Painter = rememberVectorPainter(Icons.Outlined.ContentPaste)
+    @Composable fun copy(): Painter = rememberVectorPainter(Icons.Outlined.ContentCopy)
+    @Composable fun settings(): Painter = rememberVectorPainter(Icons.Outlined.Settings)
+}
+
 /** .drawer-item — tinted icon chip + label. */
 @Composable
 fun GlassMenuRow(
@@ -296,7 +315,8 @@ fun GlassMenuRow(
     trailing: @Composable (() -> Unit)? = null,
     enabled: Boolean = true
 ) {
-    val tint = if (accent == Color.Unspecified) MaterialTheme.colorScheme.primary else accent
+    val pal = currentGlassPalette()
+    val tint = if (accent == Color.Unspecified) pal.accent else accent
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -325,8 +345,7 @@ fun GlassMenuRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                color = if (enabled) pal.ink else pal.disabledInk,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -336,7 +355,7 @@ fun GlassMenuRow(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    color = glassInkFaint(),
+                    color = pal.muted,
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -350,7 +369,7 @@ fun GlassMenuRow(
 /** .sheet-handle — grab bar for bottom sheets. */
 @Composable
 fun GlassSheetHandle(modifier: Modifier = Modifier) {
-    val light = glassIsLight()
+    val pal = currentGlassPalette()
     Box(
         modifier = modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
         contentAlignment = Alignment.Center
@@ -360,10 +379,7 @@ fun GlassSheetHandle(modifier: Modifier = Modifier) {
                 .width(36.dp)
                 .height(4.dp)
                 .clip(CircleShape)
-                .background(
-                    if (light) Color.Black.copy(alpha = 0.15f)
-                    else Color.White.copy(alpha = 0.22f)
-                )
+                .background(pal.ink.copy(alpha = 0.22f))
         )
     }
 }
@@ -374,19 +390,16 @@ fun GlassSheetTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp),
-        color = MaterialTheme.colorScheme.onSurface,
+        color = currentGlassPalette().ink,
         fontSize = 16.sp,
-        fontWeight = FontWeight.ExtraBold
+        fontWeight = FontWeight.Bold
     )
 }
 
-/** Container colour for ModalBottomSheet / dialogs so they read as glass. */
+/** Container colour for fallback sheets / dialogs: solid palette card. */
 @Composable
-fun glassSheetContainerColor(): Color {
-    val light = glassIsLight()
-    return if (light) Color.White.copy(alpha = 0.94f)
-    else MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
-}
+fun glassSheetContainerColor(): Color =
+    currentGlassPalette().card
 
-val GlassSheetShape: Shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-val GlassDialogShape: Shape = RoundedCornerShape(26.dp)
+val GlassSheetShape: Shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+val GlassDialogShape: Shape = RoundedCornerShape(24.dp)

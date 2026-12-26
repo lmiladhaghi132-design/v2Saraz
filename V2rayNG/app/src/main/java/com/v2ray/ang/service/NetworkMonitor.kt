@@ -27,6 +27,8 @@ class NetworkMonitor(
     private val connectivity: ConnectivityManager,
     private val onUnderlyingNetworksChanged: (Array<Network>?) -> Unit,
     private val onHandover: () -> Unit,
+    /** true = a usable upstream network is present, false = the last one was lost. */
+    private val onNetworkAvailability: (Boolean) -> Unit = {},
 ) {
     private companion object {
         const val HANDOVER_DEBOUNCE_MS = 1000L
@@ -58,6 +60,7 @@ class NetworkMonitor(
             val previous = upstream
             upstream = network
             onUnderlyingNetworksChanged(arrayOf(network))
+            onNetworkAvailability(true)
             if (previous != null && previous != network) {
                 scheduleHandover(network)
             }
@@ -70,6 +73,9 @@ class NetworkMonitor(
 
         override fun onLost(network: Network) {
             onUnderlyingNetworksChanged(null)
+            // Only the CURRENT upstream going away means offline; `upstream` is kept on purpose so the
+            // next network is still recognised as a handover.
+            if (upstream == network) onNetworkAvailability(false)
         }
     }
 

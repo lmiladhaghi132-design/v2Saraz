@@ -17,10 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
@@ -57,13 +55,14 @@ import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.isPersianLocale
+import com.v2ray.ang.ui.compose.FlatFab
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.reorderableDragHandle
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.util.UUID
 
-private val ProxyChainAccent = Color(0xFF2FB26A)
 private val ChainRowShape = RoundedCornerShape(18.dp)
 
 class ServerProxyChainActivity : BaseComponentActivity() {
@@ -232,9 +231,10 @@ fun ProxyChainScreen(
     }
 
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -247,7 +247,7 @@ fun ProxyChainScreen(
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = pal.danger,
                                 onClick = { showProfileDeleteConfirm = true }
                             )
                         }
@@ -256,7 +256,7 @@ fun ProxyChainScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
-                            tint = ProxyChainAccent,
+                            tint = pal.navSelected,
                             onClick = { onSave(remarks, members) }
                         )
                     }
@@ -264,10 +264,9 @@ fun ProxyChainScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                containerColor = ProxyChainAccent,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(20.dp),
+            FlatFab(
+                painter = painterResource(R.drawable.ic_add_24dp),
+                contentDescription = if (persian) "افزودن عضو" else "Add member",
                 onClick = {
                     members = members + ""
                     memberKeys = memberKeys + UUID.randomUUID().toString()
@@ -275,9 +274,7 @@ fun ProxyChainScreen(
                 modifier = Modifier
                     .offset(y = -20.dp)
                     .navigationBarsPadding()
-            ) {
-                Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = "Add member")
-            }
+            )
         }
     ) { innerPadding ->
         LazyColumn(
@@ -340,12 +337,12 @@ fun ProxyChainScreen(
                                     .padding(start = 8.dp, end = 2.dp)
                                     .size(26.dp)
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(ProxyChainAccent.copy(alpha = 0.14f)),
+                                    .background(pal.ink.copy(alpha = 0.06f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "${index + 1}",
-                                    color = ProxyChainAccent,
+                                    color = pal.ink,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )

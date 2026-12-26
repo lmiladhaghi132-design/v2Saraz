@@ -13,6 +13,8 @@ class AutoSim(
     val cfg: AutoConfig = AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0)),
     seed: Int = 1,
     private val applyOk: Boolean = true,
+    /** true = successful probes are answered as WARM samples (reused connection); default false = cold-only, as before. */
+    private val warm: Boolean = false,
 ) {
     /** What a node does when probed: how long the probe takes and how it ends. */
     data class Resp(val durationMs: Long, val rttMs: Long?, val failure: FailureKind?)
@@ -150,7 +152,7 @@ class AutoSim(
                     val r = (models[a.guid] ?: default).respond(a.guid, now, a.timeoutMs)
                     val done = now + r.durationMs
                     probes.add(ProbeRec(now, done, a.guid, a.priority, a.timeoutMs, r.failure == null, core.stateOf(a.guid) ?: NodeState.UNKNOWN))
-                    queue.add(Ev.ProbeDone(done, seq++, ProbeResult(a.guid, done, r.rttMs, r.failure, a.generation)))
+                    queue.add(Ev.ProbeDone(done, seq++, ProbeResult(a.guid, done, r.rttMs, r.failure, a.generation, warm = warm && r.failure == null)))
                 }
                 is AutoAction.ApplyBest -> {
                     applies.add(ApplyRec(now, a))

@@ -43,5 +43,15 @@ class AngApplication : Application() {
 
         // Initialize theme state from MMKV
         ThemeManager.refresh()
+
+        // "Reduce effects" (forces glass tier C) is persisted; GlassTokens only holds it in memory.
+        com.v2ray.ang.ui.glass.GlassTokens.reduceEffects =
+            com.v2ray.ang.handler.MmkvManager.decodeSettingsBool(AppConfig.PREF_REDUCE_EFFECTS, false)
+
+        // The previous AutoEngine stored records in a different schema; drop them once.
+        if (!com.v2ray.ang.handler.MmkvManager.decodeSettingsBool("pref_auto_legacy_cleared", false)) {
+            com.v2ray.ang.handler.MmkvManager.clearLegacyAutoEngineData()
+            com.v2ray.ang.handler.MmkvManager.encodeSettings("pref_auto_legacy_cleared", true)
+        }
     }
 }

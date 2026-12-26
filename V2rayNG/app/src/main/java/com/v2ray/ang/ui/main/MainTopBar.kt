@@ -1,23 +1,23 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,7 +37,7 @@ import com.v2ray.ang.ui.compose.GlassIconButton
  * The Add/More menus are real bottom sheets (not popup dropdowns) so they
  * match the concept's `.sheet` treatment: rounded top corners, items grouped
  * with thin dividers, destructive rows painted red. See [ImportMenuContent]
- * and [MoreMenuContent] in MainImportMenu.kt for the row content.
+ * in MainImportMenu.kt (the More sheet is [MoreActionsSheet]) for the row content.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,17 +58,16 @@ fun MainTopBar(
     // top bar claims noticeably less height without losing any action.
     compact: Boolean = false
 ) {
-    var showImportMenu by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
+    var showImportMenu by rememberSaveable { mutableStateOf(false) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
     val importSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val statusBarHeight = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val navBarHeight = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val density = LocalDensity.current
     val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Capped so a long sheet never fills the whole screen, matching the concept's 72vh cap.
-    val maxSheetHeight =
-        (screenHeightDp - statusBarHeight - navBarHeight - 20.dp) * 0.72f
+    val availableSheetHeight = (screenHeightDp - statusBarHeight - navBarHeight - 20.dp).coerceAtLeast(0.dp)
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val sheetContainerColor = if (isLight) Color.White.copy(alpha = 0.97f) else Color(0xFF1B1F27).copy(alpha = 0.97f)
     val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -137,7 +136,7 @@ fun MainTopBar(
     )
 
     if (showImportMenu) {
-        ModalBottomSheet(
+        GlassSheet(
             onDismissRequest = { showImportMenu = false },
             sheetState = importSheetState,
             shape = sheetShape,
@@ -161,29 +160,12 @@ fun MainTopBar(
     }
 
     if (showMenu) {
-        ModalBottomSheet(
-            onDismissRequest = { showMenu = false },
-            sheetState = moreSheetState,
-            shape = sheetShape,
-            containerColor = sheetContainerColor,
-            tonalElevation = 0.dp
-        ) {
-            Box(
-                Modifier
-                    .heightIn(max = maxSheetHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp)
-            ) {
-                MoreMenuContent(
-                    onAction = { action ->
-                        showMenu = false
-                        onAction(action)
-                    },
-                    onDelAllConfig = { showMenu = false; onDelAllConfig() },
-                    onDelDuplicateConfig = { showMenu = false; onDelDuplicateConfig() },
-                    onDelInvalidConfig = { showMenu = false; onDelInvalidConfig() }
-                )
-            }
-        }
+        MoreActionsSheet(
+            onDismiss = { showMenu = false },
+            onAction = onAction,
+            onDelAllConfig = onDelAllConfig,
+            onDelDuplicateConfig = onDelDuplicateConfig,
+            onDelInvalidConfig = onDelInvalidConfig
+        )
     }
 }

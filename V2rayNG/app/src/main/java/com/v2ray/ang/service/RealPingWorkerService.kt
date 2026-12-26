@@ -97,7 +97,6 @@ class RealPingWorkerService(
         // Complex profiles such as POLICYGROUP go directly through the generated
         // Xray speed-test configuration below.
         if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
             && config.configType != EConfigType.WIREGUARD
             && config.alpn?.startsWith("h3") != true
             && config.server.isNotNullEmpty()
@@ -134,7 +133,6 @@ class RealPingWorkerService(
         }
 
         if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
             && config.configType != EConfigType.WIREGUARD
             && !tcpTestAlpn.startsWith("h3", ignoreCase = true)
             && config.server.isNotNullEmpty()

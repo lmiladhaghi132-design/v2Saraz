@@ -78,7 +78,7 @@ import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.glassInkFaint
-import com.v2ray.ang.ui.compose.glassIsLight
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.QRCodeDecoder
 import java.util.concurrent.Executors
@@ -87,7 +87,6 @@ import android.util.Size as TargetSize
 
 private val qrReader = MultiFormatReader()
 
-private val ScanAccent = Color(0xFF2FB26A)
 
 class ScannerActivity : HelperBaseComponentActivity() {
 
@@ -183,7 +182,7 @@ fun ScannerScreen(
                                 else R.drawable.ic_scan_24dp
                             ),
                             contentDescription = if (isScanning) "stop scan" else "start scan",
-                            tint = if (isScanning) MaterialTheme.colorScheme.error else ScanAccent,
+                            tint = if (isScanning) currentGlassPalette().danger else currentGlassPalette().navSelected,
                             onClick = {
                                 if (isScanning) {
                                     if (torchEnabled) {
@@ -205,7 +204,7 @@ fun ScannerScreen(
                                     else R.drawable.ic_flash_off_24dp
                                 ),
                                 contentDescription = "Torch",
-                                tint = if (torchEnabled) ScanAccent else Color.Unspecified,
+                                tint = if (torchEnabled) currentGlassPalette().navSelected else Color.Unspecified,
                                 onClick = {
                                     torchEnabled = !torchEnabled
                                     cameraControl?.enableTorch(torchEnabled)
@@ -251,7 +250,7 @@ fun ScannerScreen(
 
 @Composable
 private fun ScannerIdlePlaceholder(onStartClick: () -> Unit) {
-    val isLight = glassIsLight()
+    val pal = currentGlassPalette()
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -274,22 +273,22 @@ private fun ScannerIdlePlaceholder(onStartClick: () -> Unit) {
                     modifier = Modifier
                         .size(84.dp)
                         .clip(CircleShape)
-                        .background(ScanAccent.copy(alpha = if (isLight) 0.12f else 0.18f)),
+                        .background(pal.ink.copy(alpha = 0.06f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_scan_24dp),
                         contentDescription = null,
                         modifier = Modifier.size(40.dp),
-                        tint = ScanAccent
+                        tint = pal.navSelected
                     )
                 }
                 Spacer(modifier = Modifier.height(18.dp))
                 Text(
                     text = stringResource(R.string.menu_item_scan_qrcode),
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    color = pal.ink,
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -303,13 +302,13 @@ private fun ScannerIdlePlaceholder(onStartClick: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(ScanAccent)
+                        .background(pal.accent)
                         .clickable { onStartClick() }
                         .padding(horizontal = 26.dp, vertical = 12.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.menu_item_scan_qrcode),
-                        color = Color.White,
+                        color = pal.onAccent,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -327,6 +326,7 @@ fun ScannerOverlay() {
     val windowRadius = 26.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val scanAccent = currentGlassPalette().accent
         Canvas(modifier = Modifier.fillMaxSize()) {
             val boxPx = scanBoxSize.toPx()
             val radiusPx = windowRadius.toPx()
@@ -349,7 +349,7 @@ fun ScannerOverlay() {
 
             fun bracket(start: Offset, end: Offset) {
                 drawLine(
-                    color = ScanAccent,
+                    color = scanAccent,
                     start = start,
                     end = end,
                     strokeWidth = strokePx,

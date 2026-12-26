@@ -14,10 +14,6 @@ import com.v2ray.ang.util.LogUtil
 object AutoPrefs {
 
     fun load(): AutoConfig {
-        // Probe mode: the Settings switch (key pref_auto_warm_probe: true = WARM, false = LEGACY) wins once the user has set it;
-        // while it is unset the advanced JSON "probeMode" applies, and without that the default (WARM).
-        val warmPref = MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_WARM_PROBE, false)
-        val warmPrefStored = warmPref == MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_WARM_PROBE, true)
         var cfg = AutoConfig(
             strategy = StrategyType.from(MmkvManager.decodeSettingsString(AppConfig.PREF_AUTO_STRATEGY, "balanced")),
             stableExit = MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_STABLE_EXIT, false),
@@ -31,9 +27,6 @@ object AutoPrefs {
                 LogUtil.w(AppConfig.TAG, "Auto: advanced config ignored (invalid JSON): ${e.message}")
                 cfg
             }
-        }
-        if (warmPrefStored) {
-            cfg = cfg.copy(health = cfg.health.copy(probeMode = if (warmPref) ProbeMode.WARM else ProbeMode.LEGACY))
         }
         return sanitize(cfg)
     }

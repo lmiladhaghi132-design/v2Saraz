@@ -3,7 +3,7 @@ package com.v2ray.ang.ui.awg
 import android.content.Intent
 import android.net.VpnService
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,21 +14,40 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.v2ray.ang.R
+import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.FlatFab
+import com.v2ray.ang.ui.compose.Glass
+import com.v2ray.ang.ui.compose.GlassSheetBody
+import com.v2ray.ang.ui.compose.GlassSheetGroup
+import com.v2ray.ang.ui.compose.GlassDivider
+import com.v2ray.ang.ui.compose.GlassSheetItem
+import com.v2ray.ang.ui.compose.GlassSheetTitle
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.glassSwitchColors
+import com.v2ray.ang.ui.compose.isPersianLocale
+import com.v2ray.ang.ui.compose.rowSelectedFill
+import com.v2ray.ang.ui.glass.GlassSheet
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.glass.glassPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.dto.entities.AwgTunnelProfile
 import com.v2ray.ang.extension.toastError
+import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.fmt.AwgConfFmt
 import com.v2ray.ang.handler.AwgTunnelManager
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
@@ -55,6 +75,23 @@ import org.amnezia.awg.backend.Tunnel
  */
 class AwgListActivity : HelperBaseComponentActivity() {
 
+    private fun exitAwgPage() {
+        getSharedPreferences("navigation_state", MODE_PRIVATE)
+            .edit()
+            .putBoolean(com.v2ray.ang.ui.main.MainActivity.KEY_AWG_PAGE_LOCKED, false)
+            .apply()
+        finish()
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                exitAwgPage()
+            }
+        })
+    }
+
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
@@ -65,7 +102,7 @@ class AwgListActivity : HelperBaseComponentActivity() {
     override fun ScreenContent() {
         AppTheme {
             AwgListScreen(
-                onBack = { finish() },
+                onBack = { exitAwgPage() },
                 onAdd = { openEditor(null) },
                 onEdit = { guid -> openEditor(guid) },
                 onImportFile = {
@@ -78,6 +115,14 @@ class AwgListActivity : HelperBaseComponentActivity() {
                 },
                 onImportQr = {
                     launchQRCodeScanner { result -> result?.let { importConf(it) } }
+                },
+                onImportClipboard = {
+                    val text = com.v2ray.ang.util.Utils.getClipboard(this)
+                    if (text.isBlank()) {
+                        toastError(com.v2ray.ang.R.string.toast_none_data_clipboard)
+                    } else {
+                        importConf(text)
+                    }
                 },
                 onEnsureVpnPermission = { onGranted ->
                     val intent = VpnService.prepare(this)
@@ -93,14 +138,7 @@ class AwgListActivity : HelperBaseComponentActivity() {
         editLauncher.launch(intent)
     }
 
-    private fun importConf(text: String) {
-        val profile = AwgConfFmt.fromConf(text)
-        if (profile == null) {
-            toastError(com.v2ray.ang.R.string.toast_config_file_invalid)
-            return
-        }
-        AwgTunnelManager.save(profile)
-    }
+    private fun importConf(text: String) = importAwgConf(this, text)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,33 +149,26 @@ private fun AwgListScreen(
     onEdit: (String) -> Unit,
     onImportFile: () -> Unit,
     onImportQr: () -> Unit,
+    onImportClipboard: () -> Unit,
     onEnsureVpnPermission: (onGranted: () -> Unit) -> Unit,
 ) {
+    val persian = isPersianLocale()
+    fun t(en: String, fa: String) = if (persian) fa else en
+    val pal = currentGlassPalette()
     val tunnels by AwgTunnelManager.tunnels.collectAsState(initial = AwgTunnelManager.list())
     var addMenuOpen by remember { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = pal.background,
         topBar = {
-            TopAppBar(
-                title = { Text("WireGuard / AmneziaWG") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = null)
-                    }
-                }
-            )
+            AppTopBar(title = "WireGuard / AmneziaWG", onBackClick = onBack)
         },
         floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End) {
-                FloatingActionButton(onClick = { addMenuOpen = true }) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                }
-                DropdownMenu(expanded = addMenuOpen, onDismissRequest = { addMenuOpen = false }) {
-                    DropdownMenuItem(text = { Text("New tunnel") }, onClick = { addMenuOpen = false; onAdd() })
-                    DropdownMenuItem(text = { Text("Import from file (.conf)") }, onClick = { addMenuOpen = false; onImportFile() })
-                    DropdownMenuItem(text = { Text("Scan QR code") }, onClick = { addMenuOpen = false; onImportQr() })
-                }
-            }
+            FlatFab(
+                painter = painterResource(R.drawable.ic_add_24dp),
+                contentDescription = t("Add tunnel", "افزودن تونل"),
+                onClick = { addMenuOpen = true }
+            )
         }
     ) { padding ->
         if (tunnels.isEmpty()) {
@@ -148,15 +179,56 @@ private fun AwgListScreen(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("No tunnels yet — tap + to add one")
+                Text(
+                    text = t("No tunnels yet — tap + to add one", "هنوز تونلی وجود ندارد — برای افزودن + را بزنید"),
+                    color = pal.muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                )
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)
+            ) {
                 items(tunnels, key = { it.guid }) { profile ->
                     AwgTunnelRow(
                         profile = profile,
                         onClick = { onEdit(profile.guid) },
                         onEnsureVpnPermission = onEnsureVpnPermission,
+                    )
+                }
+            }
+        }
+    }
+
+    if (addMenuOpen) {
+        GlassSheet(onDismissRequest = { addMenuOpen = false }) {
+            GlassSheetBody(title = t("Add tunnel", "افزودن تونل")) {
+                GlassSheetGroup {
+                    GlassSheetItem(
+                        title = t("New tunnel", "تونل جدید"),
+                        icon = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
+                        onClick = { addMenuOpen = false; onAdd() }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = t("Paste from clipboard", "چسباندن از کلیپ‌بورد"),
+                        icon = painterResource(R.drawable.ic_lg_content_paste_24dp),
+                        onClick = { addMenuOpen = false; onImportClipboard() }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = t("Import from file (.conf)", "وارد کردن از فایل (.conf)"),
+                        icon = painterResource(R.drawable.ic_lg_folder_open_24dp),
+                        onClick = { addMenuOpen = false; onImportFile() }
+                    )
+                    GlassDivider()
+                    GlassSheetItem(
+                        title = t("Scan QR code", "اسکن کد QR"),
+                        icon = painterResource(R.drawable.ic_lg_qr_code_scanner_24dp),
+                        onClick = { addMenuOpen = false; onImportQr() }
                     )
                 }
             }
@@ -172,57 +244,75 @@ private fun AwgTunnelRow(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val persian = isPersianLocale()
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
     val state by AwgTunnelManager.stateFlow(profile).collectAsState()
     val isUp = state == Tunnel.State.UP
     // This library version's Tunnel.State only has DOWN/UP (no TOGGLE), so
     // "busy while connecting/disconnecting" is tracked locally instead.
     var isBusy by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Glass.RadiusCard)
 
-    Card(
+    // Flat card row: card fill + hairline (accent border + 6% fill while the tunnel is up).
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(shape)
+            .then(if (isUp) Modifier.background(pal.card).background(pal.rowSelectedFill()) else Modifier.background(pal.card))
+            .border(if (isUp) 1.5.dp else 1.dp, if (isUp) pal.accent else pal.hairline, shape)
+            .glassClickable(shape, dark, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(profile.name.ifBlank { "(unnamed)" }, style = MaterialTheme.typography.titleMedium)
-                Text(profile.displaySubtitle(), style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = isUp,
-                enabled = !isBusy,
-                onCheckedChange = { checked ->
-                    if (checked) {
-                        onEnsureVpnPermission {
-                            scope.launch {
-                                isBusy = true
-                                try {
-                                    val err = AwgTunnelManager.connect(context, profile.guid)
-                                    if (err != null) context.toastError(err)
-                                } finally {
-                                    isBusy = false
-                                }
-                            }
-                        }
-                    } else {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = profile.name.ifBlank { if (persian) "(بدون نام)" else "(unnamed)" },
+                color = pal.ink,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = profile.displaySubtitle(),
+                color = pal.muted,
+                fontSize = 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = isUp,
+            enabled = !isBusy,
+            colors = glassSwitchColors(),
+            onCheckedChange = { checked ->
+                if (checked) {
+                    onEnsureVpnPermission {
                         scope.launch {
                             isBusy = true
                             try {
-                                AwgTunnelManager.disconnect(context, profile.guid)
+                                val err = AwgTunnelManager.connect(context, profile.guid)
+                                if (err != null) context.toastError(err)
                             } finally {
                                 isBusy = false
                             }
                         }
                     }
+                } else {
+                    scope.launch {
+                        isBusy = true
+                        try {
+                            AwgTunnelManager.disconnect(context, profile.guid)
+                        } finally {
+                            isBusy = false
+                        }
+                    }
                 }
-            )
-        }
+            }
+        )
     }
 }

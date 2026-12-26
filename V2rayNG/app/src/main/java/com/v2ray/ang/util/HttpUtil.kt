@@ -207,6 +207,12 @@ object HttpUtil {
                             subscriptionUserInfo = response.header("subscription-userinfo")
                                 ?.takeIf { it.isNotBlank() },
                             profileUpdateInterval = response.header("profile-update-interval")
+                                ?.takeIf { it.isNotBlank() },
+                            routing = response.header("routing")
+                                ?.takeIf { it.isNotBlank() },
+                            routingEnable = response.header("routing-enable")
+                                ?.takeIf { it.isNotBlank() },
+                            autorouting = response.header("autorouting")
                                 ?.takeIf { it.isNotBlank() }
                         )
                     }

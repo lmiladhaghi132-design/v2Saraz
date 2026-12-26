@@ -21,7 +21,7 @@ class WakeOnUseScreenOffTest {
     private fun cause(sim: AutoSim, c: PriorityCause) = sim.core.counters.total.priorityProbesByCause[c.ordinal]
 
     private fun sim(cfg: AutoConfig, screenOffAt: Long? = 60_000, monitor: Boolean = true): AutoSim {
-        val s = AutoSim(cfg)
+        val s = AutoSim(cfg, warm = true)
         val ids = (0 until 12).map { "n$it" }
         ids.forEachIndexed { i, g -> s.model(g, Models.ok(40L + i * 7)) }
         s.start(ids, "n0")

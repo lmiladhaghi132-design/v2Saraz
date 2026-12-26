@@ -42,8 +42,8 @@ class KeepHealthyOnRaiseTest {
 
         // the flag off (Step 3b) collapses the pool at the raise
         val mOff = marks(keep = false)
-        val afterClearOff = healthy(Step4Scenarios.singleOutage(cfg(keep = false), runMs = mOff.clearAt + 1_000))
-        assertTrue("Step 3b behaviour: $afterClearOff healthy right after the clear (before: $before)", afterClearOff <= 5)
+        val duringOff = healthy(Step4Scenarios.singleOutage(cfg(keep = false), runMs = mOff.raiseAt + 5_000))
+        assertTrue("Step 3b behaviour: $duringOff healthy right after the raise (before: $before)", duringOff <= 5)
     }
 
     @Test

@@ -9,7 +9,6 @@ import kotlinx.coroutines.withContext
 import org.amnezia.awg.backend.Backend
 import org.amnezia.awg.backend.BackendException
 import org.amnezia.awg.backend.GoBackend
-import org.amnezia.awg.backend.NoopTunnelActionHandler
 import org.amnezia.awg.backend.Statistics
 import org.amnezia.awg.backend.Tunnel
 import org.amnezia.awg.config.Config
@@ -43,7 +42,7 @@ object AwgBackendManager {
 
     @Synchronized
     private fun backendFor(context: Context): Backend {
-        return backend ?: GoBackend(context.applicationContext, NoopTunnelActionHandler()).also { backend = it }
+        return backend ?: GoBackend(context.applicationContext).also { backend = it }
     }
 
     @Synchronized

@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -28,9 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -48,13 +45,15 @@ import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.CertificateFingerprintManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.extension.isGroupType
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
-import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.FormSwitchRow
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.JsonUtil
 import kotlinx.coroutines.CoroutineScope
@@ -289,7 +288,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             )
 
             if (state.streamSecurity == TLS) {
-                SettingsSwitchItem(
+                FormSwitchRow(
                     title = stringResource(R.string.server_lab_allow_insecure),
                     checked = state.allowInsecure,
                     onCheckedChange = { state.allowInsecure = it }
@@ -321,10 +320,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                             context.toast(R.string.server_lab_address)
                             return@Button
                         }
-                        if (
-                            state.configType != EConfigType.HYSTERIA2 &&
-                            (state.port.toIntOrNull() ?: 0) <= 0
-                        ) {
+                        if ((state.port.toIntOrNull() ?: 0) <= 0) {
                             context.toast(R.string.server_lab_port)
                             return@Button
                         }
@@ -349,8 +345,8 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                     enabled = !state.isFetchingCert,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2FB26A),
-                        contentColor = Color.White
+                        containerColor = currentGlassPalette().accent,
+                        contentColor = currentGlassPalette().onAccent
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -392,10 +388,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             toast(R.string.server_lab_address)
             return false
         }
-        if (
-            state.configType != EConfigType.HYSTERIA2 &&
-            (state.port.toIntOrNull() ?: 0) <= 0
-        ) {
+        if ((state.port.toIntOrNull() ?: 0) <= 0) {
             toast(R.string.server_lab_port)
             return false
         }
@@ -415,8 +408,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             }
 
             if (config.configType == EConfigType.TROJAN ||
-                config.configType == EConfigType.SHADOWSOCKS ||
-                config.configType == EConfigType.HYSTERIA2
+                config.configType == EConfigType.SHADOWSOCKS
             ) {
                 toast(R.string.server_lab_id3)
                 return false
@@ -452,6 +444,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             config.subscriptionId = subscriptionId.orEmpty()
         }
         val savedGuid = MmkvManager.encodeServerConfig(editGuid, config)
+        if (!config.configType.isGroupType()) AngConfigManager.refreshSmartPolicyGroupFor(config.subscriptionId)
         toastSuccess(R.string.toast_success)
         ProfileEditorResult.run {
             finishSaved(savedGuid, isRunning)
@@ -467,19 +460,10 @@ abstract class BaseServerActivity : BaseComponentActivity() {
     ) {
         var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
         val scrollState = rememberScrollState()
-        val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        val pageBrush = Brush.verticalGradient(
-            if (isLight) {
-                listOf(Color(0xFFF5F7FB), Color(0xFFEBEEF4))
-            } else {
-                listOf(Color(0xFF15171B), Color(0xFF1B1E24))
-            }
-        )
+        val pal = currentGlassPalette()
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(pageBrush),
-            containerColor = Color.Transparent,
+            modifier = Modifier.fillMaxSize(),
+            containerColor = pal.background,
             contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
             topBar = {
                 AppTopBar(
@@ -493,7 +477,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                                     painter = painterResource(R.drawable.ic_delete_24dp),
                                     contentDescription = stringResource(R.string.menu_item_del_config),
                                     onClick = { showDeleteDialog = true },
-                                    tint = Color(0xFFD1534A)
+                                    tint = pal.danger
                                 )
                             }
                         }
@@ -502,7 +486,7 @@ abstract class BaseServerActivity : BaseComponentActivity() {
                                 painter = painterResource(R.drawable.ic_fab_check),
                                 contentDescription = stringResource(R.string.menu_item_save_config),
                                 onClick = onSaveClick,
-                                tint = Color(0xFF2FB26A)
+                                tint = pal.navSelected
                             )
                         }
                     }
@@ -539,7 +523,9 @@ abstract class BaseServerActivity : BaseComponentActivity() {
             toast(R.string.toast_action_not_allowed)
             return
         }
+        val removedSubId = MmkvManager.decodeServerConfig(guid)?.subscriptionId
         MmkvManager.removeServer(guid)
+        AngConfigManager.refreshSmartPolicyGroupFor(removedSubId)
         ProfileEditorResult.run {
             finishDeleted(guid)
         }

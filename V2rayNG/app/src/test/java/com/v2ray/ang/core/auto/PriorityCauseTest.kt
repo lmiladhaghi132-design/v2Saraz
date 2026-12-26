@@ -13,7 +13,7 @@ class PriorityCauseTest {
 
     private fun calmSim(filter: Boolean = true, monitor: Boolean = false, screenOffAt: Long? = null): AutoSim {
         // pre-3b wake rule (4 s even with the screen off): these tests document the Step 3 filter, not the 3b screen-off rule
-        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, probeTrafficFilterEnabled = filter, wakeOnUseMinSampleAgeScreenOffMs = 4_000L)))
+        val sim = AutoSim(AutoConfig(health = HealthCheckConfig(jitterFraction = 0.0, probeTrafficFilterEnabled = filter, wakeOnUseMinSampleAgeScreenOffMs = 4_000L)), warm = true)
         val ids = (0 until 12).map { "n$it" }
         ids.forEachIndexed { i, g -> sim.model(g, Models.ok(40L + i * 7)) }
         sim.start(ids, "n0")

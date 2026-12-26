@@ -1,34 +1,28 @@
 package com.v2ray.ang.ui.awg
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.AwgTunnelProfile
@@ -38,7 +32,13 @@ import com.v2ray.ang.fmt.AwgConfFmt
 import com.v2ray.ang.handler.AwgTunnelManager
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTheme
+import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.FormTextField
+import com.v2ray.ang.ui.compose.GlassIconButton
+import com.v2ray.ang.ui.compose.GlassSectionLabel
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.util.Utils
 
 class AwgEditActivity : HelperBaseComponentActivity() {
@@ -76,12 +76,26 @@ class AwgEditActivity : HelperBaseComponentActivity() {
                     Utils.setClipboard(this, AwgConfFmt.toConf(profile))
                     toastSuccess(R.string.toast_success)
                 },
+                onPasteFromClipboard = {
+                    val text = Utils.getClipboard(this)
+                    if (text.isBlank()) {
+                        toastError(R.string.toast_none_data_clipboard)
+                        null
+                    } else {
+                        val parsed = AwgConfFmt.fromConf(text)
+                        if (parsed == null) {
+                            toastError(R.string.toast_config_file_invalid)
+                        } else {
+                            toastSuccess(R.string.toast_success)
+                        }
+                        parsed
+                    }
+                },
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AwgEditScreen(
     initial: AwgTunnelProfile?,
@@ -89,7 +103,11 @@ private fun AwgEditScreen(
     onSave: (AwgTunnelProfile) -> Unit,
     onDelete: (() -> Unit)?,
     onShare: (AwgTunnelProfile) -> Unit,
+    onPasteFromClipboard: () -> AwgTunnelProfile?,
 ) {
+    val persian = isPersianLocale()
+    fun t(en: String, fa: String) = if (persian) fa else en
+    val pal = currentGlassPalette()
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var privateKey by rememberSaveable { mutableStateOf(initial?.privateKey.orEmpty()) }
     var address by rememberSaveable { mutableStateOf(initial?.address.orEmpty()) }
@@ -111,11 +129,27 @@ private fun AwgEditScreen(
     var s2 by rememberSaveable { mutableStateOf(initial?.responsePacketJunkSize?.toString().orEmpty()) }
     var s3 by rememberSaveable { mutableStateOf(initial?.cookieReplyPacketJunkSize?.toString().orEmpty()) }
     var s4 by rememberSaveable { mutableStateOf(initial?.transportPacketJunkSize?.toString().orEmpty()) }
-    var h1 by rememberSaveable { mutableStateOf(initial?.initPacketMagicHeader?.toString().orEmpty()) }
-    var h2 by rememberSaveable { mutableStateOf(initial?.responsePacketMagicHeader?.toString().orEmpty()) }
-    var h3 by rememberSaveable { mutableStateOf(initial?.underloadPacketMagicHeader?.toString().orEmpty()) }
-    var h4 by rememberSaveable { mutableStateOf(initial?.transportPacketMagicHeader?.toString().orEmpty()) }
+    // H1-H4 accept either a plain integer ("1234") or an AWG 2.0 range
+    // ("120-999"), so they're kept as free-text fields, not numeric ones.
+    var h1 by rememberSaveable { mutableStateOf(initial?.initPacketMagicHeader.orEmpty()) }
+    var h2 by rememberSaveable { mutableStateOf(initial?.responsePacketMagicHeader.orEmpty()) }
+    var h3 by rememberSaveable { mutableStateOf(initial?.underloadPacketMagicHeader.orEmpty()) }
+    var h4 by rememberSaveable { mutableStateOf(initial?.transportPacketMagicHeader.orEmpty()) }
     var headerProtectionKey by rememberSaveable { mutableStateOf(initial?.headerProtectionKey.orEmpty()) }
+
+    var i1 by rememberSaveable { mutableStateOf(initial?.specialJunk1.orEmpty()) }
+    var i2 by rememberSaveable { mutableStateOf(initial?.specialJunk2.orEmpty()) }
+    var i3 by rememberSaveable { mutableStateOf(initial?.specialJunk3.orEmpty()) }
+    var i4 by rememberSaveable { mutableStateOf(initial?.specialJunk4.orEmpty()) }
+    var i5 by rememberSaveable { mutableStateOf(initial?.specialJunk5.orEmpty()) }
+    var contentPaddingAddition by rememberSaveable { mutableStateOf(initial?.contentPaddingAddition.orEmpty()) }
+    var rekeyAfterTime by rememberSaveable { mutableStateOf(initial?.rekeyAfterTime.orEmpty()) }
+    var rekeyTimeout by rememberSaveable { mutableStateOf(initial?.rekeyTimeout.orEmpty()) }
+    var rejectAfterTime by rememberSaveable { mutableStateOf(initial?.rejectAfterTime.orEmpty()) }
+    var keepaliveTimeout by rememberSaveable { mutableStateOf(initial?.keepaliveTimeout.orEmpty()) }
+    var maxHandshakeAttempts by rememberSaveable { mutableStateOf(initial?.maxHandshakeAttempts.orEmpty()) }
+    var randomTrailers by rememberSaveable { mutableStateOf(initial?.randomTrailers ?: false) }
+    var disableCookies by rememberSaveable { mutableStateOf(initial?.disableCookies ?: false) }
 
     fun buildProfile(): AwgTunnelProfile {
         val base = initial ?: AwgTunnelProfile()
@@ -138,55 +172,114 @@ private fun AwgEditScreen(
             responsePacketJunkSize = if (amneziaEnabled) s2.toIntOrNull() else null,
             cookieReplyPacketJunkSize = if (amneziaEnabled) s3.toIntOrNull() else null,
             transportPacketJunkSize = if (amneziaEnabled) s4.toIntOrNull() else null,
-            initPacketMagicHeader = if (amneziaEnabled) h1.toLongOrNull() else null,
-            responsePacketMagicHeader = if (amneziaEnabled) h2.toLongOrNull() else null,
-            underloadPacketMagicHeader = if (amneziaEnabled) h3.toLongOrNull() else null,
-            transportPacketMagicHeader = if (amneziaEnabled) h4.toLongOrNull() else null,
+            initPacketMagicHeader = if (amneziaEnabled) h1.trim().ifBlank { null } else null,
+            responsePacketMagicHeader = if (amneziaEnabled) h2.trim().ifBlank { null } else null,
+            underloadPacketMagicHeader = if (amneziaEnabled) h3.trim().ifBlank { null } else null,
+            transportPacketMagicHeader = if (amneziaEnabled) h4.trim().ifBlank { null } else null,
             headerProtectionKey = if (amneziaEnabled) headerProtectionKey.trim().ifBlank { null } else null,
+            specialJunk1 = if (amneziaEnabled) i1.trim().ifBlank { null } else null,
+            specialJunk2 = if (amneziaEnabled) i2.trim().ifBlank { null } else null,
+            specialJunk3 = if (amneziaEnabled) i3.trim().ifBlank { null } else null,
+            specialJunk4 = if (amneziaEnabled) i4.trim().ifBlank { null } else null,
+            specialJunk5 = if (amneziaEnabled) i5.trim().ifBlank { null } else null,
+            contentPaddingAddition = if (amneziaEnabled) contentPaddingAddition.trim().ifBlank { null } else null,
+            rekeyAfterTime = if (amneziaEnabled) rekeyAfterTime.trim().ifBlank { null } else null,
+            rekeyTimeout = if (amneziaEnabled) rekeyTimeout.trim().ifBlank { null } else null,
+            rejectAfterTime = if (amneziaEnabled) rejectAfterTime.trim().ifBlank { null } else null,
+            keepaliveTimeout = if (amneziaEnabled) keepaliveTimeout.trim().ifBlank { null } else null,
+            maxHandshakeAttempts = if (amneziaEnabled) maxHandshakeAttempts.trim().ifBlank { null } else null,
+            randomTrailers = if (amneziaEnabled && randomTrailers) true else null,
+            disableCookies = if (amneziaEnabled && disableCookies) true else null,
         )
     }
 
+    fun applyParsed(p: AwgTunnelProfile) {
+        if (name.isBlank()) name = p.name
+        privateKey = p.privateKey
+        address = p.address
+        dns = p.dns
+        mtu = p.mtu?.toString().orEmpty()
+        peerPublicKey = p.peerPublicKey
+        preSharedKey = p.preSharedKey.orEmpty()
+        endpoint = p.endpoint
+        endpointPort = p.endpointPort.toString()
+        allowedIPs = p.allowedIPs
+        keepalive = p.persistentKeepalive.toString()
+        amneziaEnabled = p.isAmneziaWg()
+        jc = p.junkPacketCount?.toString().orEmpty()
+        jmin = p.junkPacketMinSize?.toString().orEmpty()
+        jmax = p.junkPacketMaxSize?.toString().orEmpty()
+        s1 = p.initPacketJunkSize?.toString().orEmpty()
+        s2 = p.responsePacketJunkSize?.toString().orEmpty()
+        s3 = p.cookieReplyPacketJunkSize?.toString().orEmpty()
+        s4 = p.transportPacketJunkSize?.toString().orEmpty()
+        h1 = p.initPacketMagicHeader.orEmpty()
+        h2 = p.responsePacketMagicHeader.orEmpty()
+        h3 = p.underloadPacketMagicHeader.orEmpty()
+        h4 = p.transportPacketMagicHeader.orEmpty()
+        headerProtectionKey = p.headerProtectionKey.orEmpty()
+        i1 = p.specialJunk1.orEmpty()
+        i2 = p.specialJunk2.orEmpty()
+        i3 = p.specialJunk3.orEmpty()
+        i4 = p.specialJunk4.orEmpty()
+        i5 = p.specialJunk5.orEmpty()
+        contentPaddingAddition = p.contentPaddingAddition.orEmpty()
+        rekeyAfterTime = p.rekeyAfterTime.orEmpty()
+        rekeyTimeout = p.rekeyTimeout.orEmpty()
+        rejectAfterTime = p.rejectAfterTime.orEmpty()
+        keepaliveTimeout = p.keepaliveTimeout.orEmpty()
+        maxHandshakeAttempts = p.maxHandshakeAttempts.orEmpty()
+        randomTrailers = p.randomTrailers ?: false
+        disableCookies = p.disableCookies ?: false
+    }
+
     Scaffold(
+        containerColor = pal.background,
         topBar = {
-            TopAppBar(
-                title = { Text(if (initial == null) "New tunnel" else "Edit tunnel") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = null) }
-                },
+            AppTopBar(
+                title = if (initial == null) t("New tunnel", "تونل جدید") else t("Edit tunnel", "ویرایش تونل"),
+                onBackClick = onBack,
                 actions = {
+                    GlassIconButton(
+                        painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
+                        contentDescription = t("Paste from clipboard", "چسباندن از کلیپ‌بورد"),
+                        onClick = { onPasteFromClipboard()?.let { applyParsed(it) } },
+                        modifier = Modifier.padding(end = if (onDelete != null) 4.dp else 8.dp)
+                    )
                     if (onDelete != null) {
-                        IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = null) }
+                        GlassIconButton(
+                            painter = painterResource(R.drawable.ic_delete_24dp),
+                            contentDescription = t("Delete", "حذف"),
+                            onClick = onDelete,
+                            tint = pal.danger,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
                     }
                 }
             )
         }
     ) { padding ->
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
-            item { SectionHeader("Interface") }
-            item { FormTextField("Name", name, { name = it }) }
-            item { FormTextField("Private key", privateKey, { privateKey = it }) }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(bottom = 24.dp)
+        ) {
+            item { SectionHeader(t("Interface", "رابط")) }
+            item { FormTextField(t("Name", "نام"), name, { name = it }) }
+            item { FormTextField(t("Private key", "کلید خصوصی"), privateKey, { privateKey = it }) }
             item { FormTextField("Address (CIDR, comma-separated)", address, { address = it }, placeholder = "10.0.0.2/32") }
             item { FormTextField("DNS", dns, { dns = it }, placeholder = "1.1.1.1") }
             item { FormTextField("MTU", mtu, { mtu = it }, keyboardType = KeyboardType.Number) }
 
-            item { SectionHeader("Peer") }
-            item { FormTextField("Peer public key", peerPublicKey, { peerPublicKey = it }) }
-            item { FormTextField("Pre-shared key (optional)", preSharedKey, { preSharedKey = it }) }
-            item { FormTextField("Endpoint host", endpoint, { endpoint = it }) }
-            item { FormTextField("Endpoint port", endpointPort, { endpointPort = it }, keyboardType = KeyboardType.Number) }
+            item { SectionHeader(t("Peer", "همتا")) }
+            item { FormTextField(t("Peer public key", "کلید عمومی همتا"), peerPublicKey, { peerPublicKey = it }) }
+            item { FormTextField(t("Pre-shared key (optional)", "کلید اشتراکی (اختیاری)"), preSharedKey, { preSharedKey = it }) }
+            item { FormTextField(t("Endpoint host", "میزبان نقطه پایانی"), endpoint, { endpoint = it }) }
+            item { FormTextField(t("Endpoint port", "پورت نقطه پایانی"), endpointPort, { endpointPort = it }, keyboardType = KeyboardType.Number) }
             item { FormTextField("Allowed IPs", allowedIPs, { allowedIPs = it }) }
             item { FormTextField("Persistent keepalive (s)", keepalive, { keepalive = it }, keyboardType = KeyboardType.Number) }
 
-            item { SectionHeader("AmneziaWG obfuscation") }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Enable AmneziaWG parameters", style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = amneziaEnabled, onCheckedChange = { amneziaEnabled = it })
-                }
-            }
+            item { SectionHeader(t("AmneziaWG obfuscation", "مبهم‌سازی AmneziaWG")) }
+            item { FormSwitchRow(t("Enable AmneziaWG parameters", "فعال‌سازی پارامترهای AmneziaWG"), amneziaEnabled, { amneziaEnabled = it }) }
             if (amneziaEnabled) {
                 item { FormTextField("Jc — junk packet count", jc, { jc = it }, keyboardType = KeyboardType.Number) }
                 item { FormTextField("Jmin — junk min size", jmin, { jmin = it }, keyboardType = KeyboardType.Number) }
@@ -195,21 +288,48 @@ private fun AwgEditScreen(
                 item { FormTextField("S2 — response packet junk size", s2, { s2 = it }, keyboardType = KeyboardType.Number) }
                 item { FormTextField("S3 — cookie reply junk size", s3, { s3 = it }, keyboardType = KeyboardType.Number) }
                 item { FormTextField("S4 — transport packet junk size", s4, { s4 = it }, keyboardType = KeyboardType.Number) }
-                item { FormTextField("H1 — init magic header", h1, { h1 = it }, keyboardType = KeyboardType.Number) }
-                item { FormTextField("H2 — response magic header", h2, { h2 = it }, keyboardType = KeyboardType.Number) }
-                item { FormTextField("H3 — underload magic header", h3, { h3 = it }, keyboardType = KeyboardType.Number) }
-                item { FormTextField("H4 — transport magic header", h4, { h4 = it }, keyboardType = KeyboardType.Number) }
+                item { FormTextField("H1 — init magic header (int or min-max)", h1, { h1 = it }, placeholder = "1234567891 or 337018993-373784123") }
+                item { FormTextField("H2 — response magic header (int or min-max)", h2, { h2 = it }) }
+                item { FormTextField("H3 — underload magic header (int or min-max)", h3, { h3 = it }) }
+                item { FormTextField("H4 — transport magic header (int or min-max)", h4, { h4 = it }) }
                 item { FormTextField("Header protection key (AWG 3.1, optional)", headerProtectionKey, { headerProtectionKey = it }) }
+
+                item { SectionHeader("AWG 2.0 — special junk (I1-I5)") }
+                item { FormTextField("I1", i1, { i1 = it }, placeholder = "<b 0x...> or <r 34>") }
+                item { FormTextField("I2 (optional)", i2, { i2 = it }) }
+                item { FormTextField("I3 (optional)", i3, { i3 = it }) }
+                item { FormTextField("I4 (optional)", i4, { i4 = it }) }
+                item { FormTextField("I5 (optional)", i5, { i5 = it }) }
+
+                item { SectionHeader("AWG 2.0 — timing & padding") }
+                item { FormTextField("ContentPaddingAddition (int or min-max)", contentPaddingAddition, { contentPaddingAddition = it }) }
+                item { FormTextField("RekeyAfterTime (int or min-max)", rekeyAfterTime, { rekeyAfterTime = it }) }
+                item { FormTextField("RekeyTimeout (int or min-max)", rekeyTimeout, { rekeyTimeout = it }) }
+                item { FormTextField("RejectAfterTime (int or min-max)", rejectAfterTime, { rejectAfterTime = it }) }
+                item { FormTextField("KeepaliveTimeout (int or min-max)", keepaliveTimeout, { keepaliveTimeout = it }) }
+                item { FormTextField("MaxHandshakeAttempts (int or min-max)", maxHandshakeAttempts, { maxHandshakeAttempts = it }) }
+                item { FormSwitchRow("RandomTrailers", randomTrailers, { randomTrailers = it }) }
+                item { FormSwitchRow("DisableCookies", disableCookies, { disableCookies = it }) }
             }
 
-            item { HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp)) }
+            item { Spacer(Modifier.height(12.dp)) }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TextButton(onClick = { onShare(buildProfile()) }) { Text("Copy .conf") }
-                    TextButton(onClick = { onSave(buildProfile()) }) { Text("Save") }
+                    TextButton(
+                        onClick = { onShare(buildProfile()) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(t("Copy .conf", "کپی .conf"), color = pal.muted, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(
+                        onClick = { onSave(buildProfile()) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(t("Save", "ذخیره"), color = pal.navSelected, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -218,9 +338,5 @@ private fun AwgEditScreen(
 
 @Composable
 private fun SectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
-    )
+    GlassSectionLabel(text = text)
 }

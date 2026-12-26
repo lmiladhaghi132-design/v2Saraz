@@ -17,6 +17,8 @@ import com.v2ray.ang.extension.matchesPattern
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.ui.base.BaseViewModel
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.handler.AngConfigManager
+import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.handler.SpeedtestManager
 import com.v2ray.ang.util.LogUtil
 import kotlinx.coroutines.CancellationException
@@ -60,12 +62,20 @@ class MainViewModel(
             // background instead of showing 0 until the next broadcast tick.
             val persistedTotals = if (initialRunningState) dataSource.getPersistedTrafficTotals() else 0L to 0L
             val persistedSelectedGroupId = dataSource.getSelectedSubscriptionId()
+            val initialGroups = mapSubscriptionsToGroups(dataSource.getSubscriptions())
+            val initialSelectedGroupId = when {
+                initialGroups.any { it.id == persistedSelectedGroupId } -> persistedSelectedGroupId
+                initialGroups.isNotEmpty() -> initialGroups.first().id
+                else -> ""
+            }
             LogUtil.d(
                 AppConfig.TAG,
-                "MainViewModel init: persisted selectedGroupId=\"$persistedSelectedGroupId\""
+                "MainViewModel init: persisted selectedGroupId=\"$persistedSelectedGroupId\" " +
+                    "initialGroupIds=${initialGroups.map { it.id }} initialSelected=\"$initialSelectedGroupId\""
             )
             MainUiState(
-                selectedGroupId = persistedSelectedGroupId,
+                groups = initialGroups,
+                selectedGroupId = initialSelectedGroupId,
                 selectedGuid = dataSource.getSelectServer(),
                 isRunning = initialRunningState,
                 statusText = if (initialRunningState) connectedText else disconnectedText,
@@ -189,10 +199,13 @@ class MainViewModel(
                 _uiState.update {
                     it.copy(
                         totalDownloadBytes = event.totalDownloadBytes,
-                        totalUploadBytes = event.totalUploadBytes,
-                        activeAutoMemberLabel = event.activeAutoMemberLabel
+                        totalUploadBytes = event.totalUploadBytes
                     )
                 }
+            }
+
+            is MainServiceEvent.AutoStatusUpdate -> {
+                _uiState.update { it.copy(autoStatus = event.status) }
             }
         }
     }
@@ -264,6 +277,12 @@ class MainViewModel(
                 delay(32.milliseconds)
                 dataSource.initAssets()
                 dataSource.syncSubscriptions()
+                // Existing default-group servers get their Auto group on first launch after update.
+                if (AngConfigManager.findSmartPolicyGroupGuid(AppConfig.DEFAULT_SUBSCRIPTION_ID) == null &&
+                    AngConfigManager.refreshSmartPolicyGroup(AppConfig.DEFAULT_SUBSCRIPTION_ID, "Default")
+                ) {
+                    setupGroupTab(forceRefresh = true)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -466,8 +485,6 @@ class MainViewModel(
                     return@launch
                 }
 
-                applySmartStrategy()
-
                 val selectedServers = loadGroup(selectedGroup, forceRefresh)
                 updateGroupUi(selectedGroup, selectedServers)
 
@@ -595,7 +612,9 @@ class MainViewModel(
                             dataSource.removeAllServer()
                         } else {
                             val guids = currentServers().map { it.guid }
+                            val subIds = guids.mapNotNull { MmkvManager.decodeServerConfig(it)?.subscriptionId }.toSet()
                             guids.forEach { dataSource.removeServer(it) }
+                            subIds.forEach { AngConfigManager.refreshSmartPolicyGroupFor(it) }
                             guids.size
                         }
                     viewModelScope.launch(ioDispatcher) {
@@ -626,7 +645,9 @@ class MainViewModel(
                             if (!seen.add(identity)) duplicates += server.guid
                         }
                     }
+                    val dupSubIds = duplicates.mapNotNull { MmkvManager.decodeServerConfig(it)?.subscriptionId }.toSet()
                     duplicates.forEach { dataSource.removeServer(it) }
+                    dupSubIds.forEach { AngConfigManager.refreshSmartPolicyGroupFor(it) }
                     setupGroupTab(forceRefresh = true)
                     toast(dataSource.getString(R.string.title_del_duplicate_config_count, duplicates.size))
                 } catch (cancelled: CancellationException) {
@@ -763,6 +784,11 @@ class MainViewModel(
         _uiState.update { it.copy(selectedGuid = guid) }
     }
 
+    /** Re-syncs the UI with the real service state (broadcasts can be missed while backgrounded). */
+    fun refreshServiceState() {
+        dataSource.requestServiceState()
+    }
+
     fun refreshSelectedGuid() {
         _uiState.update { it.copy(selectedGuid = dataSource.getSelectServer()) }
     }
@@ -773,7 +799,11 @@ class MainViewModel(
             return
         }
         viewModelScope.launch(ioDispatcher) {
+            val removed = MmkvManager.decodeServerConfig(guid)
             dataSource.removeServer(guid)
+            if (removed != null && !AutoGroupManager.isAutoManaged(removed)) {
+                AngConfigManager.refreshSmartPolicyGroupFor(removed.subscriptionId)
+            }
             cacheMutex.withLock { groupDataCache.clear() }
             setupGroupTab(forceRefresh = true).join()
         }
@@ -790,6 +820,26 @@ class MainViewModel(
             dataSource.encodeServerList(guids, groupId)
             cacheMutex.withLock { groupDataCache[groupId] = servers }
         }
+    }
+
+    /**
+     * Applies a new display order for the real subscriptions (the virtual "All" entry, id "",
+     * always stays first). The UI updates immediately; the order is persisted off the main
+     * thread. Subscriptions missing from [orderedIds] keep their relative position at the end,
+     * so a stale list can never drop one.
+     */
+    fun reorderGroups(orderedIds: List<String>) {
+        val current = uiState.value.groups
+        val byId = current.associateBy { it.id }
+        val reordered = buildList {
+            current.firstOrNull { it.id.isEmpty() }?.let { add(it) }
+            orderedIds.forEach { id -> if (id.isNotEmpty()) byId[id]?.let { add(it) } }
+            current.forEach { g -> if (g.id.isNotEmpty() && none { it.id == g.id }) add(g) }
+        }
+        if (reordered.map { it.id } == current.map { it.id }) return
+        _uiState.update { it.copy(groups = reordered) }
+        val realIds = reordered.map { it.id }.filter { it.isNotEmpty() }
+        viewModelScope.launch(ioDispatcher) { dataSource.setSubsList(realIds) }
     }
 
     // ---------- Testing ----------
@@ -952,54 +1002,8 @@ class MainViewModel(
                 // next connect (see CoreServiceManager.startTrafficMonitor).
                 totalDownloadBytes = if (!running) 0L else restoredTotals?.first ?: state.totalDownloadBytes,
                 totalUploadBytes = if (!running) 0L else restoredTotals?.second ?: state.totalUploadBytes,
-                // Same reasoning as the totals above: without this, a label from a
-                // previous Auto/SMART session would still be sitting in state the moment
-                // a brand new connection starts, and could flash on screen for the ~1s
-                // until the next traffic tick corrects it -- including on a plain manual
-                // connection, where it doesn't apply at all. Clearing it here means the
-                // pill only ever shows a label that's actually true for the current
-                // session.
-                activeAutoMemberLabel = if (!running) null else state.activeAutoMemberLabel
+                autoStatus = if (!running) null else state.autoStatus
             )
-        }
-    }
-
-    /**
-     * Reads the user-selected SMART strategy from MMKV and applies it to all
-     * existing SMART policy-group profiles so the balancer uses the correct
-     * algorithm without requiring a subscription re-import.
-     */
-    private fun applySmartStrategy() {
-        viewModelScope.launch(ioDispatcher) {
-            try {
-                val strategyValue = MmkvManager.decodeSettingsString(
-                    "pref_smart_balancer_strategy", ""
-                ) ?: ""
-                val strategyLabels = dataSource.getStringArray(R.array.policy_group_type)
-                val strategyLabel = strategyLabels.getOrElse(strategyValue.toIntOrNull() ?: 0) {
-                    strategyLabels[0]
-                }
-                val allGuids = dataSource.getServerGuidList("")
-                val smartGuids = allGuids.filter { guid ->
-                    dataSource.decodeServerConfig(guid)?.remarks == SMART_GROUP_REMARKS
-                }
-                smartGuids.forEach { smartGuid ->
-                    val profile = dataSource.decodeServerConfig(smartGuid) ?: return@forEach
-                    if (profile.policyGroupType == strategyValue) return@forEach
-                    val subRemarks = dataSource.getSubscriptionItem(profile.policyGroupSubscriptionId ?: "")
-                        ?.remarks ?: ""
-                    val updated = profile.copy(
-                        policyGroupType = strategyValue,
-                        description = "$strategyLabel - $subRemarks"
-                    )
-                    MmkvManager.encodeServerConfig(smartGuid, updated)
-                }
-                if (smartGuids.isNotEmpty()) {
-                    cacheMutex.withLock { groupDataCache.clear() }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {}
         }
     }
 

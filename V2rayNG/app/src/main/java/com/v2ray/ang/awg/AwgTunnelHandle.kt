@@ -30,7 +30,4 @@ class AwgTunnelHandle(val guid: String, name: String) : Tunnel {
 
     // Neither is currently exposed in the tunnel's edit UI; default to the
     // library's own conservative defaults (don't prefer IPv4, don't assume metered).
-    override fun isIpv4ResolutionPreferred(): Boolean = false
-
-    override fun isMetered(): Boolean = false
 }

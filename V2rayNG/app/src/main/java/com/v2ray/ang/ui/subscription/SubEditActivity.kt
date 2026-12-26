@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -46,7 +45,8 @@ import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
-import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.FormSwitchRow
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.isPersianLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -163,6 +163,7 @@ fun SubEditScreen(
     val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
     val scrollState = rememberScrollState()
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     fun buildSubItem(): SubscriptionItem {
         val subItem = MmkvManager.decodeSubscription(editSubId) ?: SubscriptionItem()
@@ -181,7 +182,7 @@ fun SubEditScreen(
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -194,7 +195,7 @@ fun SubEditScreen(
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = pal.danger,
                                 onClick = {
                                     if (confirmRemove) showDeleteConfirm = true else onDelete()
                                 }
@@ -205,7 +206,7 @@ fun SubEditScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
-                            tint = SubEditAccent,
+                            tint = pal.navSelected,
                             onClick = { onSave(buildSubItem()) }
                         )
                     }
@@ -226,14 +227,14 @@ fun SubEditScreen(
             GlassSectionLabel(text = if (persian) "مشخصات اشتراک" else "Subscription")
             FormTextField(stringResource(R.string.sub_setting_remarks), remarks, { remarks = it })
             FormTextField(stringResource(R.string.sub_setting_url), url, { url = it })
-            SettingsSwitchItem(
+            FormSwitchRow(
                 title = stringResource(R.string.sub_setting_enable),
                 checked = enabled,
                 onCheckedChange = { enabled = it }
             )
 
             GlassSectionLabel(text = if (persian) "به‌روزرسانی خودکار" else "Auto update")
-            SettingsSwitchItem(
+            FormSwitchRow(
                 title = stringResource(R.string.sub_auto_update),
                 checked = autoUpdate,
                 onCheckedChange = { autoUpdate = it }
@@ -250,7 +251,7 @@ fun SubEditScreen(
             FormTextField(stringResource(R.string.sub_setting_user_agent), userAgent, { userAgent = it })
             FormTextField(stringResource(R.string.sub_setting_request_headers), requestHeaders, { requestHeaders = it })
             FormTextField(stringResource(R.string.sub_setting_filter), filter, { filter = it })
-            SettingsSwitchItem(
+            FormSwitchRow(
                 title = stringResource(R.string.sub_allow_insecure_url),
                 checked = allowInsecureUrl,
                 onCheckedChange = { allowInsecureUrl = it }
@@ -283,5 +284,3 @@ fun SubEditScreen(
         )
     }
 }
-
-private val SubEditAccent = Color(0xFF2FB26A)

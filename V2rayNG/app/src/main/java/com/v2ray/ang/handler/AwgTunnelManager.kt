@@ -1,13 +1,24 @@
 package com.v2ray.ang.handler
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.tencent.mmkv.MMKV
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.awg.AwgBackendManager
 import com.v2ray.ang.core.LauncherManager
 import com.v2ray.ang.dto.entities.AwgTunnelProfile
 import com.v2ray.ang.util.JsonUtil
+import com.v2ray.ang.util.LogUtil
+import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.amnezia.awg.backend.Tunnel
 
 /**
@@ -27,6 +38,48 @@ object AwgTunnelManager {
     val tunnels: StateFlow<List<AwgTunnelProfile>> = _tunnels
 
     private var loaded = false
+
+    private val tunnelScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var notificationReceiverRegistered = false
+
+    /**
+     * Handles the Stop/Restart actions on the AWG notification
+     * ([AwgNotificationManager]). Registered lazily (once) the first time a
+     * tunnel is connected, since that's the earliest point the notification
+     * — and therefore its actions — can be shown.
+     */
+    private val notificationActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receivedContext: Context?, intent: Intent?) {
+            val appContext = receivedContext?.applicationContext ?: return
+            val guid = intent?.getStringExtra("guid") ?: return
+            when (intent.getIntExtra("key", 0)) {
+                AppConfig.MSG_AWG_STOP -> tunnelScope.launch {
+                    disconnect(appContext, guid)
+                }
+
+                AppConfig.MSG_AWG_RESTART -> tunnelScope.launch {
+                    disconnect(appContext, guid)
+                    connect(appContext, guid)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun ensureNotificationReceiverRegistered(context: Context) {
+        if (notificationReceiverRegistered) return
+        try {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                notificationActionReceiver,
+                IntentFilter(AppConfig.BROADCAST_ACTION_AWG_SERVICE),
+                Utils.receiverFlags()
+            )
+            notificationReceiverRegistered = true
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Failed to register AWG notification receiver", e)
+        }
+    }
 
     @Synchronized
     private fun ensureLoaded() {
@@ -80,22 +133,32 @@ object AwgTunnelManager {
      * platform would tear down whichever VPN interface loses regardless).
      */
     suspend fun connect(context: Context, guid: String): String? {
+        ensureNotificationReceiverRegistered(context)
         val profile = get(guid) ?: return "Tunnel not found"
+        var stoppedOtherTunnel = false
         list().filter { it.guid != guid }.forEach { other ->
             if (AwgBackendManager.stateFlow(other).value == Tunnel.State.UP) {
                 AwgBackendManager.stop(context, other)
+                stoppedOtherTunnel = true
             }
         }
+        if (stoppedOtherTunnel) AwgNotificationManager.cancel(context)
         LauncherManager.stopService(context)
         val error = AwgBackendManager.start(context, profile)
         if (error == null) {
-            save(profile.copy(lastConnectedTime = System.currentTimeMillis()))
+            val connectedProfile = profile.copy(lastConnectedTime = System.currentTimeMillis())
+            save(connectedProfile)
+            AwgNotificationManager.show(context, connectedProfile)
         }
         return error
     }
 
     suspend fun disconnect(context: Context, guid: String): String? {
         val profile = get(guid) ?: return "Tunnel not found"
-        return AwgBackendManager.stop(context, profile)
+        val error = AwgBackendManager.stop(context, profile)
+        if (error == null && !AwgBackendManager.isAnyTunnelUp()) {
+            AwgNotificationManager.cancel(context)
+        }
+        return error
     }
 }

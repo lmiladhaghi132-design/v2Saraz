@@ -17,6 +17,7 @@ import com.v2ray.ang.AppConfig.LOOPBACK
 import com.v2ray.ang.BuildConfig
 import java.io.IOException
 import java.net.InetAddress
+import java.net.Inet6Address
 import java.net.ServerSocket
 import java.net.URI
 import java.net.URLDecoder
@@ -30,7 +31,6 @@ object Utils {
 
     private val IPV4_REGEX =
         Regex("^([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])\\.([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])\\.([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])\\.([01]?[0-9]?[0-9]|2[0-4][0-9]|25[0-5])$")
-    private val IPV6_REGEX = Regex("^((?:[0-9A-Fa-f]{1,4}))?((?::[0-9A-Fa-f]{1,4}))*::((?:[0-9A-Fa-f]{1,4}))?((?::[0-9A-Fa-f]{1,4}))*|((?:[0-9A-Fa-f]{1,4}))((?::[0-9A-Fa-f]{1,4})){7}$")
 
     /**
      * Parse a string to an integer with a default value.
@@ -134,40 +134,49 @@ object Utils {
      * @return True if the string is a valid IP address, false otherwise.
      */
     fun isIpAddress(value: String?): Boolean {
-        if (value.isNullOrEmpty()) return false
+        if (value.isNullOrBlank()) return false
 
-        try {
-            var addr = value.trim()
-            if (addr.isEmpty()) return false
+        var address = value.trim()
+        if (address.isEmpty()) return false
 
-            //CIDR
-            if (addr.contains("/")) {
-                val arr = addr.split("/")
-                if (arr.size == 2 && arr[1].toIntOrNull() != null && arr[1].toInt() > -1) {
-                    addr = arr[0]
-                }
+        // CIDR suffix: validate the prefix against the address family.
+        if ('/' in address) {
+            val parts = address.split('/')
+            if (parts.size != 2) return false
+            val prefix = parts[1].toIntOrNull() ?: return false
+            address = parts[0]
+            val maxPrefix = when {
+                isIpv4Address(address) -> 32
+                isIpv6Address(address) -> 128
+                else -> return false
             }
-
-            // Handle IPv4-mapped IPv6 addresses
-            if (addr.startsWith("::ffff:") && '.' in addr) {
-                addr = addr.drop(7)
-            } else if (addr.startsWith("[::ffff:") && '.' in addr) {
-                addr = addr.drop(8).replace("]", "")
-            }
-
-            val octets = addr.split('.')
-            if (octets.size == 4) {
-                if (octets[3].contains(":")) {
-                    addr = addr.substring(0, addr.indexOf(":"))
-                }
-                return isIpv4Address(addr)
-            }
-
-            return isIpv6Address(addr)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to validate IP address", e)
-            return false
+            if (prefix !in 0..maxPrefix) return false
         }
+
+        // Bracketed IPv6 may optionally carry a port: [2001:db8::1]:443.
+        if (address.startsWith("[")) {
+            val closingBracket = address.indexOf(']')
+            if (closingBracket < 0) return false
+            val suffix = address.substring(closingBracket + 1)
+            if (suffix.isNotEmpty()) {
+                if (!suffix.startsWith(":")) return false
+                val port = suffix.substring(1).toIntOrNull() ?: return false
+                if (port !in 0..65535) return false
+            }
+            address = address.substring(1, closingBracket)
+        } else if ('.' in address && address.count { it == ':' } == 1) {
+            // IPv4 with a port: 192.0.2.1:443.
+            val separator = address.lastIndexOf(':')
+            val port = address.substring(separator + 1).toIntOrNull() ?: return false
+            if (port !in 0..65535) return false
+            address = address.substring(0, separator)
+        }
+
+        // Java may represent IPv4-mapped IPv6 literals as IPv4 addresses.
+        if (address.startsWith("::ffff:", ignoreCase = true) && '.' in address) {
+            return isIpv4Address(address.substring(7))
+        }
+        return isIpv4Address(address) || isIpv6Address(address)
     }
 
     /**
@@ -212,11 +221,17 @@ object Utils {
      * @return True if the string is a valid IPv6 address, false otherwise.
      */
     private fun isIpv6Address(value: String): Boolean {
-        var addr = value
-        if (addr.startsWith("[") && addr.endsWith("]")) {
-            addr = addr.drop(1).dropLast(1)
+        if (value.isEmpty() || ':' !in value) return false
+        // Restrict the input to an IPv6 literal before calling getByName so it
+        // can never trigger hostname/DNS resolution.
+        if (!value.matches(Regex("[0-9A-Fa-f:.%]+"))) return false
+        return try {
+            InetAddress.getByName(value) is Inet6Address ||
+                    (value.startsWith("::ffff:", ignoreCase = true) &&
+                            isIpv4Address(value.substring(7)))
+        } catch (_: Exception) {
+            false
         }
-        return IPV6_REGEX.matches(addr)
     }
 
     /**
@@ -483,26 +498,39 @@ object Utils {
      * @return True if the IP is within the CIDR range, false otherwise
      */
     fun isIpInCidr(ip: String, cidr: String): Boolean {
-        try {
-            if (!isIpAddress(ip)) return false
+        // Validate both literals and the CIDR syntax before parsing. In
+        // particular, avoid destructuring malformed CIDRs and logging expected
+        // invalid input through Android's Log class in local unit tests.
+        if (!isPureIpAddress(ip)) return false
+        val parts = cidr.split('/')
+        if (parts.size != 2 || !isPureIpAddress(parts[0])) return false
 
-            // Parse CIDR (e.g., "192.168.1.0/24")
-            val (cidrIp, prefixLen) = cidr.split("/")
-            val prefixLength = prefixLen.toInt()
-
-            // Convert IP and CIDR's IP portion to Long
-            val ipLong = inetAddressToLong(InetAddress.getByName(ip))
-            val cidrIpLong = inetAddressToLong(InetAddress.getByName(cidrIp))
-
-            // Calculate subnet mask (e.g., /24 → 0xFFFFFF00)
-            val mask = if (prefixLength == 0) 0L else (-1L shl (32 - prefixLength))
-
-            // Check if they're in the same subnet
-            return (ipLong and mask) == (cidrIpLong and mask)
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to check if IP is in CIDR", e)
+        val ipBytes = try {
+            InetAddress.getByName(ip).address
+        } catch (_: Exception) {
             return false
         }
+        val networkBytes = try {
+            InetAddress.getByName(parts[0]).address
+        } catch (_: Exception) {
+            return false
+        }
+        if (ipBytes.size != networkBytes.size) return false
+
+        val prefixLength = parts[1].toIntOrNull() ?: return false
+        val maxPrefix = ipBytes.size * 8
+        if (prefixLength !in 0..maxPrefix) return false
+
+        val fullBytes = prefixLength / 8
+        val remainingBits = prefixLength % 8
+        for (index in 0 until fullBytes) {
+            if (ipBytes[index] != networkBytes[index]) return false
+        }
+        if (remainingBits == 0) return true
+
+        val mask = (0xFF shl (8 - remainingBits)) and 0xFF
+        return (ipBytes[fullBytes].toInt() and 0xFF and mask) ==
+                (networkBytes[fullBytes].toInt() and 0xFF and mask)
     }
 
     /**

@@ -144,6 +144,7 @@ private fun DrawerHeader() {
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.surface.luminance() > 0.5f
     val accent = colorFabActive
+    val secondaryAccent = MaterialTheme.colorScheme.tertiary
 
     // Concept header: plain row on the drawer glass, no inner card.
     Row(
@@ -160,9 +161,8 @@ private fun DrawerHeader() {
         ) {
             Canvas(modifier = Modifier.fillMaxWidth().height(52.dp)) {
                 drawCircle(
-                    // .drawer-avatar: linear-gradient(135deg, #3f8ce0, #2fb26a)
                     brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF3F8CE0), accent),
+                        colors = listOf(accent, secondaryAccent),
                         start = Offset(0f, 0f),
                         end = Offset(size.width, size.height)
                     )
@@ -245,8 +245,8 @@ fun DrawerMenuItem(
     selected: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
-    // .di-icon uses the concept's blue accent, not the connect-button green.
-    val accent = Color(0xFF3F8CE0)
+    // Keep drawer accents aligned with the Main screen's primary glass green.
+    val accent = colorFabActive
     val rowShape = RoundedCornerShape(14.dp)
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -258,7 +258,12 @@ fun DrawerMenuItem(
     )
 
     val overlay = if (selected) {
-        Brush.horizontalGradient(listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.55f)))
+        Brush.horizontalGradient(
+            listOf(
+                accent.copy(alpha = 0.84f),
+                accent.copy(alpha = 0.58f)
+            )
+        )
     } else {
         null
     }
@@ -279,7 +284,7 @@ fun DrawerMenuItem(
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -287,8 +292,8 @@ fun DrawerMenuItem(
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
-                    if (selected) Color.White.copy(alpha = 0.26f)
-                    else accent.copy(alpha = 0.10f)
+                    if (selected) Color.White.copy(alpha = 0.24f)
+                    else accent.copy(alpha = 0.09f)
                 ),
             contentAlignment = Alignment.Center
         ) {

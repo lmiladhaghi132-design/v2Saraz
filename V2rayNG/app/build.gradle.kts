@@ -10,13 +10,14 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.v2ray.ang"
+        applicationId = "com.v2saraz.ng"
         minSdk = 24
         targetSdk = 37
-        versionCode = 742
-        versionName = "2.3.2"
+        versionCode = 1
+        versionName = "3.0.0"
 
-        val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
+        // FIX: استفاده از providers.gradleProperty به جای properties (که Deprecated شده است)
+        val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
         splits {
             abi {
                 isEnable = true
@@ -26,9 +27,6 @@ android {
                 } else {
                     include(
                         "arm64-v8a",
-                        "armeabi-v7a",
-                        "x86_64",
-                        "x86"
                     )
                 }
                 isUniversalApk = abiFilterList.isNullOrEmpty()
@@ -63,7 +61,8 @@ android {
 
     sourceSets {
         getByName("main") {
-            jniLibs.srcDirs("libs")
+            // FIX: استفاده از srcDir (مفرد) به جای srcDirs (جمع) که Deprecated شده است
+            jniLibs.srcDir("libs")
         }
     }
 
@@ -81,8 +80,10 @@ android {
 
     applicationVariants.all {
         val variant = this
-        val isFdroid = variant.productFlavors.any { it.name == "fdroid" }
-        if (isFdroid) {
+        // FIX: تغییر نام متغیر برای رفع هشدار Typo (کلمه Fdroid)
+        val isFdroidVariant = variant.productFlavors.any { it.name == "fdroid" }
+
+        if (isFdroidVariant) {
             val versionCodes =
                 mapOf(
                     "armeabi-v7a" to 2, "arm64-v8a" to 1, "x86" to 4, "x86_64" to 3, "universal" to 0
@@ -123,6 +124,12 @@ android {
         }
     }
 
+    lint {
+        // lintVital را برای release غیرفعال می‌کند (نیاز به دانلود lint-gradle ندارد)
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildFeatures {
         buildConfig = true
         compose = true
@@ -133,7 +140,6 @@ android {
             useLegacyPackaging = true
         }
     }
-
 }
 
 dependencies {
@@ -145,7 +151,7 @@ dependencies {
 
     // Compose Libraries
     implementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(platform(libs.androidx.compose.bom))
+    // FIX: حذف خط تکراری androidTestImplementation(platform(...)) چون implementation برای همه کانفیگ‌ها اعمال می‌شود
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)
@@ -153,7 +159,10 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.lifecycle.runtime.compose)
-    implementation("androidx.compose.material:material-icons-core") // version comes from the compose BOM above
+
+    // FIX: انتقال به Version Catalog برای رفع هشدارهای "Use version catalog instead"
+    implementation(libs.androidx.compose.material)
+    implementation(libs.androidx.compose.material.icons.extended)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 
@@ -185,16 +194,20 @@ dependencies {
     implementation(libs.reorderable)
 
     // Backdrop blur (frosted glass)
-    implementation("dev.chrisbanes.haze:haze:1.6.8")
+    // FIX: انتقال به Version Catalog
+    implementation(libs.haze)
+
+    // Liquid glass: vendored PrismalAGSL (MIT) as a local module, no JitPack needed
+    implementation(project(":prismal"))
 
     // AmneziaWG / WireGuard standalone tunnel
-    implementation("com.zaneschepke:amneziawg-android:2.3.7") // نسخه را با آخرین نسخه‌ی Maven Central چک کنید
+    implementation(files("../libs/amwg/amwg-tunnel-debug.aar"))
 
     // Testing Libraries
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
-    testImplementation(libs.org.mockito.mockito.inline)
+    testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }

@@ -361,8 +361,8 @@ object CoreConfigManager {
             LogUtil.w(
                 AppConfig.TAG,
                 "POLICYGROUP '${primaryResolvedOutbound.profile.remarks}' produced no balancer " +
-                    "(no member resolved to a usable outbound); skipping catch-all balancer rule " +
-                    "instead of referencing a balancer that was never created."
+                        "(no member resolved to a usable outbound); skipping catch-all balancer rule " +
+                        "instead of referencing a balancer that was never created."
             )
         }
 
@@ -469,7 +469,7 @@ object CoreConfigManager {
             return
         }
 
-        val chainTags = chainOutbounds.mapIndexed { index, _ ->
+        val chainTags = List(chainOutbounds.size) { index ->
             if (index == 0) {
                 resolvedOutbound.tag
             } else {
@@ -559,7 +559,7 @@ object CoreConfigManager {
         // of "whichever server happened to import first" (see below).
         val addedMembers = mutableListOf<Pair<String, ProfileItem>>()
         memberPairs.forEachIndexed { index, (outbound, profile) ->
-            val internalTag = outbound.tag?.trim()?.takeIf { it.isNotEmpty() }
+            val internalTag = outbound.tag.trim().takeIf { it.isNotEmpty() }
             val label = if ((profileOccurrences[profile] ?: 1) > 1 && internalTag != null) {
                 "${profile.remarks.trim()}·$internalTag"
             } else {
@@ -631,7 +631,7 @@ object CoreConfigManager {
         LogUtil.i(
             AppConfig.TAG,
             "POLICYGROUP '${resolvedOutbound.tag}': balancerTag='$balancerTag' strategy='${strategyType.policyGroupType}' " +
-                "fallbackTag='${fallbackTag ?: "none"}' members=${membersToAdd.map { it.tag }}"
+                    "fallbackTag='${fallbackTag ?: "none"}' members=${membersToAdd.map { it.tag }}"
         )
     }
 
@@ -679,7 +679,7 @@ object CoreConfigManager {
         // valid balancer member and prevents a switch target from existing outside the balancer's domain.
         val balancer = V2rayConfig.RoutingBean.BalancerBean(
             tag = AppConfig.TAG_BALANCER,
-            selector = members.mapNotNull { it.tag },
+            selector = members.map { it.tag },
             fallbackTag = null,
             strategy = V2rayConfig.RoutingBean.StrategyObject(type = "random")
         )
@@ -694,7 +694,7 @@ object CoreConfigManager {
         LogUtil.i(
             AppConfig.TAG,
             "AUTO group: ${members.size}/${AutoGroupManager.memberGuids(resolvedOutbound.profile).size} live members " +
-                "(limit=${AutoGroupManager.sessionLiveLimit}), start on '$first'"
+                    "(limit=${AutoGroupManager.sessionLiveLimit}), start on '$first'"
         )
         return true
     }
@@ -813,7 +813,7 @@ object CoreConfigManager {
             inbound1.settings = V2rayConfig.InboundBean.InSettingsBean()
         }
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING) != true) {
+        if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_PROXY_SHARING)) {
             inbound1.listen = AppConfig.LOOPBACK
         }
         inbound1.port = socksPort
@@ -830,9 +830,9 @@ object CoreConfigManager {
             inbound1.settings?.auth = "noauth"
             inbound1.settings?.accounts = null
         }
-        val fakedns = MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED) == true
+        val fakedns = MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED)
         val sniffAllTlsAndHttp =
-            MmkvManager.decodeSettingsBool(AppConfig.PREF_SNIFFING_ENABLED, true) != false
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_SNIFFING_ENABLED, true)
         inbound1.sniffing?.enabled = fakedns || sniffAllTlsAndHttp
         inbound1.sniffing?.routeOnly =
             MmkvManager.decodeSettingsBool(AppConfig.PREF_ROUTE_ONLY_ENABLED, false)
@@ -869,60 +869,22 @@ object CoreConfigManager {
      * Enable fake DNS when local DNS and fake DNS are both enabled.
      */
     private fun configureFakeDns(v2rayConfig: V2rayConfig) {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED) == true
-            && MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED) == true
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED)
+            && MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED)
         ) {
             v2rayConfig.fakedns = listOf(V2rayConfig.FakednsBean())
         }
     }
 
     /**
-     * Collect domain rules that target one outbound tag.
-     */
-    private fun collectUserRuleDomainsByTag(tag: String): ArrayList<String> {
-        val domain = ArrayList<String>()
-
-        val rulesetItems = MmkvManager.decodeRoutingRulesets()
-        rulesetItems?.forEach { key ->
-            if (key.enabled && key.outboundTag == tag && !key.domain.isNullOrEmpty()) {
-                key.domain?.forEach {
-                    domain.add(it)
-                }
-            }
-        }
-
-        return domain
-    }
-
-    /**
-     * Collect domain rules that target non-builtin outbound tags.
-     */
-    private fun collectCustomOutboundDomains(): ArrayList<String> {
-        val domain = ArrayList<String>()
-
-        val rulesetItems = MmkvManager.decodeRoutingRulesets()
-        rulesetItems?.forEach { key ->
-            if (key.enabled && !AppConfig.BUILTIN_OUTBOUND_TAGS.contains(key.outboundTag)
-                && !key.domain.isNullOrEmpty()
-            ) {
-                key.domain?.forEach {
-                    domain.add(it)
-                }
-            }
-        }
-
-        return domain
-    }
-
-    /**
      * Configure local DNS inbounds, outbounds, and routing rules.
      */
     private fun configureLocalDns(configContext: CoreConfigContext, v2rayConfig: V2rayConfig) {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED) != true) {
+        if (!MmkvManager.decodeSettingsBool(AppConfig.PREF_LOCAL_DNS_ENABLED)) {
             return
         }
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED) == true) {
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_FAKE_DNS_ENABLED)) {
             val geositeCn = arrayListOf(AppConfig.GEOSITE_CN)
             val routingDomains = configContext.routingDomainRules
                 .asSequence()
@@ -1355,7 +1317,7 @@ object CoreConfigManager {
         val proxyOutboundList = v2rayConfig.getAllProxyOutbound()
         val dns = v2rayConfig.dns ?: return
         val newHosts = dns.hosts?.toMutableMap() ?: mutableMapOf()
-        val preferIpv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_PREFER_IPV6) == true
+        val preferIpv6 = MmkvManager.decodeSettingsBool(AppConfig.PREF_PREFER_IPV6)
 
         for (item in proxyOutboundList) {
             val domain = item.getServerAddress()
@@ -1471,7 +1433,7 @@ object CoreConfigManager {
         }
 
         // Ad blocker: drop known ad/tracker domains before any other routing rule is evaluated.
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AD_BLOCKER_ENABLED) == true) {
+        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AD_BLOCKER_ENABLED)) {
             v2rayConfig.routing.rules.add(
                 V2rayConfig.RoutingBean.RulesBean(
                     domain = arrayListOf(AppConfig.GEOSITE_CATEGORY_ADS),

@@ -20,6 +20,7 @@ fun MainDialogs(
     onDismissRemove: () -> Unit,
     onConfirmRemove: (String) -> Unit,
 ) {
+    SubscriptionRoutingPromptHost()
     if (showDelAllConfirm) {
         DeleteConfirmDialog(
             message = stringResource(R.string.confirm_delete_visible_profiles),

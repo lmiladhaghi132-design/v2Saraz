@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
@@ -38,7 +38,6 @@ import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.io.File
 
-private val AssetUrlAccent = Color(0xFF2FB26A)
 
 class UserAssetUrlActivity : BaseComponentActivity() {
     companion object {
@@ -150,9 +149,10 @@ fun UserAssetUrlScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -165,7 +165,7 @@ fun UserAssetUrlScreen(
                             GlassIconButton(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = pal.danger,
                                 onClick = { showDeleteConfirm = true }
                             )
                         }
@@ -174,7 +174,7 @@ fun UserAssetUrlScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
-                            tint = AssetUrlAccent,
+                            tint = pal.navSelected,
                             onClick = { onSave(remarks, url) }
                         )
                     }

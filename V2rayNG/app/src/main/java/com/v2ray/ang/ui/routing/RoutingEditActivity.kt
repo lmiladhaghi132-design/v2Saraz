@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -46,7 +45,8 @@ import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassMenuRow
 import com.v2ray.ang.ui.compose.GlassSectionLabel
-import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.FormSwitchRow
+import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +55,6 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private val ROUTING_NETWORK_OPTIONS = listOf("tcp", "udp", "tcp,udp")
-private val RouteEditAccent = Color(0xFF2FB26A)
 
 class RoutingEditActivity : BaseComponentActivity() {
     private val position by lazy { intent.getIntExtra("position", -1) }
@@ -123,6 +122,7 @@ fun RoutingEditScreen(
     val context = LocalContext.current
     val scrollState = rememberScrollState()
     val persian = isPersianLocale()
+    val pal = currentGlassPalette()
 
     var remarks by rememberSaveable { mutableStateOf(initial?.remarks ?: "") }
     var locked by rememberSaveable { mutableStateOf(initial?.locked == true) }
@@ -180,7 +180,7 @@ fun RoutingEditScreen(
     }
 
     Scaffold(
-        containerColor = Color.Transparent,
+        containerColor = pal.background,
         contentWindowInsets = ScaffoldDefaults.contentWindowInsets,
         topBar = {
             AppTopBar(
@@ -194,7 +194,7 @@ fun RoutingEditScreen(
                                 painter = painterResource(R.drawable.ic_delete_24dp),
                                 contentDescription = stringResource(R.string.menu_item_del_config),
                                 onClick = { showDeleteConfirm = true },
-                                tint = MaterialTheme.colorScheme.error
+                                tint = pal.danger
                             )
                         }
                     }
@@ -203,7 +203,7 @@ fun RoutingEditScreen(
                             painter = painterResource(R.drawable.ic_fab_check),
                             contentDescription = stringResource(R.string.menu_item_save_config),
                             onClick = { onSave(buildRuleset()) },
-                            tint = RouteEditAccent
+                            tint = pal.navSelected
                         )
                     }
                 }
@@ -229,7 +229,7 @@ fun RoutingEditScreen(
                 value = remarks,
                 onValueChange = { remarks = it }
             )
-            SettingsSwitchItem(
+            FormSwitchRow(
                 title = stringResource(R.string.routing_settings_locked),
                 checked = locked,
                 onCheckedChange = { locked = it }
@@ -278,8 +278,7 @@ fun RoutingEditScreen(
                         )
                     },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                    icon = painterResource(R.drawable.ic_per_apps_24dp),
-                    accent = RouteEditAccent
+                    icon = painterResource(R.drawable.ic_per_apps_24dp)
                 )
             }
             FormTextField(

@@ -45,11 +45,33 @@ data class AwgTunnelProfile(
     var responsePacketJunkSize: Int? = null,    // S2
     var cookieReplyPacketJunkSize: Int? = null, // S3  (AWG 2.0+)
     var transportPacketJunkSize: Int? = null,   // S4  (AWG 2.0+)
-    var initPacketMagicHeader: Long? = null,    // H1
-    var responsePacketMagicHeader: Long? = null,// H2
-    var underloadPacketMagicHeader: Long? = null,// H3
-    var transportPacketMagicHeader: Long? = null,// H4
+    // H1-H4 are stored as raw strings (not Long) because AWG 2.0 allows
+    // either a single integer ("1234") or a "min-max" range ("120-999").
+    // Parsing them as Long silently discarded every range-style config.
+    var initPacketMagicHeader: String? = null,    // H1
+    var responsePacketMagicHeader: String? = null,// H2
+    var underloadPacketMagicHeader: String? = null,// H3
+    var transportPacketMagicHeader: String? = null,// H4
     var headerProtectionKey: String? = null,    // AWG 3.1 header protection
+
+    // ── AWG 2.0 "special junk" / CPS packet-content fields (I1-I5) ──
+    // Free-form strings holding the literal value from the .conf, e.g.
+    // "<b 0x4c...>" or "<r 34>" — the backend's own parser interprets them.
+    var specialJunk1: String? = null, // I1
+    var specialJunk2: String? = null, // I2
+    var specialJunk3: String? = null, // I3
+    var specialJunk4: String? = null, // I4
+    var specialJunk5: String? = null, // I5
+
+    // ── AWG 2.0 timing / padding tunables (single int or "min-max" range) ──
+    var contentPaddingAddition: String? = null, // ContentPaddingAddition
+    var rekeyAfterTime: String? = null,         // RekeyAfterTime
+    var rekeyTimeout: String? = null,           // RekeyTimeout
+    var rejectAfterTime: String? = null,        // RejectAfterTime
+    var keepaliveTimeout: String? = null,       // KeepaliveTimeout
+    var maxHandshakeAttempts: String? = null,   // MaxHandshakeAttempts
+    var randomTrailers: Boolean? = null,        // RandomTrailers (on/off)
+    var disableCookies: Boolean? = null,        // DisableCookies (on/off)
 
     // ── Local app state (not part of the exported config) ──
     var lastConnectedTime: Long? = null,
@@ -60,9 +82,16 @@ data class AwgTunnelProfile(
             junkPacketCount, junkPacketMinSize, junkPacketMaxSize,
             initPacketJunkSize, responsePacketJunkSize,
             cookieReplyPacketJunkSize, transportPacketJunkSize,
-            initPacketMagicHeader, responsePacketMagicHeader,
-            underloadPacketMagicHeader, transportPacketMagicHeader,
-        ).isNotEmpty() || !headerProtectionKey.isNullOrBlank()
+        ).isNotEmpty() ||
+            listOfNotNull(
+                initPacketMagicHeader, responsePacketMagicHeader,
+                underloadPacketMagicHeader, transportPacketMagicHeader,
+                headerProtectionKey,
+                specialJunk1, specialJunk2, specialJunk3, specialJunk4, specialJunk5,
+                contentPaddingAddition, rekeyAfterTime, rekeyTimeout,
+                rejectAfterTime, keepaliveTimeout, maxHandshakeAttempts,
+            ).any { !it.isNullOrBlank() } ||
+            randomTrailers != null || disableCookies != null
 
     fun displaySubtitle(): String =
         "${if (isAmneziaWg()) "AmneziaWG" else "WireGuard"} · $endpoint:$endpointPort"

@@ -57,26 +57,23 @@ data class ProfileItem(
     var reserved: String? = null,
     var mtu: Int? = null,
 
-    var obfsPassword: String? = null,
-    var portHopping: String? = null,
-    var portHoppingInterval: String? = null,
     @Deprecated("Use pinnedCA256")
     var pinSHA256: String? = null,
-    var bandwidthDown: String? = null,
-    var bandwidthUp: String? = null,
 
     var policyGroupType: String? = null,
     var policyGroupSubscriptionId: String? = null,
     var policyGroupFilter: String? = null,
     var policyGroupTestOutbounds: Boolean? = null,
     var policyGroupFallbackTag: String? = null,
-    /** Comma-separated server GUIDs. When null/blank (the default), policy-group
-     *  membership is resolved exactly as before: every server under
-     *  [policyGroupSubscriptionId] matching [policyGroupFilter]. When set (only
-     *  ever written by AutoEngine for Auto-mode groups), it overrides that scan
-     *  with this explicit, pre-ranked member list instead. Purely additive: any
-     *  profile that never goes through AutoEngine keeps today's behavior. */
+    /** Comma-separated server GUIDs. For ordinary policy groups, when null/blank the
+     *  membership is every server under [policyGroupSubscriptionId] matching
+     *  [policyGroupFilter]. For an Auto group (see [autoManaged]) this is the ordered
+     *  live member set: the FIRST entry is the node new connections start on and the
+     *  Auto runtime keeps the list best-first. */
     var policyGroupMemberGuids: String? = null,
+    /** True for the group owned by the Auto system (core.auto). Groups saved by the
+     *  previous SMART implementation (remarks "SMART" + subscription) are adopted too. */
+    var autoManaged: Boolean? = null,
     var proxyChainProfiles: String? = null,
 
     var browserDialerMode: String? = null,

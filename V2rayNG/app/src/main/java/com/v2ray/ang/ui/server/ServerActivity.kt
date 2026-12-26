@@ -43,12 +43,13 @@ import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.CertificateFingerprintManager
 import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.extension.isGroupType
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormDropdownField
 import com.v2ray.ang.ui.compose.FormTextField
-import com.v2ray.ang.ui.compose.SettingsSwitchItem
+import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.JsonUtil
 import kotlinx.coroutines.Dispatchers
@@ -101,10 +102,7 @@ class ServerActivity : BaseComponentActivity() {
             return false
         }
 
-        if (
-            config.configType != EConfigType.HYSTERIA2 &&
-            (config.serverPort?.toIntOrNull() ?: 0) <= 0
-        ) {
+        if ((config.serverPort?.toIntOrNull() ?: 0) <= 0) {
             toast(R.string.server_lab_port)
             return false
         }
@@ -116,8 +114,7 @@ class ServerActivity : BaseComponentActivity() {
         ) {
             val message = when (config.configType) {
                 EConfigType.TROJAN,
-                EConfigType.SHADOWSOCKS,
-                EConfigType.HYSTERIA2 -> R.string.server_lab_id3
+                EConfigType.SHADOWSOCKS -> R.string.server_lab_id3
 
                 else -> R.string.server_lab_id
             }
@@ -164,6 +161,8 @@ class ServerActivity : BaseComponentActivity() {
             config
         )
 
+        if (!config.configType.isGroupType()) AngConfigManager.refreshSmartPolicyGroupFor(config.subscriptionId)
+
         toastSuccess(R.string.toast_success)
 
         ProfileEditorResult.run {
@@ -188,7 +187,9 @@ class ServerActivity : BaseComponentActivity() {
             return
         }
 
+        val removedSubId = MmkvManager.decodeServerConfig(guid)?.subscriptionId
         MmkvManager.removeServer(guid)
+        AngConfigManager.refreshSmartPolicyGroupFor(removedSubId)
 
         ProfileEditorResult.run {
             finishDeleted(guid)
@@ -235,11 +236,6 @@ fun ServerScreen(
     var reserved by rememberSaveable { mutableStateOf(initialConfig.reserved ?: "0,0,0") }
     var localAddress by rememberSaveable { mutableStateOf(initialConfig.localAddress ?: WIREGUARD_LOCAL_ADDRESS_V4) }
     var mtu by rememberSaveable { mutableStateOf(initialConfig.mtu?.toString() ?: WIREGUARD_LOCAL_MTU) }
-    var obfsPassword by rememberSaveable { mutableStateOf(initialConfig.obfsPassword ?: "") }
-    var portHopping by rememberSaveable { mutableStateOf(initialConfig.portHopping ?: "") }
-    var portHoppingInterval by rememberSaveable { mutableStateOf(initialConfig.portHoppingInterval ?: "") }
-    var bandwidthDown by rememberSaveable { mutableStateOf(initialConfig.bandwidthDown ?: "") }
-    var bandwidthUp by rememberSaveable { mutableStateOf(initialConfig.bandwidthUp ?: "") }
     var network by rememberSaveable { mutableStateOf(initialConfig.network ?: NetworkType.TCP.type) }
     var headerType by rememberSaveable { mutableStateOf(initialConfig.headerType ?: "none") }
     var host by rememberSaveable { mutableStateOf(initialConfig.host ?: "") }
@@ -275,7 +271,6 @@ fun ServerScreen(
     val isSocksOrHttp = configType == EConfigType.SOCKS || configType == EConfigType.HTTP
     val isTrojan = configType == EConfigType.TROJAN
     val isWireguard = configType == EConfigType.WIREGUARD
-    val isHysteria2 = configType == EConfigType.HYSTERIA2
 
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var isFetchingCert by rememberSaveable { mutableStateOf(false) }
@@ -304,11 +299,6 @@ fun ServerScreen(
         reserved = if (isWireguard) reserved else null,
         localAddress = if (isWireguard) localAddress else null,
         mtu = if (isWireguard) mtu.toIntOrNull() else null,
-        obfsPassword = if (isHysteria2) obfsPassword else null,
-        portHopping = if (isHysteria2) portHopping else null,
-        portHoppingInterval = if (isHysteria2) portHoppingInterval else null,
-        bandwidthDown = if (isHysteria2) bandwidthDown else null,
-        bandwidthUp = if (isHysteria2) bandwidthUp else null,
         network = network,
         headerType = headerType,
         host = host,
@@ -372,13 +362,13 @@ fun ServerScreen(
         ) {
             item { FormTextField(stringResource(R.string.server_lab_remarks), remarks, { remarks = it }) }
             item { FormTextField(stringResource(R.string.server_lab_address), address, { address = it }) }
-            if (configType != EConfigType.HYSTERIA2) item { FormTextField(stringResource(R.string.server_lab_port), port, { port = it }, keyboardType = KeyboardType.Number) }
+            item { FormTextField(stringResource(R.string.server_lab_port), port, { port = it }, keyboardType = KeyboardType.Number) }
             when {
-                isVmess || isTrojan || isShadowsocks || isHysteria2 -> item {
+                isVmess || isTrojan || isShadowsocks -> item {
                     FormTextField(
                         stringResource(
                             when {
-                                isTrojan || isShadowsocks || isHysteria2 -> R.string.server_lab_id3
+                                isTrojan || isShadowsocks -> R.string.server_lab_id3
                                 else -> R.string.server_lab_id
                             }
                         ), password, { password = it })
@@ -404,13 +394,6 @@ fun ServerScreen(
                 item { FormTextField(stringResource(R.string.server_lab_reserved), reserved, { reserved = it }) }
                 item { FormTextField(stringResource(R.string.server_lab_local_address), localAddress, { localAddress = it }) }
                 item { FormTextField(stringResource(R.string.server_lab_local_mtu), mtu, { mtu = it }, keyboardType = KeyboardType.Number) }
-            }
-            if (isHysteria2) {
-                item { FormTextField(stringResource(R.string.server_obfs_password), obfsPassword, { obfsPassword = it }) }
-                item { FormTextField(stringResource(R.string.server_lab_port_hop), portHopping, { portHopping = it }) }
-                item { FormTextField(stringResource(R.string.server_lab_port_hop_interval), portHoppingInterval, { portHoppingInterval = it }) }
-                item { FormTextField(stringResource(R.string.server_lab_bandwidth_down), bandwidthDown, { bandwidthDown = it }) }
-                item { FormTextField(stringResource(R.string.server_lab_bandwidth_up), bandwidthUp, { bandwidthUp = it }) }
             }
             item { FormDropdownField(stringResource(R.string.server_lab_network), network, networkOptions, { network = it }) }
             val headerOptions = when (network) {
@@ -473,7 +456,7 @@ fun ServerScreen(
                 item { FormTextField(stringResource(R.string.server_lab_sni), sni, { sni = it }) }
                 item { FormDropdownField(stringResource(R.string.server_lab_stream_fingerprint), fingerPrint, uTlsOptions, { fingerPrint = it }) }
                 if (streamSecurity == TLS) {
-                    item { SettingsSwitchItem(title = stringResource(R.string.server_lab_allow_insecure), checked = allowInsecure, onCheckedChange = { allowInsecure = it }) }
+                    item { FormSwitchRow(title = stringResource(R.string.server_lab_allow_insecure), checked = allowInsecure, onCheckedChange = { allowInsecure = it }) }
                     item { FormDropdownField(stringResource(R.string.server_lab_stream_alpn), alpn, alpnOptions, { alpn = it }) }
                     item { FormTextField(stringResource(R.string.server_lab_ech_config_list), echConfigList, { echConfigList = it }) }
                     item { FormTextField(stringResource(R.string.server_lab_verify_peer_cert_by_name), verifyPeerCertByName, { verifyPeerCertByName = it }) }
@@ -484,7 +467,7 @@ fun ServerScreen(
                                 if (address.isBlank()) {
                                     context.toast(R.string.server_lab_address); return@Button
                                 }
-                                if (configType != EConfigType.HYSTERIA2 && (port.toIntOrNull() ?: 0) <= 0) {
+                                if ((port.toIntOrNull() ?: 0) <= 0) {
                                     context.toast(R.string.server_lab_port); return@Button
                                 }
                                 val temp = buildProfileItem()

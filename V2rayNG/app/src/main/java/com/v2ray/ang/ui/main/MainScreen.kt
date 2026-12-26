@@ -112,8 +112,13 @@ fun MainScreen(
             onAction(MainAction.RemoveServer(guid))
         }
     }
+    val initialSelectedIndex = remember(groups, uiState.selectedGroupId) {
+        groups.indexOfFirst { it.id == uiState.selectedGroupId }
+            .takeIf { it >= 0 }
+            ?: 0
+    }
     val pagerState = rememberPagerState(
-        initialPage = 0,
+        initialPage = initialSelectedIndex,
         pageCount = {
             groups.size.coerceAtLeast(1)
         }
@@ -488,6 +493,7 @@ fun MainScreen(
                                         }
                                     },
                                     onAction = onAction,
+                                    onReorderGroups = { ids -> mainViewModel.reorderGroups(ids) },
                                     isTesting = testingGuids.isNotEmpty(),
                                     subscriptionInfoByGroup = subscriptionInfoByGroup,
                                     compact = isCompactHeight
@@ -516,6 +522,9 @@ fun MainScreen(
                                         // the "Select subscription" sheet (one
                                         // row per subscription), so each pager
                                         // page is just the server list.
+                                        CompositionLocalProvider(
+                                            LocalAutoLive provides uiState.autoStatus.takeIf { isRunning }
+                                        ) {
                                         GroupPagerPage(
                                             groupId = group.id,
                                             mainViewModel = mainViewModel,
@@ -591,6 +600,7 @@ fun MainScreen(
                                             modifier =
                                                 Modifier.weight(1f)
                                         )
+                                        }
                                     }
                                 }
                             }
@@ -603,6 +613,7 @@ fun MainScreen(
                                     )
                                     .padding(innerPadding)
                         ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             MainConnectPill(
                                 displayText = displayText,
                                 isRunning = isRunning,
@@ -626,9 +637,9 @@ fun MainScreen(
                                 },
                                 totalDownloadBytes = uiState.totalDownloadBytes,
                                 totalUploadBytes = uiState.totalUploadBytes,
-                                activeAutoMemberLabel = uiState.activeAutoMemberLabel,
                                 compact = isCompactHeight
                             )
+                            }
                         }
                     }
                 }

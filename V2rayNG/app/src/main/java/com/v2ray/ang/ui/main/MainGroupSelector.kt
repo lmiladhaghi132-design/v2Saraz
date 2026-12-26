@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.GlassSheet
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,9 +9,16 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.glass.glassClickable
+import com.v2ray.ang.ui.compose.rowSelectedFill
+import com.v2ray.ang.ui.compose.currentGlassPalette
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,21 +35,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +63,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -71,15 +79,19 @@ import com.v2ray.ang.extension.toTrafficString
 import com.v2ray.ang.ui.compose.GlassSheetTitle
 import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.glassInkSoft
+import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.glassSurface
 import com.v2ray.ang.ui.compose.isPersianLocale
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Concept-driven replacement for the old [GroupTabBar] row: a single box that
+ * Concept-driven group picker: a single box that
  * shows the active subscription/group and opens a bottom sheet to switch
  * between them, sitting in the same row as compact Sort/Ping/Update icons.
  *
@@ -95,6 +107,9 @@ fun GroupSelectorBar(
     mainViewModel: MainViewModel,
     onSelectGroup: (Int) -> Unit,
     onAction: (MainAction) -> Unit,
+    // Called once when a drag-reorder in the sheet finishes, with the new order of the real
+    // subscription ids (the virtual "All" entry, id "", is never included).
+    onReorderGroups: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
     isTesting: Boolean = false,
     subscriptionInfoByGroup: Map<String, SubscriptionInfoUi> = emptyMap(),
@@ -102,19 +117,27 @@ fun GroupSelectorBar(
     // less vertical space, same contract as the other compact bars.
     compact: Boolean = false
 ) {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
     val persian = isPersianLocale()
     var sheetVisible by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Same sizing/shape/color pattern as MainTopBar's +/⋮ ModalBottomSheets,
     // so every sheet in the app reaches the bottom of the screen the same way.
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val density = LocalDensity.current
     val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val maxSheetHeight =
-        (screenHeightDp - statusBarHeight - navBarHeight - 20.dp) * 0.72f
+    // Height available to the subscription list inside the sheet.
+    //  - Portrait: same sizing as MainTopBar's sheets.
+    //  - Landscape/short screens: the screen is only ~360dp tall, so the old formula made the
+    //    sheet as tall as the largest height Material allows (screen minus status bar). A sheet
+    //    sitting exactly at that limit flips between "fits" and "doesn't fit" while it animates,
+    //    which is the visible jump/jitter. Keeping the sheet well below the limit avoids it.
+    //    ~74dp is what the title, hint line and paddings take around the list.
+    val availableSheetHeight = (screenHeightDp - statusBarHeight - navBarHeight - 20.dp).coerceAtLeast(0.dp)
+    val maxSheetHeight = if (compact) {
+        minOf(availableSheetHeight, (screenHeightDp * 0.62f - 74.dp).coerceAtLeast(0.dp))
+    } else {
+        minOf(availableSheetHeight, availableSheetHeight * 0.72f)
+    }
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val sheetContainerColor = if (isLight) Color.White.copy(alpha = 0.97f) else Color(0xFF1B1F27).copy(alpha = 0.97f)
     val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -179,46 +202,154 @@ fun GroupSelectorBar(
         }
     }
     if (sheetVisible) {
-        ModalBottomSheet(
-            onDismissRequest = { sheetVisible = false },
-            sheetState = sheetState,
-            shape = sheetShape,
-            containerColor = sheetContainerColor,
-            tonalElevation = 0.dp
+        GroupSelectorSheet(
+            groups = groups,
+            selectedGroupId = selectedGroup?.id,
+            persian = persian,
+            maxListHeight = maxSheetHeight,
+            sheetShape = sheetShape,
+            sheetContainerColor = sheetContainerColor,
+            serverFlowFor = { id -> mainViewModel.serversForGroup(id) },
+            subscriptionInfoByGroup = subscriptionInfoByGroup,
+            onSelect = { id ->
+                val index = groups.indexOfFirst { it.id == id }
+                if (index >= 0) onSelectGroup(index)
+            },
+            onReorder = onReorderGroups,
+            onDismiss = { sheetVisible = false }
+        )
+    }
+}
+
+/**
+ * The "Select subscription" bottom sheet. It relies on [GlassSheet] for its sheet state, so
+ * every opening starts from a fresh state: reusing one state object across open/close cycles is
+ * what made the sheet jitter from the second opening on. Closing (after a pick) goes through
+ * hide() so the exit animation plays instead of the sheet being cut off.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun GroupSelectorSheet(
+    groups: List<GroupMapItem>,
+    selectedGroupId: String?,
+    persian: Boolean,
+    maxListHeight: androidx.compose.ui.unit.Dp,
+    sheetShape: androidx.compose.ui.graphics.Shape,
+    sheetContainerColor: Color,
+    serverFlowFor: (String) -> StateFlow<List<ServersCache>>,
+    subscriptionInfoByGroup: Map<String, SubscriptionInfoUi>,
+    onSelect: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    GlassSheet(
+        onDismissRequest = onDismiss,
+        shape = sheetShape,
+        // Palette card for the flat fallback sheet; [sheetContainerColor] is kept only for signature compatibility.
+        containerColor = glassSheetContainerColor(),
+        tonalElevation = 0.dp
+    ) {
+        GroupSelectorSheetContent(
+            groups = groups,
+            selectedGroupId = selectedGroupId,
+            persian = persian,
+            maxHeight = maxListHeight,
+            serverFlowFor = serverFlowFor,
+            subscriptionInfoByGroup = subscriptionInfoByGroup,
+            onSelect = { id ->
+                onSelect(id)
+                onDismiss()
+            },
+            onReorder = onReorder
+        )
+    }
+}
+
+/**
+ * Body of the "Select subscription" sheet. Tap selects a subscription; long-press and drag
+ * reorders the real subscriptions (the virtual "All" entry stays pinned at the top). The new
+ * order is reported once, when the drag ends, through [onReorder].
+ */
+@Composable
+private fun GroupSelectorSheetContent(
+    groups: List<GroupMapItem>,
+    selectedGroupId: String?,
+    persian: Boolean,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    serverFlowFor: (String) -> StateFlow<List<ServersCache>>,
+    subscriptionInfoByGroup: Map<String, SubscriptionInfoUi>,
+    onSelect: (String) -> Unit,
+    onReorder: (List<String>) -> Unit
+) {
+    // Working copy that follows the finger during a drag; re-synced whenever the real list changes.
+    var working by remember(groups) { mutableStateOf(groups) }
+    val listState = rememberLazyListState()
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val list = working.toMutableList()
+        val fromItem = list.getOrNull(from.index) ?: return@rememberReorderableLazyListState
+        val toItem = list.getOrNull(to.index) ?: return@rememberReorderableLazyListState
+        // "All" (empty id) is not a real subscription: it can neither move nor be displaced.
+        if (fromItem.id.isEmpty() || toItem.id.isEmpty()) return@rememberReorderableLazyListState
+        list.add(to.index, list.removeAt(from.index))
+        working = list
+    }
+    val haptic = LocalHapticFeedback.current
+    val canReorder = groups.count { it.id.isNotEmpty() } > 1
+    val pal = currentGlassPalette()
+
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        GlassSheetTitle(text = if (persian) "انتخاب سابسکریپشن" else "Select subscription")
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.heightIn(max = maxHeight)
         ) {
-            Box(
-                Modifier
-                    .heightIn(max = maxSheetHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 8.dp)
-            ) {
-                Column {
-                    GlassSheetTitle(text = if (persian) "انتخاب سابسکریپشن" else "Select subscription")
-                    groups.forEachIndexed { index, group ->
-                        GroupSelectorSheetRow(
-                            group = group,
-                            selected = index == safeIndex,
-                            serverFlowProvider = { mainViewModel.serversForGroup(group.id) },
-                            info = subscriptionInfoByGroup[group.id],
-                            onClick = {
-                                onSelectGroup(index)
-                                sheetVisible = false
+            itemsIndexed(items = working, key = { _, g -> g.id }) { _, group ->
+                val reorderable = canReorder && group.id.isNotEmpty()
+                ReorderableItem(reorderState, key = group.id, enabled = reorderable) { isDragging ->
+                    val dragModifier = if (reorderable) {
+                        Modifier.longPressDraggableHandle(
+                            onDragStarted = {
+                                haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                createOrUpdateSmartPolicyGroup(
-                                    context = context,
-                                    subscriptionId = group.id,
-                                    subRemarks = group.remarks,
-                                    onComplete = { mainViewModel.onAction(MainAction.RefreshGroups) }
-                                )
+                            onDragStopped = {
+                                val newOrder = working.map { it.id }.filter { it.isNotEmpty() }
+                                val oldOrder = groups.map { it.id }.filter { it.isNotEmpty() }
+                                if (newOrder != oldOrder) onReorder(newOrder)
                             }
                         )
+                    } else Modifier
+                    Box(
+                        Modifier
+                            .graphicsLayer {
+                                val lift = if (isDragging) 1.02f else 1f
+                                scaleX = lift
+                                scaleY = lift
+                                alpha = if (isDragging) 0.92f else 1f
+                            }
+                            .then(dragModifier)
+                    ) {
+                        GroupSelectorSheetRow(
+                            group = group,
+                            selected = group.id == selectedGroupId,
+                            serverFlowProvider = { serverFlowFor(group.id) },
+                            info = subscriptionInfoByGroup[group.id],
+                            onClick = { onSelect(group.id) }
+                        )
                     }
-                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
+        if (canReorder) {
+            Text(
+                text = if (persian) "برای جابه‌جایی، روی یک سابسکریپشن نگه دارید و بکشید"
+                else "Long-press a subscription and drag to reorder",
+                color = pal.muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -325,30 +456,32 @@ private fun GroupSelectorBox(
  * config count, and -- when the subscription carries quota/expiry metadata --
  * the same quota bar + expiry line that used to live on the main screen.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupSelectorSheetRow(
     group: GroupMapItem,
     selected: Boolean,
     serverFlowProvider: () -> StateFlow<List<ServersCache>>,
     info: SubscriptionInfoUi?,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onClick: () -> Unit
 ) {
     val serverFlow = remember(group.id) { serverFlowProvider() }
     val servers by serverFlow.collectAsStateWithLifecycle()
-    val accent = colorFabActive
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val shape = RoundedCornerShape(22.dp)
+    // Flat row: card fill + 1 dp hairline; selected = 1.5 dp accent border + 6% accent fill.
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = if (group.id.isEmpty()) null else onLongClick
-            )
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(vertical = 4.dp)
+            .clip(shape)
+            .background(pal.card)
+            .then(if (selected) Modifier.background(pal.rowSelectedFill()) else Modifier)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) pal.accent else pal.hairline, shape)
+            .semantics { this.selected = selected }
+            .glassClickable(shape, dark, role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -359,32 +492,25 @@ private fun GroupSelectorSheetRow(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(if (selected) accent else glassInkSoft().copy(alpha = 0.35f))
+                    .background(if (selected) pal.accent else pal.muted.copy(alpha = 0.5f))
             )
             Text(
                 text = group.remarks,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = pal.ink,
                 fontSize = 14.5.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (group.id.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = servers.size.toString(),
-                        color = accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = servers.size.toString(),
+                    color = if (selected) pal.navSelected else pal.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
         if (info != null) {
@@ -402,7 +528,7 @@ private fun GroupSelectorSheetRow(
 @Composable
 private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
     val persian = isPersianLocale()
-    val accent = colorFabActive
+    val pal = currentGlassPalette()
     val hasUpload = info.uploadBytes >= 0L
     val hasDownload = info.downloadBytes >= 0L
     // Only sum the parts the provider actually sent; a missing (-1) field
@@ -418,8 +544,8 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
     }
     val usageFraction = usedPercent / 100f
     val nearLimit = hasQuota && usageFraction >= 0.9f
-    val barColor = if (nearLimit) Color(0xFFD1534A) else accent
-    val labelFontSize = 11.5.sp
+    val barColor = if (nearLimit) pal.danger else pal.accent
+    val labelFontSize = 12.sp
     var wroteFirstLine = false
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -432,7 +558,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
                     .height(5.dp)
                     .clip(RoundedCornerShape(50)),
                 color = barColor,
-                trackColor = glassInkSoft().copy(alpha = 0.14f),
+                trackColor = pal.trackOff,
                 // Material3 1.3+ draws a stop-indicator dot at the track's end
                 // by default (the M3 Expressive spec). The small gap before it
                 // looks fine here; only the floating end dot needs switching
@@ -443,7 +569,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
             Text(
                 text = "${usedBytes.toTrafficString()} / ${info.totalBytes.toTrafficString()} " +
                     "\u2022 ${formatPercent(usedPercent)}% " + (if (persian) "مصرف‌شده" else "Used"),
-                color = glassInkSoft(),
+                color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -454,7 +580,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
             // don't invent a percentage or a fake total.
             Text(
                 text = (if (persian) "مصرف: " else "Used: ") + usedBytes.toTrafficString(),
-                color = glassInkSoft(),
+                color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -468,7 +594,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
             }
             Text(
                 text = (if (persian) "انقضا: " else "Expires: ") + expiryText,
-                color = glassInkSoft(),
+                color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

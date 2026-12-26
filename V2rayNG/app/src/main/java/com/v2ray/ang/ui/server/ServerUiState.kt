@@ -30,11 +30,6 @@ class ServerUiState(
     reserved: String = "0,0,0",
     localAddress: String = WIREGUARD_LOCAL_ADDRESS_V4,
     mtu: String = WIREGUARD_LOCAL_MTU,
-    obfsPassword: String = "",
-    portHopping: String = "",
-    portHoppingInterval: String = "",
-    bandwidthDown: String = "",
-    bandwidthUp: String = "",
     network: String = NetworkType.TCP.type,
     headerType: String = "none",
     mode: String = "",
@@ -78,11 +73,6 @@ class ServerUiState(
     var reserved by mutableStateOf(reserved)
     var localAddress by mutableStateOf(localAddress)
     var mtu by mutableStateOf(mtu)
-    var obfsPassword by mutableStateOf(obfsPassword)
-    var portHopping by mutableStateOf(portHopping)
-    var portHoppingInterval by mutableStateOf(portHoppingInterval)
-    var bandwidthDown by mutableStateOf(bandwidthDown)
-    var bandwidthUp by mutableStateOf(bandwidthUp)
     var network by mutableStateOf(network)
     var headerType by mutableStateOf(headerType)
     var mode by mutableStateOf(mode)
@@ -117,7 +107,6 @@ class ServerUiState(
         val isShadowsocks = configType == EConfigType.SHADOWSOCKS
         val isSocksOrHttp = configType == EConfigType.SOCKS || configType == EConfigType.HTTP
         val isWireguard = configType == EConfigType.WIREGUARD
-        val isHysteria2 = configType == EConfigType.HYSTERIA2
 
         return initialConfig.copy(
             configType = configType,
@@ -142,11 +131,6 @@ class ServerUiState(
             reserved = if (isWireguard) reserved else null,
             localAddress = if (isWireguard) localAddress else null,
             mtu = if (isWireguard) mtu.toIntOrNull() else null,
-            obfsPassword = if (isHysteria2) obfsPassword else null,
-            portHopping = if (isHysteria2) portHopping else null,
-            portHoppingInterval = if (isHysteria2) portHoppingInterval else null,
-            bandwidthDown = if (isHysteria2) bandwidthDown else null,
-            bandwidthUp = if (isHysteria2) bandwidthUp else null,
             network = network,
             headerType = headerType,
             mode = mode.nullIfBlank(),
@@ -199,11 +183,6 @@ class ServerUiState(
                 reserved = initialConfig.reserved ?: "0,0,0",
                 localAddress = initialConfig.localAddress ?: WIREGUARD_LOCAL_ADDRESS_V4,
                 mtu = initialConfig.mtu?.toString() ?: WIREGUARD_LOCAL_MTU,
-                obfsPassword = initialConfig.obfsPassword ?: "",
-                portHopping = initialConfig.portHopping ?: "",
-                portHoppingInterval = initialConfig.portHoppingInterval ?: "",
-                bandwidthDown = initialConfig.bandwidthDown ?: "",
-                bandwidthUp = initialConfig.bandwidthUp ?: "",
                 network = initialConfig.network ?: NetworkType.TCP.type,
                 headerType = initialConfig.headerType ?: "none",
                 mode = initialConfig.mode ?: "",

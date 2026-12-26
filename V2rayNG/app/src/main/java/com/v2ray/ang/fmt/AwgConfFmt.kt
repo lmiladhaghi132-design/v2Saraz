@@ -29,11 +29,24 @@ object AwgConfFmt {
         p.responsePacketJunkSize?.let { sb.appendLine("S2 = $it") }
         p.cookieReplyPacketJunkSize?.let { sb.appendLine("S3 = $it") }
         p.transportPacketJunkSize?.let { sb.appendLine("S4 = $it") }
-        p.initPacketMagicHeader?.let { sb.appendLine("H1 = $it") }
-        p.responsePacketMagicHeader?.let { sb.appendLine("H2 = $it") }
-        p.underloadPacketMagicHeader?.let { sb.appendLine("H3 = $it") }
-        p.transportPacketMagicHeader?.let { sb.appendLine("H4 = $it") }
+        p.initPacketMagicHeader?.nullIfBlank()?.let { sb.appendLine("H1 = $it") }
+        p.responsePacketMagicHeader?.nullIfBlank()?.let { sb.appendLine("H2 = $it") }
+        p.underloadPacketMagicHeader?.nullIfBlank()?.let { sb.appendLine("H3 = $it") }
+        p.transportPacketMagicHeader?.nullIfBlank()?.let { sb.appendLine("H4 = $it") }
+        p.specialJunk1?.nullIfBlank()?.let { sb.appendLine("I1 = $it") }
+        p.specialJunk2?.nullIfBlank()?.let { sb.appendLine("I2 = $it") }
+        p.specialJunk3?.nullIfBlank()?.let { sb.appendLine("I3 = $it") }
+        p.specialJunk4?.nullIfBlank()?.let { sb.appendLine("I4 = $it") }
+        p.specialJunk5?.nullIfBlank()?.let { sb.appendLine("I5 = $it") }
         p.headerProtectionKey?.nullIfBlank()?.let { sb.appendLine("HeaderProtectionKey = $it") }
+        p.contentPaddingAddition?.nullIfBlank()?.let { sb.appendLine("ContentPaddingAddition = $it") }
+        p.rekeyAfterTime?.nullIfBlank()?.let { sb.appendLine("RekeyAfterTime = $it") }
+        p.rekeyTimeout?.nullIfBlank()?.let { sb.appendLine("RekeyTimeout = $it") }
+        p.rejectAfterTime?.nullIfBlank()?.let { sb.appendLine("RejectAfterTime = $it") }
+        p.keepaliveTimeout?.nullIfBlank()?.let { sb.appendLine("KeepaliveTimeout = $it") }
+        p.maxHandshakeAttempts?.nullIfBlank()?.let { sb.appendLine("MaxHandshakeAttempts = $it") }
+        p.randomTrailers?.let { sb.appendLine("RandomTrailers = ${if (it) "on" else "off"}") }
+        p.disableCookies?.let { sb.appendLine("DisableCookies = ${if (it) "on" else "off"}") }
 
         sb.appendLine()
         sb.appendLine("[Peer]")
@@ -99,11 +112,27 @@ object AwgConfFmt {
             responsePacketJunkSize = iface["s2"]?.toIntOrNull(),
             cookieReplyPacketJunkSize = iface["s3"]?.toIntOrNull(),
             transportPacketJunkSize = iface["s4"]?.toIntOrNull(),
-            initPacketMagicHeader = iface["h1"]?.toLongOrNull(),
-            responsePacketMagicHeader = iface["h2"]?.toLongOrNull(),
-            underloadPacketMagicHeader = iface["h3"]?.toLongOrNull(),
-            transportPacketMagicHeader = iface["h4"]?.toLongOrNull(),
+            // Kept as raw strings: AWG 2.0 servers commonly emit ranges like
+            // "337018993-373784123" here, which is not a valid Long and was
+            // previously dropped on the floor by toLongOrNull().
+            initPacketMagicHeader = iface["h1"]?.nullIfBlank(),
+            responsePacketMagicHeader = iface["h2"]?.nullIfBlank(),
+            underloadPacketMagicHeader = iface["h3"]?.nullIfBlank(),
+            transportPacketMagicHeader = iface["h4"]?.nullIfBlank(),
+            specialJunk1 = iface["i1"]?.nullIfBlank(),
+            specialJunk2 = iface["i2"]?.nullIfBlank(),
+            specialJunk3 = iface["i3"]?.nullIfBlank(),
+            specialJunk4 = iface["i4"]?.nullIfBlank(),
+            specialJunk5 = iface["i5"]?.nullIfBlank(),
             headerProtectionKey = iface["headerprotectionkey"]?.nullIfBlank(),
+            contentPaddingAddition = iface["contentpaddingaddition"]?.nullIfBlank(),
+            rekeyAfterTime = iface["rekeyaftertime"]?.nullIfBlank(),
+            rekeyTimeout = iface["rekeytimeout"]?.nullIfBlank(),
+            rejectAfterTime = iface["rejectaftertime"]?.nullIfBlank(),
+            keepaliveTimeout = iface["keepalivetimeout"]?.nullIfBlank(),
+            maxHandshakeAttempts = iface["maxhandshakeattempts"]?.nullIfBlank(),
+            randomTrailers = iface["randomtrailers"]?.trim()?.lowercase()?.let { it == "on" || it == "true" || it == "1" },
+            disableCookies = iface["disablecookies"]?.trim()?.lowercase()?.let { it == "on" || it == "true" || it == "1" },
         )
     }
 

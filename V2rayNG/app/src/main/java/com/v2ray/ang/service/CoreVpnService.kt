@@ -84,7 +84,8 @@ class CoreVpnService : VpnService(), ServiceControl {
         }
         if (!tryLockStart()) {
             LogUtil.w(AppConfig.TAG, "StartCore-VPN: Start already in progress")
-            return START_NOT_STICKY
+            // A duplicate start must not downgrade a live session to non-sticky.
+            return if (CoreServiceManager.isRunning()) START_STICKY else START_NOT_STICKY
         }
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service command received, systemVpnStart=$isSystemVpnStart")
         if (!setupVpnService()) {

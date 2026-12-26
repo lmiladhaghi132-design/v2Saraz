@@ -99,7 +99,6 @@ import dev.chrisbanes.haze.hazeEffect
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toTrafficString
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.ui.compose.isPersianLocale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,12 +121,6 @@ private const val PING_MAX_ATTEMPTS = 3
 private const val PING_ATTEMPT_TIMEOUT_MS = 2200L
 private const val PING_RETRY_BACKOFF_MS = 700L
 private const val RESULT_DISPLAY_MS = 3600L
-// How long the active Auto/SMART member label must hold steady before line 2 follows it.
-// Under a flapping network the "active" member can flip back and forth much faster than a
-// human reads it; without this, each flip replays the 180ms line-2 crossfade immediately,
-// so the caption looks like it's flickering. A brief hold-off means only a member that's
-// actually stuck around gets shown, while the crossfade itself is untouched otherwise.
-private const val AUTO_MEMBER_LABEL_DEBOUNCE_MS = 2500L
 const val PREF_AUTO_TEST_AFTER_CONNECT = "pref_auto_test_after_connect"
 const val PREF_CONNECTED_SINCE_MILLIS = "pref_connected_since_millis"
 
@@ -174,7 +167,7 @@ private fun parseExitIp(exitIp: String): IpDisplayInfo {
  * "Connected · 00:42" timer -- so those updates recompose the text in place, smoothly, without
  * replaying the enter/exit animation every second.
  */
-private data class PillTextState(val key: Any, val text: String, val color: Color)
+internal data class PillTextState(val key: Any, val text: String, val color: Color)
 
 private const val PILL_TEXT_TRANSITION_MS = 180
 
@@ -187,7 +180,7 @@ private const val PILL_TEXT_TRANSITION_MS = 180
  * Size changes are not clipped, keeping the pill's own layout stable during the transition.
  */
 @Composable
-private fun CrossfadeText(
+internal fun CrossfadeText(
     state: PillTextState,
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 14.sp,
@@ -257,14 +250,6 @@ fun MainConnectPill(
     onCheckIp: (() -> Unit)? = null,
     totalDownloadBytes: Long = 0L,
     totalUploadBytes: Long = 0L,
-    // Remarks of whichever server an active Auto/SMART session is actually
-    // routing traffic through right now (see CoreServiceManager
-    // .getActiveAutoMemberRemarks), or null when not applicable -- not
-    // connected, connected through a manual/single config, or no traffic
-    // attributed yet this session. When present, replaces the idle
-    // "tap to test ping" hint on line 2 so the user always has an answer to
-    // "which config did Auto pick" without leaving the home screen.
-    activeAutoMemberLabel: String? = null,
     // True on short/landscape screens: shrinks the pill's vertical footprint
     // (padding, knob row height, stats row height) so it stops crowding the
     // server list, while keeping every stat and control it has in the normal
@@ -281,7 +266,12 @@ fun MainConnectPill(
     }
     LaunchedEffect(optimisticRunning) {
         val requested = optimisticRunning ?: return@LaunchedEffect
-        delay(8000.milliseconds)
+        val isAuto = runCatching {
+            MmkvManager.getSelectServer()
+                ?.let(MmkvManager::decodeServerConfig)
+                ?.let(com.v2ray.ang.core.auto.runtime.AutoGroupManager::isAutoManaged) == true
+        }.getOrDefault(false)
+        delay((if (isAuto) 20000L else 8000L).milliseconds)
         if (optimisticRunning == requested && isRunning != requested) {
             optimisticRunning = null
         }
@@ -427,26 +417,6 @@ fun MainConnectPill(
             val start = connectedAtMillis ?: return@LaunchedEffect
             elapsedSeconds = (System.currentTimeMillis() - start) / 1000L
             delay(1000.milliseconds)
-        }
-    }
-
-    // Debounced view of `activeAutoMemberLabel` (see its doc comment above and
-    // AUTO_MEMBER_LABEL_DEBOUNCE_MS above): a value only takes effect once it has held
-    // steady for the debounce window. Appearing or disappearing entirely (null <-> a
-    // label) still applies immediately -- only a *switch between two real members* is
-    // debounced, since that's the only case a flapping network can cause to repeat.
-    var debouncedAutoMemberLabel by remember { mutableStateOf(activeAutoMemberLabel) }
-    LaunchedEffect(activeAutoMemberLabel) {
-        val previous = debouncedAutoMemberLabel
-        if (activeAutoMemberLabel == previous) return@LaunchedEffect
-        if (previous.isNullOrBlank() || activeAutoMemberLabel.isNullOrBlank()) {
-            debouncedAutoMemberLabel = activeAutoMemberLabel
-        } else {
-            // Restarts (cancelling this delay) if activeAutoMemberLabel changes again
-            // before it elapses, since this whole effect re-launches on that key --
-            // so only a member that's actually stuck around gets applied.
-            delay(AUTO_MEMBER_LABEL_DEBOUNCE_MS.milliseconds)
-            debouncedAutoMemberLabel = activeAutoMemberLabel
         }
     }
 
@@ -646,14 +616,6 @@ fun MainConnectPill(
                         // do with warming up.
                         isConnecting || isDisconnecting -> ""
                         pingOutcome == PingOutcome.FAILED -> stringResource(R.string.connection_pill_no_response)
-                        // Surfaces which config Auto actually picked right here, instead of
-                        // making the user dig into the server list to find out. Falls back to
-                        // the normal ping hint for manual (non policy-group) connections, where
-                        // this is always null since there's nothing to disambiguate.
-                        effectiveRunning && !debouncedAutoMemberLabel.isNullOrBlank() -> {
-                            val autoWord = if (isPersianLocale()) "خودکار" else "Auto"
-                            "$autoWord · $debouncedAutoMemberLabel"
-                        }
                         effectiveRunning -> stringResource(R.string.connection_pill_tap_to_test_ping)
                         !canConnect -> stringResource(R.string.connection_pill_select_config_first)
                         else -> stringResource(R.string.connection_pill_slide_to_connect)
@@ -1106,7 +1068,7 @@ fun MainConnectPill(
 }
 
 @Composable
-private fun Chevron(
+internal fun Chevron(
     text: String,
     visible: Boolean,
     toRight: Boolean,
