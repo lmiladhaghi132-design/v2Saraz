@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sub_routing_prompt_title">Routing from subscription</string>
+    <string name="sub_routing_prompt_message">The subscription “%1$s” provides its own routing (%2$d rules).\n\nUse the subscription\'s routing? It will replace your current routing rules.</string>
+    <string name="sub_routing_use_subscription">Use subscription routing</string>
+    <string name="sub_routing_keep_app">Keep app routing</string>
+    <string name="sub_routing_applied">Subscription routing applied</string>
+</resources>

@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="512dp"
+    android:height="512dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="#FFFF9933"
+        android:pathData="M0 0h512v170.7H0z"/>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0 170.7h512v170.6H0z"/>
+    <path
+        android:fillColor="#FF128807"
+        android:pathData="M0 341.3h512V512H0z"/>
+    <group
+        android:scaleX="3.4"
+        android:scaleY="3.4"
+        android:translateX="256"
+        android:translateY="256">
+        <path
+            android:fillColor="#FF000088"
+            android:pathData="M0-20a20 20 0 1 0 0 40 20 20 0 1 0 0-40z"/>
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M0-17.5a17.5 17.5 0 1 0 0 35 17.5 17.5 0 1 0 0-35z"/>
+        <path
+            android:fillColor="#FF000088"
+            android:pathData="M0-3.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7z"/>
+        <path
+            android:fillColor="#FF000088"
+            android:pathData="M0-0.9a0.9 0.9 0 1 0 0 1.8 0.9 0.9 0 1 0 0-1.8z"/>
+        <path
+            android:fillColor="#FF000088"
+            android:pathData="M0 17.5L0.6 7 0 2l-0.6 5z"/>
+        <group
+            android:rotation="15"/>
+        <group
+            android:rotation="30"/>
+        <group
+            android:rotation="60"/>
+        <group
+            android:rotation="120"/>
+        <group
+            android:rotation="-120"/>
+    </group>
+</vector>

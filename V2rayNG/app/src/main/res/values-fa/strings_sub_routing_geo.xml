@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sub_routing_prompt_message_geo">اشتراک «%1$s» روتینگ خودش (%2$d قانون) و فایل‌های geoip/geosite خودش را ارائه می‌کند. اگر از آن استفاده کنید، قوانین فعلی روتینگ جایگزین می‌شوند و فایل‌های geo از ارائه‌دهنده دانلود شده و جای فایل‌های فعلی را می‌گیرند. در غیر این صورت روتینگ فعلی برنامه حفظ می‌شود.</string>
+    <string name="sub_routing_downloading">در حال دانلود فایل‌های geo، لطفاً صبر کنید…</string>
+    <string name="sub_routing_geo_failed">دانلود فایل‌های geo ارائه‌دهنده ناموفق بود. روتینگ تغییری نکرد.</string>
+    <string name="sub_routing_applying">در حال اعمال روتینگ…</string>
+</resources>

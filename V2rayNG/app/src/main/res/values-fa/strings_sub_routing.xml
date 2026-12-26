@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sub_routing_prompt_title">روتینگ همراه اشتراک</string>
+    <string name="sub_routing_prompt_message">اشتراک «%1$s» روتینگ مخصوص خودش را دارد (%2$d قانون).\n\nاز روتینگ اشتراک استفاده شود؟ این کار قوانین روتینگ فعلی شما را جایگزین می‌کند.</string>
+    <string name="sub_routing_use_subscription">استفاده از روتینگ اشتراک</string>
+    <string name="sub_routing_keep_app">ماندن روی روتینگ برنامه</string>
+    <string name="sub_routing_applied">روتینگ اشتراک اعمال شد</string>
+</resources>

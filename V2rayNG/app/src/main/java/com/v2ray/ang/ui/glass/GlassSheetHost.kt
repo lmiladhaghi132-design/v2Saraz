@@ -1,0 +1,257 @@
+package com.v2ray.ang.ui.glass
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.animation.core.Animatable
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.styropyr0.prismal.components.LocalPrismalParentGlassLayer
+import com.styropyr0.prismal.drawPrismalGlass
+import com.styropyr0.prismal.prismalGlassEffects
+import com.styropyr0.prismal.shapes.PrismalRoundedRectangle
+import com.styropyr0.prismal.sources.rememberPrismalGlassLayer
+import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Glass source of the current screen. Provided by AppTheme (flat background) and by XrayScreen (whole screen). */
+val LocalLiquidGlass = staticCompositionLocalOf<LiquidGlassState?> { null }
+
+/**
+ * Backdrop that [GlassSheet] samples: the WHOLE screen (background + content). Provided by AppTheme for every
+ * screen and by XrayScreen. Kept separate from [LocalLiquidGlass] on purpose: glass buttons living inside the
+ * content must not sample a source that contains themselves, but a sheet is drawn above the content so it can.
+ */
+val LocalGlassSheetBackdrop = staticCompositionLocalOf<LiquidGlassState?> { null }
+
+/** Where [GlassSheet] puts its content: a layer in the SAME window, above the screen, so glass can sample the screen. */
+val LocalGlassSheetHost = staticCompositionLocalOf<GlassSheetHost?> { null }
+
+/**
+ * The glass source Prismal controls placed IN THE CONTENT may sample, or null when there is none.
+ *
+ * XrayScreen provides one source that wraps the whole screen (every tab, including the controls), and sets
+ * [LocalLiquidGlass] and [LocalGlassSheetBackdrop] to the same state. A Prismal control inside it would sample a
+ * layer that contains itself: infinite RenderNode recursion and a native crash (SIGSEGV in libhwui). AppTheme's
+ * source is only the flat background, which is safe. Also null when glass is unsupported or "reduce effects" is on.
+ */
+@Composable
+internal fun contentGlassSourceOrNull(): LiquidGlassState? {
+    val glass = LocalLiquidGlass.current ?: return null
+    if (glass === LocalGlassSheetBackdrop.current) return null
+    return if (isPrismalGlassSupported()) glass else null
+}
+
+private val SheetCorner = 32.dp
+private val SheetMaxWidth = 640.dp
+
+@Stable
+internal class GlassSheetEntry(val glass: LiquidGlassState) {
+    var content: @Composable ColumnScope.() -> Unit by mutableStateOf({})
+    var onDismiss: () -> Unit by mutableStateOf({})
+    val visible = MutableTransitionState(false)
+    var closing by mutableStateOf(false)
+}
+
+@Stable
+class GlassSheetHost {
+    internal val entries = mutableStateListOf<GlassSheetEntry>()
+}
+
+/**
+ * Drop-in for ModalBottomSheet. The sheet is drawn as a glass panel inside the activity window
+ * (a separate dialog window cannot sample the screen behind it). Without a host / glass source,
+ * or on API 24, it falls back to the normal ModalBottomSheet. [sheetState], [shape], [containerColor],
+ * [tonalElevation] and [dragHandle] only apply to that fallback.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlassSheet(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    sheetState: SheetState? = null,
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+    containerColor: Color = Color.Unspecified,
+    tonalElevation: Dp = 0.dp,
+    dragHandle: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val host = LocalGlassSheetHost.current
+    val glass = LocalGlassSheetBackdrop.current ?: LocalLiquidGlass.current
+    if (host == null || glass == null || !isPrismalGlassSupported()) {
+        ModalBottomSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            sheetState = sheetState ?: rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = shape,
+            containerColor = if (containerColor == Color.Unspecified) BottomSheetDefaults.ContainerColor else containerColor,
+            tonalElevation = tonalElevation,
+            dragHandle = dragHandle ?: { BottomSheetDefaults.DragHandle() },
+            content = content,
+        )
+        return
+    }
+    val entry = remember { GlassSheetEntry(glass) }
+    // Always show the newest content / callback.
+    SideEffect {
+        entry.content = content
+        entry.onDismiss = onDismissRequest
+    }
+    DisposableEffect(host) {
+        entry.closing = false
+        host.entries.add(entry)
+        entry.visible.targetState = true
+        onDispose {
+            entry.closing = true
+            entry.visible.targetState = false
+        }
+    }
+}
+
+/** Renders every open [GlassSheet]. Place it LAST inside the root Box (AppTheme does this). */
+@Composable
+fun GlassSheetHostLayer(host: GlassSheetHost) {
+    host.entries.toList().forEach { entry ->
+        key(entry) { SheetLayer(host, entry) }
+    }
+}
+
+@Composable
+private fun SheetLayer(host: GlassSheetHost, entry: GlassSheetEntry) {
+    val state = entry.visible
+    // Remove after the exit animation has finished.
+    if (entry.closing && state.isIdle && !state.currentState) {
+        SideEffect { host.entries.remove(entry) }
+        return
+    }
+    if (!entry.closing) BackHandler { entry.onDismiss() }
+
+    Box(Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visibleState = state,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .pointerInput(Unit) { detectTapGestures { if (!entry.closing) entry.onDismiss() } },
+            )
+        }
+        AnimatedVisibility(
+            visibleState = state,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(280)) { it },
+            exit = slideOutVertically(tween(220)) { it },
+        ) {
+            SheetSurface(entry)
+        }
+    }
+}
+
+@Composable
+private fun SheetSurface(entry: GlassSheetEntry) {
+    val dark = LocalDarkTheme.current
+    val pal = glassPalette(dark)
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val drag = remember { Animatable(0f) }
+    val dismissPx = with(density) { 110.dp.toPx() }
+    val tintAlpha = if (dark) 0.72f else 0.78f
+    // Exported so Prismal controls inside the sheet (toggle, segmented control, ...) sample the sheet glass itself.
+    val sheetLayer = rememberPrismalGlassLayer()
+
+    // The panel is SheetCorner taller than visible and pushed down, so only the TOP corners show.
+    Box(
+        Modifier
+            .offset { IntOffset(0, drag.value.roundToInt()) }
+            .widthIn(max = SheetMaxWidth)
+            .fillMaxWidth()
+            .offset(y = SheetCorner)
+            .drawPrismalGlass(
+                backdrop = entry.glass.prismal,
+                shape = { PrismalRoundedRectangle(SheetCorner) },
+                effects = prismalGlassEffects(density),
+                nestedGlassSource = sheetLayer,
+                onDrawSurface = { drawRect(pal.card.copy(alpha = tintAlpha)) },
+            )
+            .pointerInput(Unit) { detectTapGestures { /* swallow taps so the scrim does not close the sheet */ } },
+    ) {
+        CompositionLocalProvider(LocalPrismalParentGlassLayer provides sheetLayer) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = SheetCorner)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
+            ) {
+                // Only the handle area drags the sheet, so inner scrolling keeps working.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { d ->
+                                scope.launch { drag.snapTo((drag.value + d).coerceAtLeast(0f)) }
+                            },
+                            onDragStopped = { velocity ->
+                                if (drag.value > dismissPx || velocity > 1500f) entry.onDismiss()
+                                else scope.launch { drag.animateTo(0f) }
+                            },
+                        ),
+                ) { GlassSheetHandle() }
+                entry.content(this)
+            }
+        }
+    }
+}

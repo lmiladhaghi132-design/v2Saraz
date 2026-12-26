@@ -64,3 +64,23 @@ V2rayNG/app/google-services.json
 # Ignore OS-specific files
 Thumbs.db
 .DS_Store
+
+# v2Saraz additions: build output anywhere, backups, archives
+**/build/
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+captures/
+local.properties
+**/local.properties
+*.zip
+*.rar
+*.keystore
+keystore.properties
+.env
+autoengine-tests-backup/
+
+# AmneziaWG tunnel AAR is a required prebuilt dependency, keep it tracked
+!V2rayNG/libs/amwg/*.aar
+

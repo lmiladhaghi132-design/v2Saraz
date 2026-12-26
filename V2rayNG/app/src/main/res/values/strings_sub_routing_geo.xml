@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sub_routing_prompt_message_geo">The subscription \"%1$s\" provides its own routing (%2$d rules) and its own geoip/geosite files. If you use it, your current routing rules are replaced and the geo files are downloaded from the provider, replacing the current ones. Otherwise the app keeps its current routing.</string>
+    <string name="sub_routing_downloading">Downloading geo files, please wait…</string>
+    <string name="sub_routing_geo_failed">Could not download the provider\'s geo files. Routing was not changed.</string>
+    <string name="sub_routing_applying">Applying routing…</string>
+</resources>

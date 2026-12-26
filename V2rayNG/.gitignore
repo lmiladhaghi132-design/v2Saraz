@@ -1,0 +1,29 @@
+# Gradle / Android build output (any module, incl. libs/amneziawg-android)
+.gradle/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine config
+local.properties
+**/local.properties
+.idea/
+*.iml
+
+# Signing secrets - never commit these
+*.keystore
+*.jks
+keystore.properties
+signing.properties
+.env
+
+# Build artifacts and archives (needed .aar files in app/libs and libs/amwg stay tracked)
+*.apk
+*.aab
+*.rar
+/prismal/*.zip
+
+# OS junk
+.DS_Store
+Thumbs.db
