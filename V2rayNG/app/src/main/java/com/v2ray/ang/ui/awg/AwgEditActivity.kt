@@ -279,7 +279,23 @@ private fun AwgEditScreen(
             item { FormTextField("Persistent keepalive (s)", keepalive, { keepalive = it }, keyboardType = KeyboardType.Number) }
 
             item { SectionHeader(t("AmneziaWG obfuscation", "مبهم‌سازی AmneziaWG")) }
-            item { FormSwitchRow(t("Enable AmneziaWG parameters", "فعال‌سازی پارامترهای AmneziaWG"), amneziaEnabled, { amneziaEnabled = it }) }
+            item {
+                FormSwitchRow(
+                    t("Enable WireGuard obfuscation", "فعال‌سازی مبهم‌سازی WireGuard"),
+                    amneziaEnabled,
+                    { enabled ->
+                        amneziaEnabled = enabled
+                        if (enabled) {
+                            // Prefill the client-side junk defaults (same as the
+                            // import checkbox) so enabling actually obfuscates
+                            // instead of saving an all-empty parameter set.
+                            if (jc.isBlank()) jc = AwgConfFmt.DEFAULT_JUNK_PACKET_COUNT.toString()
+                            if (jmin.isBlank()) jmin = AwgConfFmt.DEFAULT_JUNK_PACKET_MIN_SIZE.toString()
+                            if (jmax.isBlank()) jmax = AwgConfFmt.DEFAULT_JUNK_PACKET_MAX_SIZE.toString()
+                        }
+                    }
+                )
+            }
             if (amneziaEnabled) {
                 item { FormTextField("Jc — junk packet count", jc, { jc = it }, keyboardType = KeyboardType.Number) }
                 item { FormTextField("Jmin — junk min size", jmin, { jmin = it }, keyboardType = KeyboardType.Number) }

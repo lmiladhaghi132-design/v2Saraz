@@ -490,6 +490,10 @@
 
     <!-- =====================AmneziaWG/WireGuard===================== -->
     <string name="title_awg_tunnels">وایرگارد / AmneziaWG</string>
+    <string name="awg_import_title">اتصال جدید</string>
+    <string name="awg_import_action">وارد کردن</string>
+    <string name="awg_obfuscation_enable">فعال‌سازی مبهم‌سازی WireGuard</string>
+    <string name="awg_obfuscation_description">اگه WireGuard روی ارائه‌دهنده‌ت مسدوده ممکنه کمک کنه. قبل از هندشیک پکت‌های junk اضافه می‌شن؛ با سرور وایرگارد ساده هم کار می‌کنه و نیازی به تغییر سمت سرور نیست.</string>
 
     <string name="hero_connect">اتصال</string>
     <string name="hero_disconnect">قطع اتصال</string>

@@ -136,6 +136,31 @@ object AwgConfFmt {
         )
     }
 
+    /**
+     * Client-side WireGuard obfuscation, the same trick AmneziaVPN offers
+     * when importing a plain WireGuard .conf: junk packets (Jc/Jmin/Jmax)
+     * are sent before the handshake so DPI cannot fingerprint the fixed
+     * WireGuard handshake size. A plain WireGuard server simply drops the
+     * junk, so this works without any server change.
+     *
+     * S1/S2 and H1-H4 are deliberately NOT set here: those change the
+     * handshake itself and must match the server exactly, so adding them
+     * to a plain WireGuard profile would break the connection. Profiles
+     * that already carry AmneziaWG parameters are returned untouched.
+     */
+    fun applyWireGuardObfuscation(p: AwgTunnelProfile): AwgTunnelProfile {
+        if (p.isAmneziaWg()) return p
+        return p.copy(
+            junkPacketCount = DEFAULT_JUNK_PACKET_COUNT,
+            junkPacketMinSize = DEFAULT_JUNK_PACKET_MIN_SIZE,
+            junkPacketMaxSize = DEFAULT_JUNK_PACKET_MAX_SIZE,
+        )
+    }
+
+    const val DEFAULT_JUNK_PACKET_COUNT = 4
+    const val DEFAULT_JUNK_PACKET_MIN_SIZE = 40
+    const val DEFAULT_JUNK_PACKET_MAX_SIZE = 70
+
     private fun splitEndpoint(endpoint: String): Pair<String, Int> {
         if (endpoint.isBlank()) return "" to 51820
         val lastColon = endpoint.lastIndexOf(':')
@@ -159,6 +184,11 @@ object AwgConfFmt {
         if (jmin != null && jmax != null && jmin > jmax) {
             return "Jmin must be <= Jmax"
         }
+        if (p.junkPacketCount != null && p.junkPacketCount !in 0..128) {
+            return "Jc must be between 0 and 128"
+        }
+        if (jmin != null && jmin !in 0..1280) return "Jmin must be between 0 and 1280"
+        if (jmax != null && jmax !in 0..1280) return "Jmax must be between 0 and 1280"
         return null
     }
 }

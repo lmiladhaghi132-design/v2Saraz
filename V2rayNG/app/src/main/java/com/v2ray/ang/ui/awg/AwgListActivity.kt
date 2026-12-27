@@ -100,6 +100,15 @@ class AwgListActivity : HelperBaseComponentActivity() {
 
     @Composable
     override fun ScreenContent() {
+        var pendingImport by remember { mutableStateOf<AwgTunnelProfile?>(null) }
+        fun importConf(text: String) {
+            val profile = parseAwgConf(this, text) ?: return
+            if (profile.isAmneziaWg()) {
+                saveAwgProfile(this, profile)
+            } else {
+                pendingImport = profile
+            }
+        }
         AppTheme {
             AwgListScreen(
                 onBack = { exitAwgPage() },
@@ -129,6 +138,16 @@ class AwgListActivity : HelperBaseComponentActivity() {
                     if (intent == null) onGranted() else requestVpnPermission.launch(intent)
                 },
             )
+            pendingImport?.let { profile ->
+                AwgImportObfuscationDialog(
+                    profile = profile,
+                    onDismiss = { pendingImport = null },
+                    onImport = { obfuscate ->
+                        pendingImport = null
+                        saveAwgProfile(this, profile, obfuscate)
+                    },
+                )
+            }
         }
     }
 
@@ -137,8 +156,6 @@ class AwgListActivity : HelperBaseComponentActivity() {
         guid?.let { intent.putExtra(AwgEditActivity.EXTRA_GUID, it) }
         editLauncher.launch(intent)
     }
-
-    private fun importConf(text: String) = importAwgConf(this, text)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

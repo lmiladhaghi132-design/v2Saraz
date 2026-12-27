@@ -520,6 +520,10 @@
 
     <!-- =====================AmneziaWG/WireGuard===================== -->
     <string name="title_awg_tunnels">WireGuard / AmneziaWG</string>
+    <string name="awg_import_title">New connection</string>
+    <string name="awg_import_action">Import</string>
+    <string name="awg_obfuscation_enable">Enable WireGuard obfuscation</string>
+    <string name="awg_obfuscation_description">It may be useful if WireGuard is blocked on your provider. Junk packets are added before the handshake; this works with a plain WireGuard server and needs no server change.</string>
     <string name="hero_connect">Connect</string>
     <string name="hero_disconnect">Disconnect</string>
     <string name="hero_cancel_connect">Cancel</string>

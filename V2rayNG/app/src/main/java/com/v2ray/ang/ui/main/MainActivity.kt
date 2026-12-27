@@ -8,12 +8,16 @@ import android.view.KeyEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AngApplication
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.core.LauncherManager
+import com.v2ray.ang.dto.entities.AwgTunnelProfile
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.PermissionType
@@ -28,7 +32,9 @@ import com.v2ray.ang.ui.AboutActivity
 import com.v2ray.ang.ui.backup.BackupActivity
 import com.v2ray.ang.ui.awg.AwgEditActivity
 import com.v2ray.ang.ui.awg.AwgTabActions
-import com.v2ray.ang.ui.awg.importAwgConf
+import com.v2ray.ang.ui.awg.AwgImportObfuscationDialog
+import com.v2ray.ang.ui.awg.parseAwgConf
+import com.v2ray.ang.ui.awg.saveAwgProfile
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.checkupdate.CheckUpdateActivity
 import com.v2ray.ang.ui.logcat.LogcatActivity
@@ -117,23 +123,36 @@ class MainActivity : HelperBaseComponentActivity() {
     private val awgEditLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
 
+    /** Plain WireGuard profile waiting on the obfuscation choice before import. */
+    private var pendingAwgImport by mutableStateOf<AwgTunnelProfile?>(null)
+
+    private fun handleAwgImport(text: String) {
+        val profile = parseAwgConf(this, text) ?: return
+        if (profile.isAmneziaWg()) {
+            // Already obfuscated: import as-is, never overwrite its parameters.
+            saveAwgProfile(this, profile)
+        } else {
+            pendingAwgImport = profile
+        }
+    }
+
     private val awgActions = AwgTabActions(
         onNew = { openAwgEditor(null) },
         onEdit = { guid -> openAwgEditor(guid) },
         onImportClipboard = {
             val text = Utils.getClipboard(this)
-            if (text.isBlank()) toastError(R.string.toast_none_data_clipboard) else importAwgConf(this, text)
+            if (text.isBlank()) toastError(R.string.toast_none_data_clipboard) else handleAwgImport(text)
         },
         onImportFile = {
             launchFileChooser("*/*") { uri ->
                 uri ?: return@launchFileChooser
                 runCatching {
                     contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()?.let { text -> importAwgConf(this, text) }
+                }.getOrNull()?.let { text -> handleAwgImport(text) }
             }
         },
         onImportQr = {
-            launchQRCodeScanner { result -> result?.let { importAwgConf(this, it) } }
+            launchQRCodeScanner { result -> result?.let { handleAwgImport(it) } }
         },
         onEnsureVpnPermission = { onGranted ->
             val intent = VpnService.prepare(this)
@@ -213,6 +232,16 @@ class MainActivity : HelperBaseComponentActivity() {
                 is MainAction.ShareFullContent -> shareFullContentAsync(action.guid)
                 else -> mainViewModel.onAction(action)
             }
+        }
+        pendingAwgImport?.let { profile ->
+            AwgImportObfuscationDialog(
+                profile = profile,
+                onDismiss = { pendingAwgImport = null },
+                onImport = { obfuscate ->
+                    pendingAwgImport = null
+                    saveAwgProfile(this, profile, obfuscate)
+                },
+            )
         }
         // Stage 2A: flip to false to get the old screen back (connect pill included).
         if (USE_XRAY_SCREEN) {
