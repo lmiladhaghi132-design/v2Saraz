@@ -83,11 +83,11 @@ internal val RowHeight = 64.dp
  * that a brush while scrolling never opens it), follows the finger almost 1:1, and
  * a moderate drag or a quick flick settles it open; closing is equally easy.
  */
-private val SwipeDeadZone = 12.dp          // finger travel ignored before the row starts to move
-private const val SwipeResistance = 0.92f  // row follows the finger at 92% (near 1:1, slight weight)
-private const val SwipeOpenFraction = 0.40f  // from rest: release past 40% of the tray to keep it open
-private const val SwipeCloseFraction = 0.75f // from open: release below 75% of the tray to close it
-private const val SwipeFlingVelocityPx = 700f // logical px/s: a flick this fast opens/closes regardless of position
+private val SwipeDeadZone = 8.dp           // finger travel ignored before the row starts to move
+private const val SwipeResistance = 1f     // row follows the finger 1:1, no drag weight
+private const val SwipeOpenFraction = 0.30f  // from rest: release past 30% of the tray to keep it open
+private const val SwipeCloseFraction = 0.80f // from open: release below 80% of the tray to close it
+private const val SwipeFlingVelocityPx = 550f // logical px/s: a flick this fast opens/closes regardless of position
 
 
 /** Ping colors, same thresholds as the old badge (300 / 800 / 1500 ms), mapped onto the design palette. */
@@ -266,6 +266,8 @@ fun XrayServerRow(
     unified: Boolean = false,
     isFirstInList: Boolean = false,
     isLastInList: Boolean = false,
+    /** Next row is selected: hide this row's divider so no line touches the selected tint. */
+    nextIsSelected: Boolean = false,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -288,7 +290,7 @@ fun XrayServerRow(
     fun settleTo(target: Float) {
         // Softer than the old 380 stiffness: settles naturally without a hard snap,
         // damping 0.88 keeps overshoot to a barely-visible ease (no bounce glitch).
-        scope.launch { offsetX.animateTo(target, spring(dampingRatio = 0.88f, stiffness = 300f)) }
+        scope.launch { offsetX.animateTo(target, spring(dampingRatio = 0.92f, stiffness = 220f)) }
     }
 
     // Another row took over (or the list scrolled and cleared the owner): close this one.
@@ -300,10 +302,13 @@ fun XrayServerRow(
     // Unified list: only the outer corners of the whole container are rounded
     // (first row top, last row bottom); middle rows are plain rectangles so the
     // rows read as one surface instead of separate cards.
+    // Start-side corners are flat (left in LTR, right in RTL): the selected
+    // accent bar sits flush on that edge, and a rounded start corner clipped
+    // it and the tint. Only the end-side outer corners stay rounded.
     val rowShape = if (!unified) RowShape else RoundedCornerShape(
-        topStart = if (isFirstInList) 22.dp else 0.dp,
+        topStart = 0.dp,
         topEnd = if (isFirstInList) 22.dp else 0.dp,
-        bottomStart = if (isLastInList) 22.dp else 0.dp,
+        bottomStart = 0.dp,
         bottomEnd = if (isLastInList) 22.dp else 0.dp,
     )
     val indication = rememberGlassIndication(rowShape, dark, reduced)
@@ -518,7 +523,9 @@ fun XrayServerRow(
             }
             // Hairline divider between unified rows (inset past the tile, RTL-aware
             // via start padding); the last row closes the container instead.
-            if (unified && !isLastInList) {
+            // No divider above or below the selected row: lines touching the
+            // green tint looked broken, especially mid-swipe.
+            if (unified && !isLastInList && !isSelected && !nextIsSelected) {
                 Box(
                     Modifier.fillMaxWidth()
                         .padding(start = if (narrow) 52.dp else 76.dp, end = 12.dp)

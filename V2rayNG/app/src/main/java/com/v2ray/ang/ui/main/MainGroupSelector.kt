@@ -303,7 +303,7 @@ private fun GroupSelectorSheetContent(
         SheetScrollFadeBox(listState) {
         // Grouped card (24 dp radius, card fill + ink overlay + hairline, like
         // GlassSheetGroup) of chip rows split by hairline dividers.
-        val groupShape = RoundedCornerShape(24.dp)
+        val groupShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -348,7 +348,11 @@ private fun GroupSelectorSheetContent(
                             info = subscriptionInfoByGroup[group.id],
                             onClick = { onSelect(group.id) }
                         )
-                        if (index < working.lastIndex && !isDragging) {
+                        // No divider above/below the selected subscription.
+                        if (index < working.lastIndex && !isDragging &&
+                            group.id != selectedGroupId &&
+                            working.getOrNull(index + 1)?.id != selectedGroupId
+                        ) {
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)

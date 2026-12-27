@@ -53,8 +53,8 @@ import com.v2ray.ang.ui.glass.GlassPalette
 import com.v2ray.ang.ui.glass.glassPalette
 
 /** Large top radius for the three-dots sheet (the shared GlassSheetShape is 26dp). */
-private val MoreSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-private val MoreCardShape = RoundedCornerShape(24.dp)
+private val MoreSheetShape = RoundedCornerShape(topStart = 0.dp, topEnd = 32.dp)
+private val MoreCardShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
 
 /**
  * Three-dots actions as a glass bottom sheet:

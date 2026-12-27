@@ -169,6 +169,8 @@ internal fun XrayServerPage(
             unified = unifiedIndex >= 0,
             isFirstInList = unifiedIndex == 0,
             isLastInList = unifiedIndex >= 0 && unifiedIndex == servers.lastIndex,
+            nextIsSelected = unifiedIndex >= 0 &&
+                servers.getOrNull(unifiedIndex + 1)?.guid == selectedGuid,
         )
     }
 
@@ -178,8 +180,18 @@ internal fun XrayServerPage(
     }
     val onMove: (Int, Int) -> Unit = { from, to ->
         // Header items occupy the first indices; never move into or out of them.
-        if (from >= headerItems && to >= headerItems) {
-            mainViewModel.moveServer(groupId, from - headerItems, to - headerItems)
+        // Auto is pinned at servers[0] and is not a drop target: dragging a
+        // config over it used to move the config to position 0, then
+        // moveServer re-sorted Auto back to the top and the dragged row
+        // visibly jumped down before the finger lifted. Clamp the target to
+        // just below Auto and ignore moves of Auto itself, so the drag
+        // simply stops at Auto with stable offsets.
+        val autoPinned = servers.firstOrNull()?.let { AutoGroupManager.isAutoManaged(it.profile) } == true
+        val minServerIndex = if (autoPinned) 1 else 0
+        val fromServer = from - headerItems
+        val toServer = (to - headerItems).coerceAtLeast(minServerIndex)
+        if (fromServer >= minServerIndex && toServer != fromServer) {
+            mainViewModel.moveServer(groupId, fromServer, toServer)
         }
     }
     val servedTitle = if (persian) "سرورها" else "Servers"
@@ -259,7 +271,7 @@ internal fun XrayServerPage(
                 }
                 itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
                     if (canReorder && reorderState != null) {
-                        ReorderableItem(reorderState, key = serverCache.guid) { dragging ->
+                        ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
                             ReorderableListItem(scope = this, isDragging = dragging) {
                                 ServerRowFor(serverCache, compactCell = true, unifiedIndex = index, swipeEnabled = true)
                             }
@@ -326,7 +338,7 @@ internal fun XrayServerPage(
                 val auto = AutoGroupManager.isAutoManaged(serverCache.profile)
                 val compact = !auto && !isLandscape
                 if (canReorder && reorderState != null) {
-                    ReorderableItem(reorderState, key = serverCache.guid) { dragging ->
+                    ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
                         ReorderableGridItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, compact) }
                     }
                 } else Box(Modifier.animateItem()) { ServerRowFor(serverCache, compact) }
@@ -395,7 +407,7 @@ internal fun XrayServerPage(
             }
             itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
                 if (canReorder && reorderState != null) {
-                    ReorderableItem(reorderState, key = serverCache.guid) { dragging ->
+                    ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
                         ReorderableListItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, false, unifiedIndex = index) }
                     }
                 } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, false, unifiedIndex = index) }

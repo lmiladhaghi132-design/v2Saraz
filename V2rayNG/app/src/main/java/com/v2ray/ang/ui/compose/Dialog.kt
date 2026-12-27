@@ -392,7 +392,9 @@ fun SelectListDialog(
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val available = (windowHeightDp - insets.calculateTopPadding() - insets.calculateBottomPadding() - 20.dp)
         .coerceAtLeast(0.dp)
-    val groupShape = RoundedCornerShape(24.dp)
+    // Start-side corners flat (left LTR / right RTL), like the server list
+    // container, so the selected accent bar sits flush on that edge.
+    val groupShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -504,7 +506,8 @@ fun SelectListDialog(
                                     }
                                 }
                             }
-                            if (index < options.lastIndex) {
+                            // No divider above/below the selected row.
+                            if (index < options.lastIndex && !isSelected && index + 1 != selectedIndex) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()

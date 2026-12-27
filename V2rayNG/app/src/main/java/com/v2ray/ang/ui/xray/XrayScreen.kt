@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -118,6 +119,7 @@ import com.v2ray.ang.ui.settings.SettingsScreen
 import com.v2ray.ang.ui.settings.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -552,13 +554,16 @@ fun XrayScreen(
                                         onPinServer = { guid -> onAction(MainAction.TogglePinServer(guid)) },
                                         onHeroOffScreen = { id, off -> heroOffByGroup[id] = off },
                                         // Bottom padding = bar height + margins (+ inset): rows scroll UNDER the glass bar.
-                                        // Extra reserve while the mini connect bar floats above the nav, so the
-                                        // last rows can scroll clear of it.
+                                        // The floating-button reserve is CONSTANT (not toggled by heroOff):
+                                        // toggling it changed the list's total height as the hero crossed
+                                        // the threshold, which made the Servers page jump on the first
+                                        // scroll down after using scroll-to-top.
                                         contentPadding = PaddingValues(
                                             start = dimens.contentHorizontalPadding,
                                             end = dimens.contentHorizontalPadding,
                                             top = 2.dp,
-                                            bottom = barClearance + if (heroOffByGroup[group.id] == true) 68.dp else 0.dp,
+                                            bottom = barClearance +
+                                                if (xrayUsesTwoPane(layoutMode, windowWidthDp.value)) 0.dp else 68.dp,
                                         ),
                                     )
                                 }
@@ -729,6 +734,17 @@ fun XrayScreen(
         // the hero returns (no duplication). Sheets are separate windows and always cover it.
         val miniBarVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
             groups.isNotEmpty() && currentGroup != null && heroOffByGroup[currentGroup.id] == true
+        // Scroll-to-top job: cancelled the moment the user drags the list, so a
+        // still-running animateScrollToItem never fights the finger and jumps.
+        var scrollTopJob by remember { mutableStateOf<Job?>(null) }
+        LaunchedEffect(currentGroup?.id, effectiveDoubleColumn) {
+            val groupId = currentGroup?.id ?: return@LaunchedEffect
+            val interactions = if (effectiveDoubleColumn) lazyGridStates[groupId]?.interactionSource
+                else lazyListStates[groupId]?.interactionSource
+            interactions?.interactions?.collect { interaction ->
+                if (interaction is DragInteraction.Start) scrollTopJob?.cancel()
+            }
+        }
         AnimatedVisibility(
             visible = miniBarVisible,
             enter = if (reducedMotion) fadeIn(tween(120)) else slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { it } + fadeIn(tween(240)),
@@ -768,7 +784,7 @@ fun XrayScreen(
                 // jumps instead of animating.
                 val scrollToTop: () -> Unit = {
                     val groupId = currentGroup?.id
-                    if (groupId != null) scope.launch {
+                    if (groupId != null) scrollTopJob = scope.launch {
                         if (effectiveDoubleColumn) {
                             val state = lazyGridStates[groupId] ?: return@launch
                             if (reducedMotion) state.scrollToItem(0)

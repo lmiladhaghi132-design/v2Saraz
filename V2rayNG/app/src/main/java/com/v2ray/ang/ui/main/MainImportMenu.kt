@@ -384,7 +384,7 @@ fun ConfigInfoSheet(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(10.dp))
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
