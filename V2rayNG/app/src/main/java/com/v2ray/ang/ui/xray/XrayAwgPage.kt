@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,8 +59,8 @@ import com.v2ray.ang.dto.entities.AwgTunnelProfile
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.handler.AwgTunnelManager
 import com.v2ray.ang.ui.awg.AwgTabActions
+import com.v2ray.ang.ui.compose.GlassSheetActionTile
 import com.v2ray.ang.ui.compose.GlassSheetGroup
-import com.v2ray.ang.ui.compose.GlassSheetItem
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.GlassDivider
 import androidx.compose.ui.draw.clip
@@ -301,22 +303,31 @@ internal fun AwgAddSheet(
         shape = GlassSheetShape, containerColor = glassSheetContainerColor(), tonalElevation = 0.dp,
         dragHandle = { GlassSheetHandle() },
     ) {
-        // Same unified sheet list as the Xray "+" sheet: one surface, hairline dividers.
+        // Old three-dot sheet language, like the Xray "+" sheet: two large action tiles
+        // on top, then a grouped card of chip rows with a hairline divider.
         val awgAddScrollState = rememberScrollState()
         SheetScrollFadeBox(awgAddScrollState) {
         Box(Modifier.heightIn(max = maxHeight).verticalScroll(awgAddScrollState).padding(horizontal = 8.dp)) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GlassSheetActionTile(
+                        painter = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
+                        label = if (persian) "تونل جدید" else "New tunnel",
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = { onDismiss(); actions.onNew() },
+                    )
+                    GlassSheetActionTile(
+                        painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
+                        label = if (persian) "چسباندن از کلیپ‌بورد" else "Paste from clipboard",
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = { onDismiss(); actions.onImportClipboard() },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
                 GlassSheetGroup {
-                    SheetMenuItem(
-                        R.drawable.ic_lg_add_circle_outline_24dp,
-                        if (persian) "تونل جدید" else "New tunnel",
-                    ) { onDismiss(); actions.onNew() }
-                    GlassDivider()
-                    SheetMenuItem(
-                        R.drawable.ic_lg_content_paste_24dp,
-                        if (persian) "چسباندن از کلیپ‌بورد" else "Paste from clipboard",
-                    ) { onDismiss(); actions.onImportClipboard() }
-                    GlassDivider()
                     SheetMenuItem(
                         R.drawable.ic_lg_folder_open_24dp,
                         if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",

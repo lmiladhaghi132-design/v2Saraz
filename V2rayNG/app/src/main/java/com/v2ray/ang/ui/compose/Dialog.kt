@@ -361,8 +361,8 @@ fun QRCodeDialog(
  * mode, solid palette card in reduce-effects, 32 dp top corners, handle, scrim, drag/back/scrim
  * dismiss), instead of a centered dialog of separate bordered cards.
  *
- * The options form ONE surface (22 dp group card, like SettingsGroup / GlassSheetGroup) split by
- * hairline dividers inset from the start edge. The selected row gets a soft accent tint, a short
+ * The options form one grouped card (24 dp radius, card fill + ink overlay + hairline, like
+ * GlassSheetGroup) split by hairline dividers inset to the label text. The selected row gets a soft accent tint, a short
  * accent bar on the start edge (left in LTR, right in RTL) and the trailing radio — no full
  * green border. Tapping a row applies it immediately via [onSelected], exactly as before; there
  * is no Cancel button because scrim tap, drag-down and back all dismiss.
@@ -392,7 +392,7 @@ fun SelectListDialog(
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val available = (windowHeightDp - insets.calculateTopPadding() - insets.calculateBottomPadding() - 20.dp)
         .coerceAtLeast(0.dp)
-    val groupShape = RoundedCornerShape(22.dp)
+    val groupShape = RoundedCornerShape(24.dp)
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -419,6 +419,10 @@ fun SelectListDialog(
                     modifier = Modifier
                         .clip(groupShape)
                         .background(pal.card, groupShape)
+                        .background(
+                            pal.ink.copy(alpha = if (dark) 0.03f else 0.02f),
+                            groupShape
+                        )
                         .border(1.dp, pal.hairline, groupShape)
                 ) {
                     itemsIndexed(
@@ -443,7 +447,7 @@ fun SelectListDialog(
                                         RectangleShape, dark,
                                         role = if (showRadio) Role.RadioButton else Role.Button
                                     ) { onSelected(index, option) }
-                                    .heightIn(min = 52.dp),
+                                    .heightIn(min = 60.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (isSelected) {
@@ -461,29 +465,42 @@ fun SelectListDialog(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+                                        .padding(start = 18.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = option,
                                         color = pal.ink,
                                         fontSize = 15.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
                                     if (showRadio) {
                                         Spacer(modifier = Modifier.width(12.dp))
-                                        RadioButton(
-                                            selected = isSelected,
-                                            onClick = null,
-                                            colors = RadioButtonDefaults.colors(
-                                                selectedColor = pal.navSelected,
-                                                unselectedColor = pal.muted
-                                            ),
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        // Radio in the same 40 dp rounded-14 chip as sheet row icons:
+                                        // accent tint when selected, ink at 7% otherwise.
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (isSelected) pal.accent.copy(alpha = 0.14f)
+                                                    else pal.ink.copy(alpha = 0.07f)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = null,
+                                                colors = RadioButtonDefaults.colors(
+                                                    selectedColor = pal.navSelected,
+                                                    unselectedColor = pal.muted
+                                                ),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

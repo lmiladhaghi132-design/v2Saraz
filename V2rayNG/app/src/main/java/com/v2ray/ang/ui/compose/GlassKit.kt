@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.compose
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -54,7 +56,7 @@ import com.v2ray.ang.ui.glass.glassPalette
  *
  *   .icon-btn  -> GlassIconButton      (44dp circle, translucent, rim light)
  *   .row-wrap  -> GlassCard            (18dp radius, soft shadow)
- *   .sheet-item-> GlassSheetItem       (icon glyph + 600 weight label)
+ *   .sheet-item-> GlassSheetItem       (40 dp icon chip + SemiBold label, grouped card)
  *   .drawer-*  -> GlassSectionLabel / GlassMenuRow
  *
  * Everything here is dependency-free (no Haze required), so it can be used by
@@ -194,8 +196,9 @@ fun GlassSectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Canonical sheet-list divider: hairline inset 18 dp from the start edge (right in RTL),
- * matching the unified SelectListDialog list. Use between rows inside [GlassSheetGroup].
+ * Canonical sheet-list divider: hairline inset 68 dp from the start edge (right in RTL) —
+ * 14 dp row padding + 40 dp icon chip + 14 dp gap — so it aligns under the label text,
+ * like the old three-dot sheet. Use between rows inside [GlassSheetGroup].
  */
 @Composable
 fun GlassDivider(modifier: Modifier = Modifier) {
@@ -203,16 +206,17 @@ fun GlassDivider(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 18.dp)
+            .padding(start = 68.dp)
             .height(1.dp)
             .background(pal.hairline)
     )
 }
 
 /**
- * Canonical sheet-list row (same metrics as SelectListDialog): plain row inside a
- * [GlassSheetGroup] surface — no own card/border — 18/14 dp padding, 20 dp icon + 14 dp gap,
- * 15 sp Medium label, >= 52 dp tall. Danger = red icon AND red label.
+ * Canonical sheet row, after the old three-dot sheet: 40 dp rounded-14 icon chip
+ * (ink at 7%, danger at 12%) holding a 22 dp icon/glyph, 14 dp gap, 15 sp SemiBold label,
+ * 14/10 dp padding, >= 60 dp tall, inside a [GlassSheetGroup] card. Danger = red chip,
+ * red icon AND red label. Label text starts at 68 dp, where [GlassDivider] is inset to.
  */
 @Composable
 fun GlassSheetItem(
@@ -238,20 +242,31 @@ fun GlassSheetItem(
         modifier = modifier
             .fillMaxWidth()
             .glassClickable(shape, pal.dark, enabled = enabled, role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = 52.dp)
-            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            .defaultMinSize(minHeight = 60.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null || glyph != null) {
-            if (icon != null) {
-                Icon(
-                    painter = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            } else if (glyph != null) {
-                Text(text = glyph, color = iconTint, fontSize = 20.sp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (danger) pal.danger.copy(alpha = 0.12f)
+                        else pal.ink.copy(alpha = 0.07f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (icon != null) {
+                    Icon(
+                        painter = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else if (glyph != null) {
+                    Text(text = glyph, color = iconTint, fontSize = 20.sp)
+                }
             }
             Spacer(Modifier.width(14.dp))
         }
@@ -259,7 +274,7 @@ fun GlassSheetItem(
             text = title,
             color = content,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
@@ -268,22 +283,104 @@ fun GlassSheetItem(
     }
 }
 
-/** One flat card (card fill + 1 dp hairline, 22 dp radius) that holds a group of [GlassSheetItem]s and [GlassDivider]s. */
+/**
+ * Grouped sheet card (old three-dot sheet): 24 dp radius, card fill lifted by a subtle
+ * ink overlay (3% dark / 2% light) so the group reads as its own surface on the sheet,
+ * plus a 1 dp hairline border. Holds [GlassSheetItem]s split by [GlassDivider]s.
+ */
 @Composable
 fun GlassSheetGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val pal = currentGlassPalette()
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(pal.card)
+            .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
             .border(1.dp, pal.hairline, shape),
         content = content
     )
+}
+
+/**
+ * Section label inside a grouped sheet card (e.g. the danger zone heading):
+ * 12 sp Bold muted, 0.4 letter-spacing, inset to sit above the rows' icon chips.
+ */
+@Composable
+fun GlassSheetSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = currentGlassPalette().muted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.4.sp,
+        modifier = modifier.padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp)
+    )
+}
+
+/**
+ * Large top action tile of a sheet, replicating the old three-dot sheet's tiles:
+ * rounded card (22 dp, card fill + ink overlay + hairline), centered 40 dp rounded-14
+ * icon chip (ink at 7%, danger at 12%) over a centered SemiBold label. Give tiles in a
+ * row `Modifier.weight(1f).fillMaxHeight()` inside a `height(IntrinsicSize.Max)` row so
+ * they share one height. Danger = red chip, red icon AND red label.
+ */
+@Composable
+fun GlassSheetActionTile(
+    painter: Painter,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    danger: Boolean = false
+) {
+    val pal = currentGlassPalette()
+    val shape = RoundedCornerShape(22.dp)
+    val content = if (danger) pal.danger else pal.ink
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(pal.card)
+            .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
+            .border(1.dp, pal.hairline, shape)
+            .glassClickable(shape, pal.dark, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 6.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (danger) pal.danger.copy(alpha = 0.12f)
+                    else pal.ink.copy(alpha = 0.07f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = label,
+            color = content,
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 /** Sheet body: title + content with the same 16 dp edge as the main-screen sheets. */

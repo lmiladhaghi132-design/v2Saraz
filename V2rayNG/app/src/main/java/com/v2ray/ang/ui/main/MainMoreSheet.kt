@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.compose.GlassSheetHandle
+import com.v2ray.ang.ui.compose.GlassSheetSectionLabel
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.glass.glassClickable
@@ -53,7 +54,7 @@ import com.v2ray.ang.ui.glass.glassPalette
 
 /** Large top radius for the three-dots sheet (the shared GlassSheetShape is 26dp). */
 private val MoreSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-private val MoreCardShape = RoundedCornerShape(22.dp)
+private val MoreCardShape = RoundedCornerShape(24.dp)
 
 /**
  * Three-dots actions as a glass bottom sheet:
@@ -145,6 +146,7 @@ fun MoreActionsSheet(
                     .fillMaxWidth()
                     .clip(MoreCardShape)
                     .background(cardFill)
+                    .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
                     .border(cardBorder, MoreCardShape),
             ) {
                 ActionRow(
@@ -173,16 +175,10 @@ fun MoreActionsSheet(
                     .fillMaxWidth()
                     .clip(dangerShape)
                     .background(cardFill)
+                    .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
                     .border(cardBorder, dangerShape),
             ) {
-                Text(
-                    text = stringResource(R.string.title_danger_zone),
-                    color = pal.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
-                    modifier = Modifier.padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
-                )
+                GlassSheetSectionLabel(text = stringResource(R.string.title_danger_zone))
                 ActionRow(
                     pal, R.drawable.ic_delete_24dp,
                     stringResource(R.string.title_del_all_config),
@@ -301,27 +297,38 @@ private fun ActionRow(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    // Unified sheet-list row metrics (same as SelectListDialog / GlassSheetItem).
+    // Chip row metrics (same as GlassSheetItem): 40 dp rounded-14 icon chip, SemiBold label.
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .glassClickable(RoundedCornerShape(0.dp), pal.dark, role = Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp)
-            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            .heightIn(min = 60.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(20.dp),
-        )
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (danger) pal.danger.copy(alpha = 0.12f)
+                    else pal.ink.copy(alpha = 0.07f)
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Text(
             text = label,
             color = if (danger) pal.danger else pal.ink,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -329,13 +336,13 @@ private fun ActionRow(
     }
 }
 
-/** Hairline inset 18 dp from the start edge, like the unified sheet-list divider. */
+/** Hairline inset 68 dp from the start edge, aligning under the label text past the icon chip. */
 @Composable
 private fun RowDivider(color: Color) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp)
+            .padding(start = 68.dp)
             .height(1.dp)
             .background(color),
     )

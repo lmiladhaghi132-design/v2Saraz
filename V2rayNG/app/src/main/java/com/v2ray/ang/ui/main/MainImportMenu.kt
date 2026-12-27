@@ -5,7 +5,10 @@ import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.compose.isPersianLocale
@@ -50,6 +53,7 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.ui.compose.GlassDivider
+import com.v2ray.ang.ui.compose.GlassSheetActionTile
 import com.v2ray.ang.ui.compose.GlassSheetGroup
 import com.v2ray.ang.ui.compose.GlassSheetHandle
 import com.v2ray.ang.ui.compose.GlassSheetItem
@@ -77,9 +81,9 @@ internal fun serverMenuActions(
 }
 
 /**
- * Row used inside Add bottom sheets: plain row of the unified sheet list (same metrics as
- * SelectListDialog / GlassSheetItem) — no own card or border; the enclosing GlassSheetGroup
- * provides the single surface and GlassDivider separates rows. Danger = red icon + red label.
+ * Row used inside Add bottom sheets (same metrics as GlassSheetItem): 40 dp rounded-14
+ * icon chip + SemiBold label inside a GlassSheetGroup card, GlassDivider between rows.
+ * Danger = red chip, red icon + red label.
  */
 @Composable
 internal fun SheetMenuItem(
@@ -94,21 +98,32 @@ internal fun SheetMenuItem(
         modifier = Modifier
             .fillMaxWidth()
             .glassClickable(RoundedCornerShape(0.dp), dark, role = Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp)
-            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            .heightIn(min = 60.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = if (danger) pal.danger else pal.ink,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (danger) pal.danger.copy(alpha = 0.12f)
+                    else pal.ink.copy(alpha = 0.07f)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = if (danger) pal.danger else pal.ink,
+                modifier = Modifier.size(22.dp)
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Text(
             text = text,
             fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = if (danger) pal.danger else pal.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -121,15 +136,31 @@ internal fun SheetMenuItem(
 fun ImportMenuContent(
     onAction: (MainAction) -> Unit
 ) {
-    // Unified sheet list: one surface per section, hairline dividers between rows,
-    // section gap between groups — same design as the settings SelectListDialog sheet.
+    // Old three-dot sheet language: the three quick imports as large action tiles on top,
+    // then grouped cards of chip rows with hairline dividers, section gap between groups.
     Column(Modifier.padding(horizontal = 16.dp)) {
-        GlassSheetGroup {
-            SheetMenuItem(R.drawable.ic_lg_qr_code_scanner_24dp, stringResource(R.string.menu_item_import_config_qrcode)) { onAction(MainAction.ImportQRcode) }
-            GlassDivider()
-            SheetMenuItem(R.drawable.ic_lg_content_paste_24dp, stringResource(R.string.menu_item_import_config_clipboard)) { onAction(MainAction.ImportClipboard) }
-            GlassDivider()
-            SheetMenuItem(R.drawable.ic_lg_folder_open_24dp, stringResource(R.string.menu_item_import_config_local)) { onAction(MainAction.ImportConfigLocal) }
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            GlassSheetActionTile(
+                painter = painterResource(R.drawable.ic_lg_qr_code_scanner_24dp),
+                label = stringResource(R.string.menu_item_import_config_qrcode),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onAction(MainAction.ImportQRcode) }
+            )
+            GlassSheetActionTile(
+                painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
+                label = stringResource(R.string.menu_item_import_config_clipboard),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onAction(MainAction.ImportClipboard) }
+            )
+            GlassSheetActionTile(
+                painter = painterResource(R.drawable.ic_lg_folder_open_24dp),
+                label = stringResource(R.string.menu_item_import_config_local),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onClick = { onAction(MainAction.ImportConfigLocal) }
+            )
         }
         Spacer(Modifier.height(12.dp))
         GlassSheetGroup {
@@ -173,7 +204,7 @@ fun ShareMethodDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Concept `.sheet`: rounded glass panel from the bottom with a grab handle,
-    // a title, glyph + label rows and a red destructive row — not a dialog.
+    // a title, grouped card of icon-chip rows and a red destructive row — not a dialog.
     GlassSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -187,15 +218,7 @@ fun ShareMethodDialog(
             if (profile.remarks.isNotBlank()) {
                 GlassSheetTitle(text = profile.remarks)
             }
-            val cardShape = RoundedCornerShape(22.dp)
-            val cardPal = glassPalette(LocalDarkTheme.current)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(cardPal.card)
-                    .border(1.dp, cardPal.hairline, cardShape)
-            ) {
+            GlassSheetGroup {
                 menuActions.forEachIndexed { index, action ->
                     if (index > 0) GlassDivider()
                     GlassSheetItem(
@@ -299,7 +322,7 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun InfoDivider() {
-    // Already inset by the card's 16 dp content padding, like the unified sheet-list divider.
+    // Already inset by the card's 16 dp content padding.
     Box(
         Modifier
             .fillMaxWidth()
@@ -361,12 +384,13 @@ fun ConfigInfoSheet(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(10.dp))
-            val cardShape = RoundedCornerShape(22.dp)
+            val cardShape = RoundedCornerShape(24.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
                     .background(pal.card)
+                    .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
                     .border(1.dp, pal.hairline, cardShape)
                     .padding(horizontal = 16.dp)
             ) {

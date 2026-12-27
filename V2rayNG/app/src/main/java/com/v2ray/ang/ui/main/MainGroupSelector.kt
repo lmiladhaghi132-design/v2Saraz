@@ -301,15 +301,19 @@ private fun GroupSelectorSheetContent(
     Column(Modifier.padding(horizontal = 16.dp)) {
         GlassSheetTitle(text = if (persian) "انتخاب سابسکریپشن" else "Select subscription")
         SheetScrollFadeBox(listState) {
-        // Unified sheet list: one surface (22 dp group card) with hairline dividers,
-        // same design as the settings SelectListDialog sheet.
-        val groupShape = RoundedCornerShape(22.dp)
+        // Grouped card (24 dp radius, card fill + ink overlay + hairline, like
+        // GlassSheetGroup) of chip rows split by hairline dividers.
+        val groupShape = RoundedCornerShape(24.dp)
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .heightIn(max = maxHeight)
                 .clip(groupShape)
                 .background(pal.card, groupShape)
+                .background(
+                    pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f),
+                    groupShape
+                )
                 .border(1.dp, pal.hairline, groupShape)
         ) {
             itemsIndexed(items = working, key = { _, g -> g.id }) { index, group ->
@@ -349,7 +353,7 @@ private fun GroupSelectorSheetContent(
                                 Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
-                                    .padding(start = 18.dp)
+                                    .padding(start = 68.dp)
                                     .height(1.dp)
                                     .background(pal.hairline)
                             )
@@ -487,8 +491,8 @@ private fun GroupSelectorSheetRow(
     val servers by serverFlow.collectAsStateWithLifecycle()
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
-    // Plain row of the unified sheet list: no own card/border; selected = soft accent
-    // tint + start-edge accent bar, exactly like SelectListDialog.
+    // Chip row inside the grouped card: status dot in a 40 dp rounded-14 chip;
+    // selected = soft accent tint + start-edge accent bar, exactly like SelectListDialog.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -498,7 +502,7 @@ private fun GroupSelectorSheetRow(
             )
             .semantics { this.selected = selected }
             .glassClickable(RoundedCornerShape(0.dp), dark, role = Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp)
+            .heightIn(min = 60.dp)
     ) {
         if (selected) {
             Box(
@@ -512,24 +516,35 @@ private fun GroupSelectorSheetRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) pal.accent else pal.muted.copy(alpha = 0.5f))
-            )
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (selected) pal.accent.copy(alpha = 0.14f)
+                        else pal.ink.copy(alpha = 0.07f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) pal.accent else pal.muted.copy(alpha = 0.5f))
+                )
+            }
             Text(
                 text = group.remarks,
                 color = pal.ink,
                 fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -546,7 +561,10 @@ private fun GroupSelectorSheetRow(
         }
         if (info != null) {
             Spacer(Modifier.height(8.dp))
-            SubscriptionQuotaRow(info = info)
+            // Indented past the chip (40 dp + 14 dp gap) so the quota aligns under the name.
+            Box(Modifier.padding(start = 54.dp)) {
+                SubscriptionQuotaRow(info = info)
+            }
         }
     }
     }
