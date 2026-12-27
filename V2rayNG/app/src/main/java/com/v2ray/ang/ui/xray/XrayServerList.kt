@@ -277,7 +277,7 @@ internal fun XrayServerPage(
                                 ServerRowFor(serverCache, compactCell = true, unifiedIndex = index, swipeEnabled = true)
                             }
                         }
-                    } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, compactCell = true, unifiedIndex = index) }
+                    } else Column { ServerRowFor(serverCache, compactCell = true, unifiedIndex = index) }
                 }
             }
         }
@@ -309,8 +309,9 @@ internal fun XrayServerPage(
         // Mini connect bar: report once the hero's connect button has scrolled off the top
         // (less than ~76dp of the hero remains), not only when the whole card is gone.
         val gridDensity = LocalDensity.current
-        // Hysteresis: show under 56dp of hero left, hide over 96dp, so the
-        // floating buttons never flicker-toggle at one threshold mid-scroll.
+        // Floating buttons only once the hero is FULLY gone (they used to
+        // appear while a strip of hero was still visible, reading as a
+        // glitch/overlap); hide again after 24dp of hero returns.
         var gridHeroOff by remember(groupId) { mutableStateOf(false) }
         LaunchedEffect(gridState, gridDensity) {
             snapshotFlow {
@@ -319,8 +320,8 @@ internal fun XrayServerPage(
             }.collect { remaining ->
                 gridHeroOff = when {
                     remaining == null -> gridState.firstVisibleItemIndex > 0
-                    remaining < with(gridDensity) { 56.dp.roundToPx() } -> true
-                    remaining > with(gridDensity) { 96.dp.roundToPx() } -> false
+                    remaining <= 0 -> true
+                    remaining > with(gridDensity) { 24.dp.roundToPx() } -> false
                     else -> gridHeroOff
                 }
             }
@@ -351,7 +352,7 @@ internal fun XrayServerPage(
                     ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
                         ReorderableGridItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, compact) }
                     }
-                } else Box(Modifier.animateItem()) { ServerRowFor(serverCache, compact) }
+                } else Box { ServerRowFor(serverCache, compact) }
             }
         }
     } else {
@@ -396,13 +397,17 @@ internal fun XrayServerPage(
             }.collect { remaining ->
                 listHeroOff = when {
                     remaining == null -> listState.firstVisibleItemIndex > 0
-                    remaining < with(listDensity) { 56.dp.roundToPx() } -> true
-                    remaining > with(listDensity) { 96.dp.roundToPx() } -> false
+                    remaining <= 0 -> true
+                    remaining > with(listDensity) { 24.dp.roundToPx() } -> false
                     else -> listHeroOff
                 }
             }
         }
         LaunchedEffect(groupId, listHeroOff) { onHeroOffScreen(groupId, listHeroOff) }
+        // NOTE: no Modifier.animateItem() on rows anywhere in this file.
+        // Its placement animation slid rows over each other (hero overlapping
+        // the Servers list) whenever an item above changed height or the
+        // list re-emitted during scroll / scroll-to-top. No-jump beats fancy.
         LazyColumn(
             state = listState,
             modifier = modifier.fillMaxSize().verticalScrollbar(listState),
@@ -427,7 +432,7 @@ internal fun XrayServerPage(
                     ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
                         ReorderableListItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, false, unifiedIndex = index) }
                     }
-                } else Column(Modifier.animateItem()) { ServerRowFor(serverCache, false, unifiedIndex = index) }
+                } else Column { ServerRowFor(serverCache, false, unifiedIndex = index) }
             }
         }
     }

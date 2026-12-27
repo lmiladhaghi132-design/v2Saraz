@@ -788,11 +788,13 @@ fun XrayScreen(
                     if (groupId != null) {
                         scrollTopJob?.cancel()
                         scrollTopJob = scope.launch {
-                        // Short distance: animateScrollToItem ESTIMATES the distance from the
-                        // average item size, but item 0 is the huge hero card (~5x a row), so
-                        // from a short scroll it overshot and the page visibly jumped. When
-                        // the hero is still (partly) visible, scroll by the EXACT pixel
-                        // distance instead; far away the estimate is fine and faster.
+                        // Never animateScrollToItem: it ESTIMATES distance from
+                        // average item size, but item 0 is the huge hero card
+                        // (~5x a row), so it overshoots and the page jumps /
+                        // rows overlap as the hero enters. Hero partly visible:
+                        // exact-pixel animateScrollBy. Far away: instant
+                        // scrollToItem(0) -- no estimation, no jump, and the
+                        // floating buttons hide via the hero-off state.
                         if (effectiveDoubleColumn) {
                             val state = lazyGridStates[groupId] ?: return@launch
                             val hero = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
@@ -802,7 +804,7 @@ fun XrayScreen(
                                     (hero.offset.y - state.layoutInfo.viewportStartOffset).toFloat(),
                                     tween(320, easing = LinearOutSlowInEasing),
                                 )
-                                else -> state.animateScrollToItem(0)
+                                else -> state.scrollToItem(0)
                             }
                         } else {
                             val state = lazyListStates[groupId] ?: return@launch
@@ -813,7 +815,7 @@ fun XrayScreen(
                                     (hero.offset - state.layoutInfo.viewportStartOffset).toFloat(),
                                     tween(320, easing = LinearOutSlowInEasing),
                                 )
-                                else -> state.animateScrollToItem(0)
+                                else -> state.scrollToItem(0)
                             }
                         }
                         }

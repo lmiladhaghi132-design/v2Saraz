@@ -2,8 +2,6 @@ package com.v2ray.ang.ui.xray
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -534,18 +532,26 @@ fun XrayServerRow(
             // while this/next row is swiping, where lines touching the green tint
             // or sliding over the tray looked broken.
             if (unified && !isLastInList) {
-                val dividerAlpha by animateFloatAsState(
-                    targetValue = if (isSelected || nextIsSelected || nextIsSwiping ||
-                        offsetX.value != 0f
-                    ) 0f else 1f,
-                    animationSpec = tween(160),
-                    label = "dividerFade",
-                )
+                // Frame-synced alpha, NO animateFloatAsState: the old 160ms
+                // tween only started once the swipe spring had fully settled
+                // to exactly 0 (a long tail at stiffness 220), so borders
+                // visibly lagged behind the row closing. Alpha now follows
+                // the live swipe offset inside graphicsLayer (layer-only
+                // update, no recomposition): gone by 48dp of travel, back
+                // the same frame the row returns. Selected adjacency hides
+                // it instantly. nextIsSwiping is intentionally not used:
+                // that divider is static above the swiping row, and the
+                // boolean stayed set after the tray closed, hiding the
+                // border indefinitely.
+                val dividerFadePx = with(density) { 48.dp.toPx() }
                 Box(
                     Modifier.fillMaxWidth()
                         .padding(start = if (narrow) 52.dp else 76.dp, end = 12.dp)
                         .height(1.dp)
-                        .graphicsLayer { alpha = dividerAlpha }
+                        .graphicsLayer {
+                            alpha = if (isSelected || nextIsSelected) 0f
+                            else 1f - (kotlin.math.abs(offsetX.value) / dividerFadePx).coerceIn(0f, 1f)
+                        }
                         .background(pal.hairline)
                 )
             }

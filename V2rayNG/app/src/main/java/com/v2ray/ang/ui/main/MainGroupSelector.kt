@@ -4,7 +4,6 @@ import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -352,14 +351,11 @@ private fun GroupSelectorSheetContent(
                         // Divider fades out next to the selected subscription
                         // (overlay, so it never shifts rows either way).
                         if (index < working.lastIndex) {
-                            val dividerAlpha by animateFloatAsState(
-                                targetValue = if (isDragging ||
-                                    group.id == selectedGroupId ||
-                                    working.getOrNull(index + 1)?.id == selectedGroupId
-                                ) 0f else 1f,
-                                animationSpec = tween(160),
-                                label = "groupDividerFade",
-                            )
+                            // Instant, no tween: borders must not lag the drag/selection.
+                            val dividerAlpha = if (isDragging ||
+                                group.id == selectedGroupId ||
+                                working.getOrNull(index + 1)?.id == selectedGroupId
+                            ) 0f else 1f
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)
