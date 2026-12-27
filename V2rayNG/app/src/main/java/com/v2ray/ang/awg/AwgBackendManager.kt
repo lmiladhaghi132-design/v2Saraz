@@ -33,6 +33,9 @@ import org.amnezia.awg.config.Config
  * H1-H4/HeaderProtectionKey included), so this keeps us from hard-coding
  * builder method names that can change between releases.
  */
+/** Live counters of one running tunnel, flattened from the backend [Statistics]. */
+data class AwgLiveStats(val rxBytes: Long, val txBytes: Long, val latestHandshakeEpochMillis: Long)
+
 object AwgBackendManager {
 
     private const val TAG = "AwgBackend"
@@ -114,4 +117,15 @@ object AwgBackendManager {
                 null
             }
         }
+
+    /** Flattened live stats (traffic + last handshake) for the UI; null when unavailable. */
+    suspend fun liveStats(context: Context, profile: AwgTunnelProfile): AwgLiveStats? {
+        val stats = statistics(context, profile) ?: return null
+        val handshake = stats.peers().firstOrNull()
+            ?.let { stats.peer(it)?.latestHandshakeEpochMillis() } ?: 0L
+        return AwgLiveStats(stats.totalRx(), stats.totalTx(), handshake)
+    }
+
+    fun isUp(profile: AwgTunnelProfile): Boolean =
+        handles[profile.guid]?.state?.value == Tunnel.State.UP
 }

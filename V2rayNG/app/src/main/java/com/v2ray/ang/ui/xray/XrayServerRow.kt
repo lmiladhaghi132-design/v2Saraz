@@ -5,6 +5,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import com.v2ray.ang.ui.glass.glassClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -223,6 +225,7 @@ private fun staggeredReveal(progress: Float, index: Int, reduced: Boolean): Floa
  * @param compactCell two-column portrait cell: no tile and no ping, like the old layout.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun XrayServerRow(
     remarks: String,
     /** Second line under the name: the protocol (e.g. "VLESS / XHTTP / Reality"), not the address. */
@@ -269,6 +272,8 @@ fun XrayServerRow(
     /** Next row is selected: hide this row's divider so no line touches the selected tint. */
     nextIsSelected: Boolean = false,
     nextIsSwiping: Boolean = false,
+    /** Long-press action (e.g. tunnel details); null = plain click only. */
+    onLongClick: (() -> Unit)? = null,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -464,12 +469,22 @@ fun XrayServerRow(
                         drawLine(pal.navSelected, Offset(x, 0f), Offset(x, size.height), barWidth)
                     } else Modifier
                 )
-                .clickable(interactionSource = interaction, indication = indication, role = Role.Button) {
-                    when {
-                        offsetX.value != 0f -> settleTo(0f)
-                        else -> onClick()
+                .then(
+                    if (onLongClick != null) Modifier.combinedClickable(
+                        interactionSource = interaction, indication = indication, role = Role.Button,
+                        onLongClick = onLongClick,
+                    ) {
+                        when {
+                            offsetX.value != 0f -> settleTo(0f)
+                            else -> onClick()
+                        }
+                    } else Modifier.clickable(interactionSource = interaction, indication = indication, role = Role.Button) {
+                        when {
+                            offsetX.value != 0f -> settleTo(0f)
+                            else -> onClick()
+                        }
                     }
-                }
+                )
                 .semantics { selected = isSelected }
         ) {
             val flagSize = if (narrow) dimens.serverRowNarrowFlagSize else dimens.serverFlagSize

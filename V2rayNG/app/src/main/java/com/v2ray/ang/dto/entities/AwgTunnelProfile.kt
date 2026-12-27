@@ -75,6 +75,9 @@ data class AwgTunnelProfile(
 
     // ── Local app state (not part of the exported config) ──
     var lastConnectedTime: Long? = null,
+    /** Last endpoint/through-tunnel ping result in ms; -1 = failed, null = never tested. */
+    var lastPingMillis: Long? = null,
+    var lastPingTime: Long? = null,
 ) {
     /** True when any Amnezia-specific field is populated. */
     fun isAmneziaWg(): Boolean =

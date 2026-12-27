@@ -18,7 +18,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import org.amnezia.awg.backend.Tunnel
 
 /**
@@ -36,6 +44,21 @@ object AwgTunnelManager {
 
     private val _tunnels = MutableStateFlow<List<AwgTunnelProfile>>(emptyList())
     val tunnels: StateFlow<List<AwgTunnelProfile>> = _tunnels
+
+    /** Guid of the tunnel currently up, for the connected hero card. */
+    private val _activeGuid = MutableStateFlow<String?>(null)
+    val activeGuid: StateFlow<String?> = _activeGuid
+
+    /** Per-tunnel ping state (guid -> result); millis -1 = failed. */
+    data class AwgPing(val millis: Long = -1L, val testing: Boolean = false)
+
+    private val _pingResults = MutableStateFlow<Map<String, AwgPing>>(emptyMap())
+    val pingResults: StateFlow<Map<String, AwgPing>> = _pingResults
+
+    /** Re-derive the active tunnel from backend state (e.g. after process restart). */
+    fun refreshActive() {
+        _activeGuid.value = list().firstOrNull { AwgBackendManager.isUp(it) }?.guid
+    }
 
     private var loaded = false
 
@@ -146,6 +169,7 @@ object AwgTunnelManager {
         LauncherManager.stopService(context)
         val error = AwgBackendManager.start(context, profile)
         if (error == null) {
+            _activeGuid.value = guid
             val connectedProfile = profile.copy(lastConnectedTime = System.currentTimeMillis())
             save(connectedProfile)
             AwgNotificationManager.show(context, connectedProfile)
@@ -156,9 +180,56 @@ object AwgTunnelManager {
     suspend fun disconnect(context: Context, guid: String): String? {
         val profile = get(guid) ?: return "Tunnel not found"
         val error = AwgBackendManager.stop(context, profile)
+        if (error == null && _activeGuid.value == guid) _activeGuid.value = null
         if (error == null && !AwgBackendManager.isAnyTunnelUp()) {
             AwgNotificationManager.cancel(context)
         }
         return error
     }
+
+    /**
+     * Ping one tunnel, honestly labelled by what is actually measured:
+     * - tunnel UP: a real through-tunnel TCP connect to its DNS server
+     *   (port 53), i.e. latency inside the tunnel;
+     * - tunnel DOWN: endpoint reachability (ICMP echo with the platform
+     *   fallback). A WireGuard server never answers unauthenticated UDP,
+     *   so a true handshake ping without bringing the VPN up is impossible;
+     *   this measures whether the endpoint host answers at all.
+     * Result is kept in [pingResults] and persisted on the profile.
+     */
+    suspend fun testPing(context: Context, guid: String): Long {
+        val profile = get(guid) ?: return -1L
+        _pingResults.value = _pingResults.value + (guid to AwgPing(testing = true))
+        val millis = withContext(Dispatchers.IO) {
+            runCatching {
+                if (AwgBackendManager.isUp(profile)) {
+                    val dnsHost = profile.dns.split(',').firstOrNull()?.trim()
+                        ?.takeIf { it.isNotEmpty() } ?: "1.1.1.1"
+                    val start = System.nanoTime()
+                    Socket().use { it.connect(InetSocketAddress(dnsHost, 53), 3000) }
+                    (System.nanoTime() - start) / 1_000_000
+                } else {
+                    val address = InetAddress.getByName(profile.endpoint)
+                    val start = System.nanoTime()
+                    val reachable = address.isReachable(2500)
+                    if (reachable) (System.nanoTime() - start) / 1_000_000 else -1L
+                }
+            }.getOrDefault(-1L)
+        }
+        _pingResults.value = _pingResults.value + (guid to AwgPing(millis = millis))
+        get(guid)?.let { save(it.copy(lastPingMillis = millis, lastPingTime = System.currentTimeMillis())) }
+        return millis
+    }
+
+    /** Ping every given tunnel in parallel (small packets, no tunnel is brought up). */
+    fun testAllPing(context: Context, guids: List<String>) {
+        tunnelScope.launch {
+            coroutineScope {
+                guids.map { guid -> async { testPing(context, guid) } }.awaitAll()
+            }
+        }
+    }
+
+    suspend fun liveStats(context: Context, guid: String) =
+        get(guid)?.let { AwgBackendManager.liveStats(context, it) }
 }

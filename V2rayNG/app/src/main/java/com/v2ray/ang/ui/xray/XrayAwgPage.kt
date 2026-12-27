@@ -1,6 +1,22 @@
 package com.v2ray.ang.ui.xray
 
 import com.v2ray.ang.ui.glass.GlassSheet
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.v2ray.ang.awg.AwgLiveStats
+import com.v2ray.ang.extension.toastSuccess
+import com.v2ray.ang.fmt.AwgConfFmt
+import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.delay
+import java.util.UUID
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +115,23 @@ internal fun XrayAwgPage(
 ) {
     val pal = glassPalette(dark)
     val tunnels by AwgTunnelManager.tunnels.collectAsState(initial = AwgTunnelManager.list())
+    val pingResults by AwgTunnelManager.pingResults.collectAsState()
+    val activeGuid by AwgTunnelManager.activeGuid.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var detailGuid by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { AwgTunnelManager.refreshActive() }
+    val activeProfile = tunnels.firstOrNull { it.guid == activeGuid }
+    var liveStats by remember(activeGuid) { mutableStateOf<AwgLiveStats?>(null) }
+    var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activeGuid) {
+        while (activeGuid != null) {
+            liveStats = AwgTunnelManager.liveStats(context, activeGuid!!)
+            nowMillis = System.currentTimeMillis()
+            delay(1000)
+        }
+        liveStats = null
+    }
     var filterOrdinal by rememberSaveable { mutableIntStateOf(0) }
     val filter = AwgFilter.entries.getOrElse(filterOrdinal) { AwgFilter.All }
 
@@ -131,6 +164,12 @@ internal fun XrayAwgPage(
             XrayFilterPill(if (persian) "همه" else "All", filter == AwgFilter.All, dark, { filterOrdinal = AwgFilter.All.ordinal })
             XrayFilterPill("WireGuard", filter == AwgFilter.WireGuard, dark, { filterOrdinal = AwgFilter.WireGuard.ordinal })
             XrayFilterPill("AmneziaWG", filter == AwgFilter.AmneziaWG, dark, { filterOrdinal = AwgFilter.AmneziaWG.ordinal })
+            if (shown.isNotEmpty()) {
+                XrayFilterPill(
+                    if (persian) "تست پینگ همه" else "Ping all", false, dark,
+                    { AwgTunnelManager.testAllPing(context, shown.map { it.guid }) },
+                )
+            }
         }
         Spacer(Modifier.height(dimens.filterRowGap))
 
@@ -143,8 +182,11 @@ internal fun XrayAwgPage(
             bottom = bottomClearance,
         )
         val emptyText = when {
-            tunnels.isEmpty() -> if (persian) "هنوز تونلی وجود ندارد — برای افزودن + را بزنید" else "No tunnels yet — tap + to add one"
-            else -> if (persian) "تونلی پیدا نشد" else "No matching tunnels"
+            tunnels.isEmpty() -> if (persian)
+                "هنوز تونلی وجود ندارد\nبا + فایل .conf وارد کنید، از کلیپ‌بورد بچسبانید یا QR اسکن کنید"
+            else
+                "No tunnels yet\nTap + to import a .conf file, paste from clipboard, or scan a QR code"
+            else -> if (persian) "تونلی پیدا نشد — فیلتر یا جستجو را عوض کنید" else "No matching tunnels — change the filter or search"
         }
         val layoutStateHolder = rememberSaveableStateHolder()
         layoutStateHolder.SaveableStateProvider(if (useGrid) "awg-grid" else "awg-list") {
@@ -158,6 +200,13 @@ internal fun XrayAwgPage(
                 verticalArrangement = Arrangement.spacedBy(dimens.serverRowGap),
                 horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
             ) {
+                if (activeProfile != null) {
+                    item(key = "awg-hero", span = { GridItemSpan(maxLineSpan) }) {
+                        AwgConnectedHero(activeProfile, liveStats, nowMillis, dark, persian) {
+                            scope.launch { AwgTunnelManager.disconnect(context, activeProfile.guid) }
+                        }
+                    }
+                }
                 item(key = "awg-header", span = { GridItemSpan(maxLineSpan) }) {
                     XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
                 }
@@ -174,7 +223,7 @@ internal fun XrayAwgPage(
                 } else {
                     gridItems(shown, key = { it.guid }, span = { GridItemSpan(1) }, contentType = { "awg-row" }) { profile ->
                         Column(Modifier.animateItem()) {
-                            AwgTunnelListRow(profile, dark, actions)
+                            AwgTunnelListRow(profile, dark, persian, pingResults[profile.guid], actions) { detailGuid = profile.guid }
                         }
                     }
                 }
@@ -188,6 +237,15 @@ internal fun XrayAwgPage(
                 // Unified list: rows touch each other inside one container surface.
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
+                if (activeProfile != null) {
+                    item(key = "awg-hero") {
+                        Box(Modifier.padding(bottom = dimens.serverRowGap)) {
+                            AwgConnectedHero(activeProfile, liveStats, nowMillis, dark, persian) {
+                                scope.launch { AwgTunnelManager.disconnect(context, activeProfile.guid) }
+                            }
+                        }
+                    }
+                }
                 item(key = "awg-header") {
                     Box(Modifier.padding(bottom = dimens.serverRowGap)) {
                         XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
@@ -206,12 +264,24 @@ internal fun XrayAwgPage(
                 } else {
                     itemsIndexed(shown, key = { _, it -> it.guid }, contentType = { _, _ -> "awg-row" }) { index, profile ->
                         Column(Modifier.animateItem()) {
-                            AwgTunnelListRow(profile, dark, actions, unifiedIndex = index, lastIndex = shown.lastIndex)
+                            AwgTunnelListRow(profile, dark, persian, pingResults[profile.guid], actions, unifiedIndex = index, lastIndex = shown.lastIndex) { detailGuid = profile.guid }
                         }
                     }
                 }
             }
         }
+        }
+    }
+    detailGuid?.let { guid ->
+        tunnels.firstOrNull { it.guid == guid }?.let { profile ->
+            AwgTunnelDetailSheet(
+                profile = profile, dark = dark, persian = persian,
+                ping = pingResults[guid],
+                isUp = guid == activeGuid,
+                liveStats = if (guid == activeGuid) liveStats else null,
+                actions = actions,
+                onDismiss = { detailGuid = null },
+            )
         }
     }
 }
@@ -222,7 +292,7 @@ internal fun XrayAwgPage(
  * Connect/disconnect logic is the old AwgTunnelRow's, unchanged.
  */
 @Composable
-private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: AwgTabActions, unifiedIndex: Int = -1, lastIndex: Int = -1) {
+private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, persian: Boolean, ping: AwgTunnelManager.AwgPing?, actions: AwgTabActions, unifiedIndex: Int = -1, lastIndex: Int = -1, onDetail: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by AwgTunnelManager.stateFlow(profile).collectAsState()
@@ -234,7 +304,8 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
 
     XrayServerRow(
         remarks = title,
-        subtitle = profile.displaySubtitle(),
+        subtitle = profile.displaySubtitle() +
+            if (profile.endpoint.isNotBlank()) " · ${profile.endpoint}:${profile.endpointPort}" else "",
         testResult = "",
         testDelayMillis = 0L,
         isSelected = isUp,
@@ -243,7 +314,8 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
         isAutoGroup = false,
         subscriptionRemarks = "",
         dark = dark,
-        onClick = { actions.onEdit(profile.guid) },
+        onClick = onDetail,
+        onLongClick = onDetail,
         onShare = {}, onRemove = {}, onInfo = {}, onPing = {}, onPin = {},
         swipeEnabled = false,
         showInfo = false,
@@ -252,6 +324,8 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
         isLastInList = unifiedIndex >= 0 && unifiedIndex == lastIndex,
         fallbackIconRes = R.drawable.ic_lock_24dp,
         trailing = {
+            AwgPingIndicator(profile, ping, dark, persian)
+            Spacer(Modifier.width(10.dp))
             GlassToggle(
                 checked = isUp,
                 loading = isBusy,
@@ -343,3 +417,365 @@ internal fun AwgAddSheet(
         }
     }
 }
+
+/** Ping dot + number, same thresholds as the Xray list (300 / 1500 ms). */
+@Composable
+private fun AwgPingIndicator(
+    profile: AwgTunnelProfile,
+    ping: AwgTunnelManager.AwgPing?,
+    dark: Boolean,
+    persian: Boolean,
+) {
+    val pal = glassPalette(dark)
+    val millis = ping?.millis ?: profile.lastPingMillis
+    when {
+        ping?.testing == true -> Text(
+            if (persian) "…" else "…", color = pal.muted, fontSize = 12.sp,
+        )
+        millis == null -> Unit
+        millis < 0 -> Text(
+            if (persian) "بدون پاسخ" else "no reply", color = pal.danger, fontSize = 11.sp,
+        )
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(8.dp).clip(CircleShape).background(
+                    when {
+                        millis < 300 -> pal.accent
+                        millis < 1500 -> pal.amber
+                        else -> pal.danger
+                    },
+                ),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text("$millis ms", color = pal.muted, fontSize = 12.sp)
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
+    bytes < 1024L * 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
+    else -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
+}
+
+private fun formatDuration(millis: Long, persian: Boolean): String {
+    val totalSec = (millis / 1000).coerceAtLeast(0)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val sec = totalSec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+}
+
+private fun formatAgo(epochMillis: Long, nowMillis: Long, persian: Boolean): String {
+    if (epochMillis <= 0) return if (persian) "هرگز" else "never"
+    val sec = ((nowMillis - epochMillis) / 1000).coerceAtLeast(0)
+    return when {
+        sec < 5 -> if (persian) "همین حالا" else "just now"
+        sec < 60 -> if (persian) "$sec ثانیه پیش" else "${sec}s ago"
+        sec < 3600 -> if (persian) "${sec / 60} دقیقه پیش" else "${sec / 60}m ago"
+        else -> if (persian) "${sec / 3600} ساعت پیش" else "${sec / 3600}h ago"
+    }
+}
+
+/** Connected-tunnel hero: name, session duration, traffic, last handshake, disconnect. */
+@Composable
+private fun AwgConnectedHero(
+    profile: AwgTunnelProfile,
+    stats: AwgLiveStats?,
+    nowMillis: Long,
+    dark: Boolean,
+    persian: Boolean,
+    onDisconnect: () -> Unit,
+) {
+    val pal = glassPalette(dark)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(pal.card)
+            .border(1.dp, pal.hairline, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(pal.accent))
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile.name.ifBlank { "(unnamed)" },
+                    color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    (if (persian) "متصل" else "Connected") + " · " + profile.displaySubtitle() +
+                        (profile.lastConnectedTime?.let {
+                            " · " + formatDuration(nowMillis - it, persian)
+                        } ?: ""),
+                    color = pal.muted, fontSize = 12.sp,
+                )
+            }
+            Text(
+                if (persian) "قطع اتصال" else "Disconnect",
+                color = pal.danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+                    .clickable { onDisconnect() }.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            AwgStatCell(if (persian) "دریافت" else "Download", stats?.let { formatBytes(it.rxBytes) } ?: "—", dark)
+            AwgStatCell(if (persian) "ارسال" else "Upload", stats?.let { formatBytes(it.txBytes) } ?: "—", dark)
+            AwgStatCell(
+                if (persian) "آخرین هندشیک" else "Last handshake",
+                stats?.let { formatAgo(it.latestHandshakeEpochMillis, nowMillis, persian) } ?: "—",
+                dark,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AwgStatCell(label: String, value: String, dark: Boolean) {
+    val pal = glassPalette(dark)
+    Column {
+        Text(value, color = pal.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = pal.muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun AwgDetailRow(label: String, value: String, dark: Boolean) {
+    if (value.isBlank()) return
+    val pal = glassPalette(dark)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, color = pal.muted, fontSize = 13.sp)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            value, color = pal.ink, fontSize = 13.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+/**
+ * Tunnel detail sheet (tap / long-press a row): status, endpoint, protocol and
+ * obfuscation summary, ping test, and edit / copy .conf / duplicate / rename /
+ * delete actions in the app's sheet style.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AwgTunnelDetailSheet(
+    profile: AwgTunnelProfile,
+    dark: Boolean,
+    persian: Boolean,
+    ping: AwgTunnelManager.AwgPing?,
+    isUp: Boolean,
+    liveStats: AwgLiveStats?,
+    actions: AwgTabActions,
+    onDismiss: () -> Unit,
+) {
+    val pal = glassPalette(dark)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showRename by remember(profile.guid) { mutableStateOf(false) }
+    var showDelete by remember(profile.guid) { mutableStateOf(false) }
+    val nowMillis = System.currentTimeMillis()
+
+    GlassSheet(
+        onDismissRequest = onDismiss,
+        shape = GlassSheetShape, containerColor = glassSheetContainerColor(), tonalElevation = 0.dp,
+        dragHandle = { GlassSheetHandle() },
+    ) {
+        val scrollState = rememberScrollState()
+        SheetScrollFadeBox(scrollState) {
+            Column(
+                Modifier.verticalScroll(scrollState)
+                    .padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
+            ) {
+                Text(
+                    profile.name.ifBlank { "(unnamed)" },
+                    color = pal.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    profile.displaySubtitle() +
+                        if (isUp) (if (persian) " · متصل" else " · Connected") else "",
+                    color = if (isUp) pal.accent else pal.muted, fontSize = 13.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                AwgDetailRow(
+                    if (persian) "اندپوینت" else "Endpoint",
+                    if (profile.endpoint.isBlank()) "" else "${profile.endpoint}:${profile.endpointPort}",
+                    dark,
+                )
+                AwgDetailRow(
+                    if (persian) "پینگ" else "Ping",
+                    when {
+                        ping?.testing == true -> if (persian) "در حال تست…" else "Testing…"
+                        (ping?.millis ?: profile.lastPingMillis) == null ->
+                            if (persian) "تست نشده" else "Not tested"
+                        (ping?.millis ?: profile.lastPingMillis)!! < 0 ->
+                            if (persian) "بدون پاسخ" else "No reply"
+                        else -> "${ping?.millis ?: profile.lastPingMillis} ms"
+                    },
+                    dark,
+                )
+                if (isUp && liveStats != null) {
+                    AwgDetailRow(
+                        if (persian) "ترافیک" else "Traffic",
+                        "↓ ${formatBytes(liveStats.rxBytes)} · ↑ ${formatBytes(liveStats.txBytes)}",
+                        dark,
+                    )
+                    AwgDetailRow(
+                        if (persian) "آخرین هندشیک" else "Last handshake",
+                        formatAgo(liveStats.latestHandshakeEpochMillis, nowMillis, persian),
+                        dark,
+                    )
+                }
+                AwgDetailRow("DNS", profile.dns, dark)
+                AwgDetailRow("AllowedIPs", profile.allowedIPs, dark)
+                AwgDetailRow("MTU", profile.mtu?.toString().orEmpty(), dark)
+                AwgDetailRow(
+                    "Keepalive",
+                    if (profile.persistentKeepalive > 0) "${profile.persistentKeepalive}s" else "",
+                    dark,
+                )
+                if (profile.isAmneziaWg()) {
+                    val obf = buildList {
+                        profile.junkPacketCount?.let { add("Jc=$it") }
+                        if (profile.junkPacketMinSize != null && profile.junkPacketMaxSize != null) {
+                            add("Jmin/Jmax=${profile.junkPacketMinSize}/${profile.junkPacketMaxSize}")
+                        }
+                        profile.initPacketJunkSize?.let { add("S1=$it") }
+                        profile.responsePacketJunkSize?.let { add("S2=$it") }
+                        if (!profile.initPacketMagicHeader.isNullOrBlank()) add("H1–H4")
+                        if (!profile.specialJunk1.isNullOrBlank()) add("I1")
+                        if (!profile.headerProtectionKey.isNullOrBlank()) add("HeaderProtection")
+                    }.joinToString(" · ")
+                    AwgDetailRow(if (persian) "مبهم‌سازی" else "Obfuscation", obf, dark)
+                }
+                AwgDetailRow(
+                    if (persian) "آخرین اتصال" else "Last connected",
+                    profile.lastConnectedTime?.let { formatAgo(it, nowMillis, persian) }.orEmpty(),
+                    dark,
+                )
+                Spacer(Modifier.height(14.dp))
+                GlassSheetGroup {
+                    SheetMenuItem(
+                        R.drawable.ic_lg_speed_24dp,
+                        if (persian) "تست پینگ" else "Test ping",
+                    ) { scope.launch { AwgTunnelManager.testPing(context, profile.guid) } }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_lg_edit_standard_24dp,
+                        if (persian) "ویرایش" else "Edit",
+                    ) { onDismiss(); actions.onEdit(profile.guid) }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_lg_content_copy_standard_24dp,
+                        if (persian) "کپی کانفیگ (.conf)" else "Copy config (.conf)",
+                    ) {
+                        Utils.setClipboard(context, AwgConfFmt.toConf(profile))
+                        context.toastSuccess(R.string.toast_success)
+                    }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_copy,
+                        if (persian) "تکثیر" else "Duplicate",
+                    ) {
+                        val base = profile.name + if (persian) " (کپی)" else " (copy)"
+                        val taken = AwgTunnelManager.list().map { it.name }.toSet()
+                        var name = base
+                        var n = 2
+                        while (name in taken) { name = "$base ($n)"; n++ }
+                        AwgTunnelManager.save(
+                            profile.copy(
+                                guid = UUID.randomUUID().toString(),
+                                name = name,
+                                lastConnectedTime = null,
+                                lastPingMillis = null,
+                                lastPingTime = null,
+                            ),
+                        )
+                        context.toastSuccess(R.string.toast_success)
+                        onDismiss()
+                    }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_edit_24dp,
+                        if (persian) "تغییر نام" else "Rename",
+                    ) { showRename = true }
+                    GlassDivider()
+                    SheetMenuItem(
+                        R.drawable.ic_delete_24dp,
+                        if (persian) "حذف" else "Delete",
+                        danger = true,
+                    ) { showDelete = true }
+                }
+            }
+        }
+    }
+
+    if (showRename) {
+        var newName by remember(profile.guid) { mutableStateOf(profile.name) }
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text(if (persian) "تغییر نام" else "Rename", color = pal.ink) },
+            text = {
+                OutlinedTextField(
+                    value = newName, onValueChange = { newName = it },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (newName.isNotBlank()) {
+                        AwgTunnelManager.save(profile.copy(name = newName.trim()))
+                    }
+                    showRename = false
+                    onDismiss()
+                }) { Text(if (persian) "ذخیره" else "Save", color = pal.navSelected) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) {
+                    Text(stringResourceCancel(persian), color = pal.muted)
+                }
+            },
+            containerColor = pal.card,
+        )
+    }
+    if (showDelete) {
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text(if (persian) "حذف تونل؟" else "Delete tunnel?", color = pal.ink) },
+            text = {
+                Text(
+                    profile.name,
+                    color = pal.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        if (isUp) AwgTunnelManager.disconnect(context, profile.guid)
+                        AwgTunnelManager.delete(profile.guid)
+                    }
+                    showDelete = false
+                    onDismiss()
+                }) { Text(if (persian) "حذف" else "Delete", color = pal.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }) {
+                    Text(stringResourceCancel(persian), color = pal.muted)
+                }
+            },
+            containerColor = pal.card,
+        )
+    }
+}
+
+private fun stringResourceCancel(persian: Boolean): String =
+    if (persian) "لغو" else "Cancel"
