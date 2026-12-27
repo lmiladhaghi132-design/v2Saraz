@@ -69,7 +69,11 @@ data class V2rayConfig(
         var settings: OutSettingsBean? = null,
         var streamSettings: StreamSettingsBean? = null,
         val sendThrough: String? = null,
-        var mux: MuxBean? = MuxBean(false)
+        // Legacy top-level mux object. New configs use settings.multiplex instead
+        // (see OutSettingsBean.MuxBean); this stays only so raw custom configs
+        // carrying the old shape still round-trip, and defaults to null so it is
+        // never emitted for configs this app generates.
+        var mux: MuxBean? = null
     ) {
         data class OutSettingsBean(
             /*Common */
@@ -97,6 +101,8 @@ data class V2rayConfig(
             var reserved: List<Int>? = null,
             var mtu: Int? = null,
             var domainStrategy: String? = null,
+            // Presence of this object enables Mux for the outbound (new Xray schema).
+            var multiplex: MuxBean? = null,
             /**
              * Standard Xray-core "vnext"-addressed outbounds (VLESS/VMess),
              * as used by raw imported Custom Tag configs — e.g.
@@ -121,6 +127,14 @@ data class V2rayConfig(
                 var publicKey: String = "",
                 var preSharedKey: String? = null,
                 var endpoint: String = ""
+            )
+
+            data class MuxBean(
+                var maxInnerConns: Int? = null,
+                var xudpMaxInnerConns: Int? = null,
+                var xudpProxyUDP443: String? = null,
+                var maxReuseTimes: Int? = null,
+                var xudpMaxReuseTimes: Int? = null,
             )
         }
 
@@ -367,7 +381,8 @@ data class V2rayConfig(
         val clientIp: String? = null,
         val disableCache: Boolean? = null,
         val queryStrategy: String? = null,
-        val enableParallelQuery: Boolean? = null,
+        var serveStale: Boolean? = null,
+        var enableParallelQuery: Boolean? = null,
         val tag: String? = null
     ) {
         data class ServersBean(

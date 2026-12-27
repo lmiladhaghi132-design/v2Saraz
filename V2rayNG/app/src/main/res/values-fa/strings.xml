@@ -159,6 +159,9 @@
     <string name="summary_pref_per_app_proxy">عمومی: برنامه انتخاب شده از طریق یک پروکسی متصل می شود، برنامه انتخاب نشده مستقیماً متصل می شود. \nحالت دور زدن: برنامه انتخاب شده مستقیماً متصل می شود، برنامه انتخاب نشده از طریق یک پروکسی متصل می شود. \nانتخاب خودکار برنامه های پراکسی در منو امکان پذیر است.</string>
     <string name="title_pref_is_booted">اتصال خودکار هنگام راه اندازی</string>
     <string name="summary_pref_is_booted">هنگام راه اندازی به طور خودکار به سرور انتخابی متصل می شود که ممکن است ناموفق باشد.</string>
+    <string name="title_system_vpn_settings">تنظیمات VPN سیستم</string>
+    <string name="summary_system_vpn_settings">باز کردن تنظیمات VPN اندروید برای فعال‌سازی VPN همیشه‌روشن (Always-on)، در صورت پشتیبانی دستگاه.</string>
+    <string name="toast_system_vpn_settings_unavailable">تنظیمات VPN سیستم در دسترس نیست.</string>
 
     <string name="title_pref_auto_remove_invalid_after_test">حذف خودکار کانفیگ‌های نامعتبر بعد از پینگ</string>
     <string name="summary_pref_auto_remove_invalid_after_test">نتایج پینگ ممکن است همیشه دقیق نباشند؛ کانفیگ‌های حذف‌شده قابل بازیابی نیستند.</string>
@@ -171,6 +174,13 @@
     <string name="title_pref_mux_concurency">اتصالات TCP (محدوده -1 تا 1024)</string>
     <string name="title_pref_mux_xudp_concurency">اتصالات XUDP (محدوده -1 تا 1024)</string>
     <string name="title_pref_mux_xudp_quic">مدیریت QUIC در تونل MUX</string>
+    <string name="server_lab_mux_enabled">فعال کردن Mux</string>
+    <string name="server_lab_summary_mux_enabled">تأخیر برقراری اتصال را کم می‌کند، اما ممکن است سرعت استریم، دانلود یا تست سرعت را کاهش دهد</string>
+    <string name="server_lab_mux_max_inner_conns">حداکثر اتصالات داخلی TCP</string>
+    <string name="server_lab_mux_max_reuse_times">حداکثر دفعات استفاده مجدد TCP</string>
+    <string name="server_lab_mux_xudp_max_inner_conns">حداکثر اتصالات داخلی XUDP</string>
+    <string name="server_lab_mux_xudp_max_reuse_times">حداکثر دفعات استفاده مجدد XUDP</string>
+    <string name="server_lab_mux_xudp_proxy_udp443">مدیریت UDP/443 در تونل Mux</string>
     <string-array name="mux_xudp_quic_entries">
         <item>رد کردن</item>
         <item>مجاز</item>
@@ -211,6 +221,13 @@
 
     <string name="title_pref_domestic_dns">DNS داخلی (اختیاری)</string>
     <string name="summary_pref_domestic_dns">DNS</string>
+
+    <string name="title_pref_dns_validate_region">اعتبارسنجی منطقه (Validate Region)</string>
+    <string name="summary_pref_dns_validate_region">منطقه نتایج DNS داخلی را بررسی می‌کند و در صورت عدم تطابق، به DNS از راه دور برمی‌گردد.</string>
+    <string name="title_dns_parallel_query">پرس‌وجوی موازی DNS</string>
+    <string name="summary_dns_parallel_query">از چند سرور DNS به‌صورت موازی پرس‌وجو می‌کند و سریع‌ترین پاسخ را به کار می‌برد.</string>
+    <string name="title_dns_serve_stale">ارائه نتیجه منقضی DNS (Serve Stale)</string>
+    <string name="summary_dns_serve_stale">با فعال‌سازی، انتظار برای پاسخ DNS کمتر می‌شود؛ نتیجه منقضی‌شده همچنان استفاده می‌شود تا نتیجه تازه دریافت شود.</string>
 
     <string name="title_pref_dns_hosts">DNS مستقیم هاست (فرمت: دامنه:آدرس،…)</string>
     <string name="summary_pref_dns_hosts">دامنه:آدرس،…</string>

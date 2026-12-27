@@ -121,6 +121,8 @@ private const val PING_MAX_ATTEMPTS = 3
 private const val PING_ATTEMPT_TIMEOUT_MS = 2200L
 private const val PING_RETRY_BACKOFF_MS = 700L
 private const val RESULT_DISPLAY_MS = 3600L
+// Legacy key: the Settings toggle was removed and the post-connect ping test is
+// always on now; the stored value is no longer read.
 const val PREF_AUTO_TEST_AFTER_CONNECT = "pref_auto_test_after_connect"
 const val PREF_CONNECTED_SINCE_MILLIS = "pref_connected_since_millis"
 
@@ -381,9 +383,8 @@ fun MainConnectPill(
 
     var handledAutoTestRequestId by remember { mutableLongStateOf(autoTestRequestId) }
     LaunchedEffect(autoTestRequestId) {
-        if (autoTestRequestId != handledAutoTestRequestId && effectiveRunning &&
-            MmkvManager.decodeSettingsBool(PREF_AUTO_TEST_AFTER_CONNECT, true)
-        ) {
+        // Post-connect ping test is always on (no Settings toggle anymore).
+        if (autoTestRequestId != handledAutoTestRequestId && effectiveRunning) {
             runPingAttempts(warmupMs = PING_WARMUP_MS)
         }
         handledAutoTestRequestId = autoTestRequestId

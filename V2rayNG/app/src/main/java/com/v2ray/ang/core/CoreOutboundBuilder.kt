@@ -38,7 +38,7 @@ object CoreOutboundBuilder {
         }
 
         outbound ?: return null
-        val ret = updateOutboundWithGlobalSettings(outbound)
+        val ret = updateOutboundWithGlobalSettings(outbound, profileItem)
         if (!ret) return null
         return outbound
     }
@@ -122,7 +122,7 @@ object CoreOutboundBuilder {
                 // global settings (mux etc.) every other protocol gets via convert().
                 val outbound = JsonUtil.fromJsonSafe(JsonUtil.toJson(proxyOutbound), OutboundBean::class.java)
                     ?: return@mapNotNull null
-                if (!updateOutboundWithGlobalSettings(outbound)) return@mapNotNull null
+                if (!updateOutboundWithGlobalSettings(outbound, profileItem)) return@mapNotNull null
                 outbound
             }
         } catch (e: Exception) {
@@ -147,16 +147,22 @@ object CoreOutboundBuilder {
         }
     }
 
-    /** Applies global outbound options (mux, protocol-specific tweaks, etc.). */
-    private fun updateOutboundWithGlobalSettings(outbound: OutboundBean): Boolean {
+    /**
+     * Applies per-profile outbound options (Mux, protocol-specific tweaks, etc.).
+     *
+     * Mux is per-profile now (VLESS/VMess only, never on xhttp). Profiles saved
+     * before that (muxEnabled == null) inherit the legacy global Mux preferences
+     * so existing users do not silently lose Mux; saving such a profile in the
+     * editor writes an explicit per-profile value and ends the fallback.
+     */
+    private fun updateOutboundWithGlobalSettings(outbound: OutboundBean, profileItem: ProfileItem): Boolean {
         try {
-            var muxEnabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
+            val legacyMux = profileItem.muxEnabled == null
+                && MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false)
+            var muxEnabled = profileItem.muxEnabled == true || legacyMux
             val protocol = outbound.protocol
-            if (protocol.equals(EConfigType.SHADOWSOCKS.name, true)
-                || protocol.equals(EConfigType.SOCKS.name, true)
-                || protocol.equals(EConfigType.HTTP.name, true)
-                || protocol.equals(EConfigType.TROJAN.name, true)
-                || protocol.equals(EConfigType.WIREGUARD.name, true)
+            if (!(protocol.equals(EConfigType.VLESS.name, true)
+                || protocol.equals(EConfigType.VMESS.name, true))
             ) {
                 muxEnabled = false
             } else if (outbound.streamSettings?.network == NetworkType.XHTTP.type) {
@@ -175,18 +181,40 @@ object CoreOutboundBuilder {
                 }
             }
 
+            // Never emit the legacy top-level mux object for generated configs.
+            outbound.mux = null
             if (muxEnabled) {
-                outbound.mux?.enabled = true
-                outbound.mux?.concurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, "8").orEmpty().toInt()
-                outbound.mux?.xudpConcurrency = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, "16").orEmpty().toInt()
-                outbound.mux?.xudpProxyUDP443 = MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
-                if (protocol.equals(EConfigType.VLESS.name, true) && outbound.settings?.flow?.isNotEmpty() == true) {
-                    outbound.mux?.concurrency = -1
-                }
-            } else {
-                outbound.mux?.enabled = false
-                outbound.mux?.concurrency = -1
+                // XTLS Vision owns the TCP stream, so only the XUDP pool can be multiplexed.
+                val xtlsFlow = protocol.equals(EConfigType.VLESS.name, true)
+                    && !outbound.settings?.flow.isNullOrEmpty()
+                val legacyMaxInnerConns = if (legacyMux) {
+                    MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_CONCURRENCY, AppConfig.DEFAULT_MUX_MAX_INNER_CONNS)?.toIntOrNull()
+                } else null
+                val legacyXudpMaxInnerConns = if (legacyMux) {
+                    MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS)?.toIntOrNull()
+                } else null
+                val legacyXudpProxyUDP443 = if (legacyMux) {
+                    MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
+                } else null
+                outbound.settings = outbound.settings ?: OutboundBean.OutSettingsBean()
+                outbound.settings!!.multiplex = OutboundBean.OutSettingsBean.MuxBean(
+                    maxInnerConns = if (xtlsFlow) null else {
+                        (profileItem.muxMaxInnerConns ?: legacyMaxInnerConns)?.takeIf { it > 0 }
+                            ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS.toInt()
+                    },
+                    xudpMaxInnerConns = (profileItem.muxXudpMaxInnerConns ?: legacyXudpMaxInnerConns)
+                        ?.takeIf { it >= 0 }
+                        ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS.toInt(),
+                    xudpProxyUDP443 = (profileItem.muxXudpProxyUDP443 ?: legacyXudpProxyUDP443)
+                        ?.takeIf { it == "reject" || it == "allow" || it == "skip" },
+                    maxReuseTimes = if (xtlsFlow) null else profileItem.muxMaxReuseTimes?.takeIf { it >= 0 },
+                    xudpMaxReuseTimes = profileItem.muxXudpMaxReuseTimes?.takeIf { it >= 0 },
+                )
+            } else if (profileItem.configType != EConfigType.CUSTOM) {
+                outbound.settings?.multiplex = null
             }
+            // CUSTOM with Mux not enabled: keep whatever settings.multiplex the
+            // user's raw config declares instead of stripping it.
 
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to update outbound with global settings", e)
@@ -777,7 +805,7 @@ object CoreOutboundBuilder {
         }
 
         val domain = HttpUtil.toIdnDomain(profileItem.server.orEmpty())
-        if (MmkvManager.decodeSettingsString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, "1") != "2") {
+        if (MmkvManager.decodeSettingsString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD) != "2") {
             return domain
         }
         //Resolve and replace domain

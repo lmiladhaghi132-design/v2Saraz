@@ -50,11 +50,13 @@ object CoreConfigContextBuilder {
         val resolvedOutbounds = listOf(primaryResolvedOutbound) + routingResolvedOutbounds
         val fallbackResolvedOutbounds = resolveFallbackOutbounds(resolvedOutbounds)
         val routingDomainRules = collectRoutingDomainRulesForDns()
+        val routingRegion = calculateRoutingRegionForDns()
 
         return CoreConfigContext(
             context = context,
             guid = guid,
             resolvedOutbounds = resolvedOutbounds + fallbackResolvedOutbounds,
+            routingRegion = routingRegion,
             routingDomainRules = routingDomainRules,
         )
     }
@@ -275,6 +277,30 @@ object CoreConfigContextBuilder {
             }
 
         return result
+    }
+
+    /**
+     * Region (e.g. "cn", "ir") implied by the routing rulesets, for DNS region
+     * validation: the last two enabled rulesets are both direct, the second-last
+     * is a single `geoip:<region>` IP rule and the last is a single
+     * `geosite:<region>` domain rule for the same region. Null otherwise.
+     */
+    private fun calculateRoutingRegionForDns(): String? {
+        val rulesetItems = MmkvManager.decodeRoutingRulesets()?.filter { it.enabled } ?: return null
+        if (rulesetItems.size < 2) {
+            return null
+        }
+        val (secondLast, last) = rulesetItems.takeLast(2).let {
+            it.getOrNull(0) to it.getOrNull(1)
+        }
+        if (secondLast?.outboundTag != AppConfig.TAG_DIRECT
+            || last?.outboundTag != AppConfig.TAG_DIRECT
+        ) {
+            return null
+        }
+        val secondLastValue = secondLast.ip?.takeIf { it.size == 1 && it[0].startsWith("geoip:") }?.get(0)?.substringAfter("geoip:")
+        val lastValue = last.domain?.takeIf { it.size == 1 && it[0].startsWith("geosite:") }?.get(0)?.substringAfter("geosite:")
+        return if (secondLastValue != null && secondLastValue == lastValue) secondLastValue else null
     }
 
     /**

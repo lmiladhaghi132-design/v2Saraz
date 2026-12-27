@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.settings
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
@@ -70,7 +73,7 @@ import com.v2ray.ang.ui.xray.XrayLayoutMode
 import com.v2ray.ang.ui.xray.rememberXrayLayoutMode
 import com.v2ray.ang.ui.xray.xrayDimensFor
 import com.v2ray.ang.ui.xray.xrayIsWideLandscape
-import com.v2ray.ang.ui.main.PREF_AUTO_TEST_AFTER_CONNECT
+import com.v2ray.ang.extension.toast
 import com.v2ray.ang.util.Utils
 
 class SettingsActivity : BaseComponentActivity() {
@@ -129,11 +132,6 @@ fun SettingsScreen(
     val windowWidthDp = with(LocalDensity.current) { settingsWindowSize.width.toDp() }
     val windowHeightDp = with(LocalDensity.current) { settingsWindowSize.height.toDp() }
     val capSettingsWidth = xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value)
-    val autoTestAfterConnectTitle =
-        if (persian) "تست پینگ پس از اتصال" else "Test ping after connecting"
-    val autoTestAfterConnectSummary =
-        if (persian) "پس از برقراری اتصال، پینگ به‌صورت خودکار اندازه‌گیری شود"
-        else "Automatically measure latency after the connection is established"
     val smartGroupEnabledTitle = if (persian) "خودکار" else "Auto"
     val smartGroupEnabledSummary =
         if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
@@ -158,7 +156,6 @@ fun SettingsScreen(
     val hasSearchResults = settingsSearchHasResults(filter) ||
             (filter.active && filter.matches(appearanceTitle)) ||
             (filter.active && filter.matches(reduceEffectsTitle, reduceEffectsSummary)) ||
-            (filter.active && filter.matches(autoTestAfterConnectTitle, autoTestAfterConnectSummary)) ||
             (filter.active && filter.matches(smartGroupEnabledTitle, smartGroupEnabledSummary)) ||
             (filter.active && filter.matches(smartStrategyTitle, smartStrategySummary)) ||
             (filter.active && filter.matches(autoEngineEnabledTitle, autoEngineEnabledSummary)) ||
@@ -183,7 +180,6 @@ fun SettingsScreen(
         }
         previousSettingsLayoutMode = layoutMode
     }
-    var muxSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var fragmentSettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var observatorySettingsExpanded by rememberSaveable { mutableStateOf(false) }
     var advancedSettingsExpanded by rememberSaveable { mutableStateOf(false) }
@@ -193,14 +189,9 @@ fun SettingsScreen(
     var fakeDns by rememberMmkvBool(AppConfig.PREF_FAKE_DNS_ENABLED, false)
     var appendHttpProxy by rememberMmkvBool(AppConfig.PREF_APPEND_HTTP_PROXY, false)
     var vpnDns by rememberMmkvString(AppConfig.PREF_VPN_DNS, "")
-    var vpnBypassLan by rememberMmkvString(AppConfig.PREF_VPN_BYPASS_LAN, "0")
+    var vpnBypassLan by rememberMmkvString(AppConfig.PREF_VPN_BYPASS_LAN, AppConfig.DEFAULT_VPN_BYPASS_LAN)
     var vpnInterfaceAddress by rememberMmkvString(AppConfig.PREF_VPN_INTERFACE_ADDRESS_CONFIG_INDEX, "0")
     var vpnMtu by rememberMmkvString(AppConfig.PREF_VPN_MTU, "")
-
-    var mux by rememberMmkvBool(AppConfig.PREF_MUX_ENABLED, false)
-    var muxConcurrency by rememberMmkvString(AppConfig.PREF_MUX_CONCURRENCY, "8")
-    var muxXudpConcurrency by rememberMmkvString(AppConfig.PREF_MUX_XUDP_CONCURRENCY, "8")
-    var muxXudpQuic by rememberMmkvString(AppConfig.PREF_MUX_XUDP_QUIC, "reject")
 
     var fragment by rememberMmkvBool(AppConfig.PREF_FRAGMENT_ENABLED, false)
     var fragmentPackets by rememberMmkvString(AppConfig.PREF_FRAGMENT_PACKETS, "tlshello")
@@ -226,7 +217,7 @@ fun SettingsScreen(
     var dynamicSocksPort by rememberMmkvBool(AppConfig.PREF_DYNAMIC_SOCKS_PORT, false)
     var socksUsername by rememberMmkvString(AppConfig.PREF_SOCKS_USERNAME, "")
     var socksPassword by rememberMmkvString(AppConfig.PREF_SOCKS_PASSWORD, "")
-    var socksEnableUdp by rememberMmkvBool(AppConfig.PREF_SOCKS_ENABLE_UDP, false)
+    var socksEnableUdp by rememberMmkvBool(AppConfig.PREF_SOCKS_ENABLE_UDP, AppConfig.DEFAULT_SOCKS_ENABLE_UDP)
     var proxySharing by rememberMmkvBool(AppConfig.PREF_PROXY_SHARING, false)
 
     var speedEnabled by rememberMmkvBool(AppConfig.PREF_SPEED_ENABLED, false)
@@ -246,11 +237,13 @@ fun SettingsScreen(
     var remoteDns by rememberMmkvString(AppConfig.PREF_REMOTE_DNS, "")
     var domesticDns by rememberMmkvString(AppConfig.PREF_DOMESTIC_DNS, "")
     var dnsHosts by rememberMmkvString(AppConfig.PREF_DNS_HOSTS, "")
+    var dnsValidateRegion by rememberMmkvBool(AppConfig.PREF_DNS_VALIDATE_REGION, true)
+    var dnsParallelQuery by rememberMmkvBool(AppConfig.PREF_DNS_PARALLEL_QUERY, false)
+    var dnsServeStale by rememberMmkvBool(AppConfig.PREF_DNS_SERVE_STALE, false)
     var coreLogLevel by rememberMmkvString(AppConfig.PREF_LOGLEVEL, "warning")
-    var outboundResolveMethod by rememberMmkvString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, "0")
+    var outboundResolveMethod by rememberMmkvString(AppConfig.PREF_OUTBOUND_DOMAIN_RESOLVE_METHOD, AppConfig.DEFAULT_OUTBOUND_DOMAIN_RESOLVE_METHOD)
 
     var isBooted by rememberMmkvBool(AppConfig.PREF_IS_BOOTED, false)
-    var autoTestAfterConnect by rememberMmkvBool(PREF_AUTO_TEST_AFTER_CONNECT, true)
     var smartGroupEnabled by rememberMmkvBool("pref_smart_group_enabled", true)
     var smartStrategy by rememberMmkvString(AppConfig.PREF_AUTO_STRATEGY, "balanced")
     var autoEngineEnabled by rememberMmkvBool(AppConfig.PREF_AUTO_STABLE_EXIT, false)
@@ -262,10 +255,13 @@ fun SettingsScreen(
     var ipApiUrl by rememberMmkvString(AppConfig.PREF_IP_API_URL, "")
 
     val isVpn = mode == VPN
+    val context = LocalContext.current
+    val systemVpnSettingsAvailable = remember {
+        Intent(Settings.ACTION_VPN_SETTINGS).resolveActivity(context.packageManager) != null
+    }
     val hevTunEnabled = isVpn && useHevTun
     val localProxyForced = hevTunEnabled
     val effectiveLocalProxy = enableLocalProxy || localProxyForced
-    val muxXudpConcurrencyInt = muxXudpConcurrency.toIntOrNull() ?: 8
 
     val languageEntries = stringArrayResource(R.array.language_select).toList()
     val languageValues = stringArrayResource(R.array.language_select_value).toList()
@@ -281,8 +277,6 @@ fun SettingsScreen(
     val coreLogLevelValues = stringArrayResource(R.array.core_loglevel).toList()
     val outboundResolveEntries = stringArrayResource(R.array.outbound_domain_resolve_method).toList()
     val outboundResolveValues = stringArrayResource(R.array.outbound_domain_resolve_method_value).toList()
-    val xudpQuicEntries = stringArrayResource(R.array.mux_xudp_quic_entries).toList()
-    val xudpQuicValues = stringArrayResource(R.array.mux_xudp_quic_value).toList()
     val fragmentPacketsEntries = stringArrayResource(R.array.fragment_packets).toList()
     val fragmentPacketsValues = stringArrayResource(R.array.fragment_packets).toList()
     val observatoryLeastLoadMethodEntries = stringArrayResource(R.array.observatory_least_load_method).toList()
@@ -604,6 +598,21 @@ fun SettingsScreen(
                             onValueChanged = { hevTunRwTimeout = it }
                         )
                     }
+                    if (systemVpnSettingsAvailable) {
+                        SearchableSetting(filter, R.string.title_system_vpn_settings, R.string.summary_system_vpn_settings) {
+                            SettingsMenuItem(
+                                title = stringResource(R.string.title_system_vpn_settings),
+                                subtitle = stringResource(R.string.summary_system_vpn_settings),
+                                onClick = {
+                                    try {
+                                        context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                                    } catch (e: Exception) {
+                                        context.toast(R.string.toast_system_vpn_settings_unavailable)
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -734,6 +743,30 @@ fun SettingsScreen(
                             onValueChanged = { domesticDns = it }
                         )
                     }
+                    SearchableSetting(filter, R.string.title_pref_dns_validate_region, R.string.summary_pref_dns_validate_region) {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_pref_dns_validate_region),
+                            summary = stringResource(R.string.summary_pref_dns_validate_region),
+                            checked = dnsValidateRegion,
+                            onCheckedChange = { dnsValidateRegion = it }
+                        )
+                    }
+                    SearchableSetting(filter, R.string.title_dns_parallel_query, R.string.summary_dns_parallel_query) {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_dns_parallel_query),
+                            summary = stringResource(R.string.summary_dns_parallel_query),
+                            checked = dnsParallelQuery,
+                            onCheckedChange = { dnsParallelQuery = it }
+                        )
+                    }
+                    SearchableSetting(filter, R.string.title_dns_serve_stale, R.string.summary_dns_serve_stale) {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_dns_serve_stale),
+                            summary = stringResource(R.string.summary_dns_serve_stale),
+                            checked = dnsServeStale,
+                            onCheckedChange = { dnsServeStale = it }
+                        )
+                    }
                     SearchableSetting(filter, R.string.title_pref_dns_hosts) {
                         SettingsEditItem(
                             title = stringResource(R.string.title_pref_dns_hosts),
@@ -757,54 +790,6 @@ fun SettingsScreen(
                             values = outboundResolveValues,
                             selectedValue = outboundResolveMethod,
                             onSelected = { outboundResolveMethod = it }
-                        )
-                    }
-                }
-            }
-
-            if (!filter.active) {
-                CollapsiblePreferenceGroupHeader(
-                    title = stringResource(R.string.title_mux_settings),
-                    expanded = muxSettingsExpanded,
-                    onExpandedChange = { muxSettingsExpanded = it }
-                )
-            }
-            if (muxSettingsExpanded || filter.active) {
-                SettingsGroup {
-                    SearchableSetting(filter, R.string.title_pref_mux_enabled, R.string.summary_pref_mux_enabled) {
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.title_pref_mux_enabled),
-                            summary = stringResource(R.string.summary_pref_mux_enabled),
-                            checked = mux,
-                            onCheckedChange = { mux = it }
-                        )
-                    }
-                    SearchableSetting(filter, R.string.title_pref_mux_concurency) {
-                        SettingsEditItem(
-                            title = stringResource(R.string.title_pref_mux_concurency),
-                            value = muxConcurrency,
-                            enabled = mux,
-                            keyboardNumber = true,
-                            onValueChanged = { muxConcurrency = it }
-                        )
-                    }
-                    SearchableSetting(filter, R.string.title_pref_mux_xudp_concurency) {
-                        SettingsEditItem(
-                            title = stringResource(R.string.title_pref_mux_xudp_concurency),
-                            value = muxXudpConcurrency,
-                            enabled = mux,
-                            keyboardNumber = true,
-                            onValueChanged = { muxXudpConcurrency = it }
-                        )
-                    }
-                    SearchableSetting(filter, R.string.title_pref_mux_xudp_quic) {
-                        SettingsListItem(
-                            title = stringResource(R.string.title_pref_mux_xudp_quic),
-                            entries = xudpQuicEntries,
-                            values = xudpQuicValues,
-                            selectedValue = muxXudpQuic,
-                            enabled = mux && muxXudpConcurrencyInt >= 0,
-                            onSelected = { muxXudpQuic = it }
                         )
                     }
                 }
@@ -948,14 +933,6 @@ fun SettingsScreen(
                             summary = stringResource(R.string.summary_pref_is_booted),
                             checked = isBooted,
                             onCheckedChange = { isBooted = it }
-                        )
-                    }
-                    if (!filter.active || filter.matches(autoTestAfterConnectTitle, autoTestAfterConnectSummary)) {
-                        SettingsSwitchItem(
-                            title = autoTestAfterConnectTitle,
-                            summary = autoTestAfterConnectSummary,
-                            checked = autoTestAfterConnect,
-                            onCheckedChange = { autoTestAfterConnect = it }
                         )
                     }
                     SearchableSetting(filter, R.string.title_pref_delay_test_url) {

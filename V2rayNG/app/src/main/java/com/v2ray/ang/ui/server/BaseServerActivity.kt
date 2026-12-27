@@ -255,6 +255,57 @@ abstract class BaseServerActivity : BaseComponentActivity() {
         }
     }
 
+    /** Per-profile Mux fields (VLESS/VMess editors only; ignored on xhttp). */
+    @Composable
+    protected fun CommonMuxFields(state: ServerUiState) {
+        val muxUsable = state.network != NetworkType.XHTTP.type
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FormSwitchRow(
+                title = stringResource(R.string.server_lab_mux_enabled),
+                checked = state.muxEnabled,
+                onCheckedChange = { state.muxEnabled = it },
+                enabled = muxUsable
+            )
+            if (state.muxEnabled) {
+                FormTextField(
+                    stringResource(R.string.server_lab_mux_max_inner_conns),
+                    state.muxMaxInnerConns,
+                    { state.muxMaxInnerConns = it },
+                    enabled = muxUsable,
+                    keyboardType = KeyboardType.Number
+                )
+                FormTextField(
+                    stringResource(R.string.server_lab_mux_max_reuse_times),
+                    state.muxMaxReuseTimes,
+                    { state.muxMaxReuseTimes = it },
+                    enabled = muxUsable,
+                    keyboardType = KeyboardType.Number
+                )
+                FormTextField(
+                    stringResource(R.string.server_lab_mux_xudp_max_inner_conns),
+                    state.muxXudpMaxInnerConns,
+                    { state.muxXudpMaxInnerConns = it },
+                    enabled = muxUsable,
+                    keyboardType = KeyboardType.Number
+                )
+                FormTextField(
+                    stringResource(R.string.server_lab_mux_xudp_max_reuse_times),
+                    state.muxXudpMaxReuseTimes,
+                    { state.muxXudpMaxReuseTimes = it },
+                    enabled = muxUsable,
+                    keyboardType = KeyboardType.Number
+                )
+                FormDropdownField(
+                    stringResource(R.string.server_lab_mux_xudp_proxy_udp443),
+                    state.muxXudpProxyUDP443,
+                    listOf("reject", "allow", "skip"),
+                    { state.muxXudpProxyUDP443 = it },
+                    enabled = muxUsable
+                )
+            }
+        }
+    }
+
     @Composable
     protected fun CommonStreamSecurityFields(
         state: ServerUiState,

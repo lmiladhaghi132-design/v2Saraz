@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.AppConfig.DEFAULT_PORT
 import com.v2ray.ang.AppConfig.REALITY
 import com.v2ray.ang.AppConfig.WIREGUARD_LOCAL_ADDRESS_V4
@@ -12,6 +13,7 @@ import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.nullIfBlank
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.util.JsonUtil
 
 class ServerUiState(
@@ -56,6 +58,12 @@ class ServerUiState(
     echConfigList: String = "",
     verifyPeerCertByName: String = "",
     pinnedCA256: String = "",
+    muxEnabled: Boolean = false,
+    muxMaxInnerConns: String = AppConfig.DEFAULT_MUX_MAX_INNER_CONNS,
+    muxXudpMaxInnerConns: String = AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS,
+    muxXudpProxyUDP443: String = "reject",
+    muxMaxReuseTimes: String = "",
+    muxXudpMaxReuseTimes: String = "",
     isFetchingCert: Boolean = false
 ) {
     var configType by mutableStateOf(configType)
@@ -99,6 +107,12 @@ class ServerUiState(
     var echConfigList by mutableStateOf(echConfigList)
     var verifyPeerCertByName by mutableStateOf(verifyPeerCertByName)
     var pinnedCA256 by mutableStateOf(pinnedCA256)
+    var muxEnabled by mutableStateOf(muxEnabled)
+    var muxMaxInnerConns by mutableStateOf(muxMaxInnerConns)
+    var muxXudpMaxInnerConns by mutableStateOf(muxXudpMaxInnerConns)
+    var muxXudpProxyUDP443 by mutableStateOf(muxXudpProxyUDP443)
+    var muxMaxReuseTimes by mutableStateOf(muxMaxReuseTimes)
+    var muxXudpMaxReuseTimes by mutableStateOf(muxXudpMaxReuseTimes)
     var isFetchingCert by mutableStateOf(isFetchingCert)
 
     fun toProfileItem(initialConfig: ProfileItem): ProfileItem {
@@ -159,7 +173,13 @@ class ServerUiState(
             mldsa65Verify = mldsa65Verify,
             echConfigList = echConfigList,
             verifyPeerCertByName = verifyPeerCertByName,
-            pinnedCA256 = pinnedCA256
+            pinnedCA256 = pinnedCA256,
+            muxEnabled = if (isVless || isVmess) muxEnabled else null,
+            muxMaxInnerConns = if (isVless || isVmess) muxMaxInnerConns.toIntOrNull() else null,
+            muxXudpMaxInnerConns = if (isVless || isVmess) muxXudpMaxInnerConns.toIntOrNull() else null,
+            muxXudpProxyUDP443 = if (isVless || isVmess) muxXudpProxyUDP443.nullIfBlank() else null,
+            muxMaxReuseTimes = if (isVless || isVmess) muxMaxReuseTimes.toIntOrNull() else null,
+            muxXudpMaxReuseTimes = if (isVless || isVmess) muxXudpMaxReuseTimes.toIntOrNull() else null
         )
     }
 
@@ -208,7 +228,32 @@ class ServerUiState(
                 mldsa65Verify = initialConfig.mldsa65Verify ?: "",
                 echConfigList = initialConfig.echConfigList ?: "",
                 verifyPeerCertByName = initialConfig.verifyPeerCertByName ?: "",
-                pinnedCA256 = initialConfig.pinnedCA256 ?: ""
+                pinnedCA256 = initialConfig.pinnedCA256 ?: "",
+                // Profiles saved before per-profile Mux (muxEnabled == null) show the
+                // legacy global Mux values they currently inherit at runtime, so the
+                // user can see and turn it off; saving writes an explicit value.
+                muxEnabled = initialConfig.muxEnabled
+                    ?: MmkvManager.decodeSettingsBool(AppConfig.PREF_MUX_ENABLED, false),
+                muxMaxInnerConns = initialConfig.muxMaxInnerConns?.toString()
+                    ?: if (initialConfig.muxEnabled == null) {
+                        MmkvManager.decodeSettingsString(
+                            AppConfig.PREF_MUX_CONCURRENCY,
+                            AppConfig.DEFAULT_MUX_MAX_INNER_CONNS
+                        ) ?: AppConfig.DEFAULT_MUX_MAX_INNER_CONNS
+                    } else AppConfig.DEFAULT_MUX_MAX_INNER_CONNS,
+                muxXudpMaxInnerConns = initialConfig.muxXudpMaxInnerConns?.toString()
+                    ?: if (initialConfig.muxEnabled == null) {
+                        MmkvManager.decodeSettingsString(
+                            AppConfig.PREF_MUX_XUDP_CONCURRENCY,
+                            AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS
+                        ) ?: AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS
+                    } else AppConfig.DEFAULT_MUX_XUDP_MAX_INNER_CONNS,
+                muxXudpProxyUDP443 = initialConfig.muxXudpProxyUDP443
+                    ?: if (initialConfig.muxEnabled == null) {
+                        MmkvManager.decodeSettingsString(AppConfig.PREF_MUX_XUDP_QUIC, "reject") ?: "reject"
+                    } else "reject",
+                muxMaxReuseTimes = initialConfig.muxMaxReuseTimes?.toString() ?: "",
+                muxXudpMaxReuseTimes = initialConfig.muxXudpMaxReuseTimes?.toString() ?: ""
             )
 
         fun from(

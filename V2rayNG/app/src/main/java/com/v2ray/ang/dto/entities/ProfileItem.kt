@@ -77,6 +77,16 @@ data class ProfileItem(
     var proxyChainProfiles: String? = null,
 
     var browserDialerMode: String? = null,
+
+    // Per-profile Mux (VLESS/VMess only). Null muxEnabled = profile saved before
+    // per-profile Mux existed; config generation then falls back to the legacy
+    // global Mux preferences so existing users do not silently lose Mux.
+    var muxEnabled: Boolean? = null,
+    var muxMaxInnerConns: Int? = null,
+    var muxXudpMaxInnerConns: Int? = null,
+    var muxXudpProxyUDP443: String? = null,
+    var muxMaxReuseTimes: Int? = null,
+    var muxXudpMaxReuseTimes: Int? = null,
 ) {
 
     companion object {
