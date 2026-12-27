@@ -1,5 +1,8 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -76,7 +79,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal val RowShape = RoundedCornerShape(22.dp)
-internal val RowHeight = 64.dp
+internal val RowHeight = 56.dp
 
 /**
  * Swipe feel, tuned on the emulator: the old values (24dp dead zone + 80% follow +
@@ -305,6 +308,18 @@ fun XrayServerRow(
     }
 
     val interaction = remember { MutableInteractionSource() }
+    // Selection: the tint fades and the bar grows from the middle with a soft spring.
+    val selection = animateFloatAsState(
+        if (isSelected) 1f else 0f,
+        if (reduced) snap() else spring(dampingRatio = 0.7f, stiffness = 380f),
+        label = "rowSelection",
+    )
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale = animateFloatAsState(
+        if (pressed && !reduced) 0.975f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "rowPress",
+    )
     // Unified list: only the outer corners of the whole container are rounded
     // (first row top, last row bottom); middle rows are plain rectangles so the
     // rows read as one surface instead of separate cards.
@@ -431,7 +446,10 @@ fun XrayServerRow(
                 )
                 // Background AFTER the offset so the card slides and reveals the actions behind it.
                 .background(pal.card, rowShape)
-                .then(if (isSelected) Modifier.background(pal.accent.copy(alpha = 0.08f), rowShape) else Modifier)
+                .drawBehind {
+                    val a = selection.value.coerceIn(0f, 1f)
+                    if (a > 0f) drawRect(pal.accent.copy(alpha = 0.08f * a))
+                }
                 .then(
                     when {
                         // No full accent border around the selected row: the soft
@@ -468,11 +486,15 @@ fun XrayServerRow(
                 // Color is the palette's active green: bright accent on dark,
                 // deeper green on light (navSelected), readable on the tint.
                 .then(
-                    if (isSelected) Modifier.drawBehind {
-                        val barWidth = 3.dp.toPx()
-                        val x = if (isRtl) size.width - barWidth / 2 else barWidth / 2
-                        drawLine(pal.navSelected, Offset(x, 0f), Offset(x, size.height), barWidth)
-                    } else Modifier
+                    Modifier.drawBehind {
+                        val grow = selection.value
+                        if (grow > 0.01f) {
+                            val barWidth = 3.dp.toPx()
+                            val x = if (isRtl) size.width - barWidth / 2 else barWidth / 2
+                            val half = size.height / 2 * grow.coerceAtMost(1f)
+                            drawLine(pal.navSelected, Offset(x, size.height / 2 - half), Offset(x, size.height / 2 + half), barWidth)
+                        }
+                    }
                 )
                 .then(
                     if (onLongClick != null) Modifier.combinedClickable(
@@ -495,6 +517,8 @@ fun XrayServerRow(
             val flagSize = if (narrow) dimens.serverRowNarrowFlagSize else dimens.serverFlagSize
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = RowHeight)
+                    // Only the content shrinks on press, so the shared list surface never shows gaps.
+                    .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
                     .padding(
                         horizontal = if (narrow) dimens.serverRowNarrowHorizontalPadding else 12.dp,
                         vertical = if (narrow) dimens.serverRowNarrowVerticalPadding else dimens.serverRowVerticalPadding,
@@ -566,7 +590,7 @@ fun XrayServerRow(
                 val dividerFadePx = with(density) { 48.dp.toPx() }
                 Box(
                     Modifier.fillMaxWidth()
-                        .padding(start = if (narrow) 52.dp else 76.dp, end = 12.dp)
+                        .padding(start = if (narrow) 52.dp else dimens.serverFlagSize + 24.dp, end = 12.dp)
                         .height(1.dp)
                         .graphicsLayer {
                             alpha = if (isSelected || nextIsSelected) 0f

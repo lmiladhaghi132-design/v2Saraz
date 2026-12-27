@@ -237,7 +237,7 @@ data class XrayDimens(
 private val NormalDimens = XrayDimens(
     headerHeight = 56.dp, headerButtonSize = 40.dp, headerTitleSize = 28.sp,
     filterRowHeight = 48.dp, filterRowGap = 12.dp, contentHorizontalPadding = 16.dp,
-    listGap = 8.dp, serverRowGap = 8.dp, serverRowVerticalPadding = 12.dp, serverFlagSize = 40.dp, navIconSize = 27.dp,
+    listGap = 8.dp, serverRowGap = 8.dp, serverRowVerticalPadding = 9.dp, serverFlagSize = 32.dp, navIconSize = 27.dp,
     heroPadding = 16.dp, heroCorner = 28.dp, heroHeaderHeight = 48.dp, heroRouteStripHeight = 44.dp,
     heroLabelRowHeight = 32.dp, heroServerRowHeight = 52.dp, heroStatsHeight = 60.dp,
     heroButtonHeight = 60.dp,
