@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.settings
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -128,7 +129,7 @@ fun AutoLiveLimitSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(max = available * 0.72f)
+                .heightIn(max = available * SHEET_MAX_HEIGHT_FRACTION)
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

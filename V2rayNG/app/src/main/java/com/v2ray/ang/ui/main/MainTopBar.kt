@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -67,7 +68,7 @@ fun MainTopBar(
     val screenHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     // Capped so a long sheet never fills the whole screen, matching the concept's 72vh cap.
     val availableSheetHeight = (screenHeightDp - statusBarHeight - navBarHeight - 20.dp).coerceAtLeast(0.dp)
-    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * SHEET_MAX_HEIGHT_FRACTION)
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val sheetContainerColor = if (isLight) Color.White.copy(alpha = 0.97f) else Color(0xFF1B1F27).copy(alpha = 0.97f)
     val sheetShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)

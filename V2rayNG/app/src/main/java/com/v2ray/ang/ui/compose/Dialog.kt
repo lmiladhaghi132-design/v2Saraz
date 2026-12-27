@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.compose
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -395,7 +396,7 @@ fun SelectListDialog(
         .coerceAtLeast(0.dp)
     // Start-side corners flat (left LTR / right RTL), like the server list
     // container, so the selected accent bar sits flush on that edge.
-    val groupShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+    val groupShape = RoundedCornerShape(24.dp)
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -407,7 +408,7 @@ fun SelectListDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = available * 0.78f)
+                .heightIn(max = available * SHEET_MAX_HEIGHT_FRACTION)
                 .padding(bottom = 20.dp)
         ) {
             title?.let { GlassSheetTitle(text = it, modifier = Modifier.padding(horizontal = 2.dp)) }

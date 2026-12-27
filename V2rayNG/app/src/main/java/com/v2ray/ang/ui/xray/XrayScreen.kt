@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.xray
 
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
@@ -349,7 +350,7 @@ fun XrayScreen(
     val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val availableSheetHeight = (windowHeightDp - safeTop - safeBottom - 20.dp).coerceAtLeast(0.dp)
-    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * SHEET_MAX_HEIGHT_FRACTION)
     // Glass tier ignores shape/colour; they only style the flat fallback sheet (API < 33), so use the palette.
     val sheetColor = glassSheetContainerColor()
     val sheetShape = GlassSheetShape
@@ -708,8 +709,8 @@ fun XrayScreen(
                 onAdd = { showAwgAdd = true },
                 onMore = {},
                 searchLabel = if (persian) "جستجو" else "Search",
-                title = "AmneziaWG",
-                titleVersion = AppConfig.AMNEZIAWG_CORE_VERSION,
+                title = "v2Saraz",
+                titleVersion = "AWG " + AppConfig.AMNEZIAWG_CORE_VERSION,
                 showMore = false,
             )
         }

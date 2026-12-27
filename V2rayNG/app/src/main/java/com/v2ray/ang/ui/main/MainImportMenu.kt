@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.annotation.DrawableRes
@@ -347,17 +348,38 @@ fun ConfigInfoSheet(
     val profile = data.profile
     val persian = isPersianLocale()
     fun t(en: String, fa: String) = if (persian) fa else en
+    // Same descriptor as the row subtitle, so casing matches everywhere:
+    // "VLESS / TCP / Reality", "Shadowsocks" (not SHADOWSOCKS / tcp / reality).
+    val protocol = remember(profile) { getProtocolDescription(profile) }
+    DetailsSheet(
+        title = profile.remarks,
+        rows = listOf(
+            t("Address", "آدرس") to (profile.server?.takeIf { it.isNotBlank() } ?: "\u2014"),
+            t("Port", "پورت") to (profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014"),
+            t("Protocol", "پروتکل") to protocol.ifBlank { "\u2014" },
+            t("Latency", "تأخیر") to data.testResult.trim().ifEmpty { "\u2014" },
+        ),
+        onDismiss = onDismiss, sheetState = sheetState, onEdit = onEdit,
+    )
+}
+
+/** Title, a card of label/value rows, Edit and Cancel. Shared by the Xray and AmneziaWG tabs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailsSheet(
+    title: String,
+    rows: List<Pair<String, String>>,
+    onDismiss: () -> Unit,
+    sheetState: SheetState,
+    onEdit: () -> Unit,
+) {
     val pal = glassPalette(LocalDarkTheme.current)
-    val latency = data.testResult.trim().ifEmpty { "\u2014" }
     val density = LocalDensity.current
     val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val safeBottom = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val availableSheetHeight = (windowHeightDp - safeTop - safeBottom - 20.dp).coerceAtLeast(0.dp)
-    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
-    // Same descriptor as the row subtitle, so casing matches everywhere:
-    // "VLESS / TCP / Reality", "Shadowsocks" (not SHADOWSOCKS / tcp / reality).
-    val protocol = remember(profile) { getProtocolDescription(profile) }
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * SHEET_MAX_HEIGHT_FRACTION)
 
     GlassSheet(
         onDismissRequest = onDismiss,
@@ -376,7 +398,7 @@ fun ConfigInfoSheet(
                 .padding(horizontal = 20.dp, vertical = 4.dp),
         ) {
             Text(
-                profile.remarks,
+                title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = pal.ink,
@@ -384,7 +406,7 @@ fun ConfigInfoSheet(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(10.dp))
-            val cardShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+            val cardShape = RoundedCornerShape(24.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -394,13 +416,10 @@ fun ConfigInfoSheet(
                     .border(1.dp, pal.hairline, cardShape)
                     .padding(horizontal = 16.dp)
             ) {
-                InfoRow(t("Address", "آدرس"), profile.server?.takeIf { it.isNotBlank() } ?: "\u2014")
-                InfoDivider()
-                InfoRow(t("Port", "پورت"), profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014")
-                InfoDivider()
-                InfoRow(t("Protocol", "پروتکل"), protocol.ifBlank { "\u2014" })
-                InfoDivider()
-                InfoRow(t("Latency", "تأخیر"), latency)
+                rows.forEachIndexed { index, (label, value) ->
+                    if (index > 0) InfoDivider()
+                    InfoRow(label, value)
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(

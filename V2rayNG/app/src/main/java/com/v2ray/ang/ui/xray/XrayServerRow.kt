@@ -308,13 +308,10 @@ fun XrayServerRow(
     // Unified list: only the outer corners of the whole container are rounded
     // (first row top, last row bottom); middle rows are plain rectangles so the
     // rows read as one surface instead of separate cards.
-    // Start-side corners are flat (left in LTR, right in RTL): the selected
-    // accent bar sits flush on that edge, and a rounded start corner clipped
-    // it and the tint. Only the end-side outer corners stay rounded.
     val rowShape = if (!unified) RowShape else RoundedCornerShape(
-        topStart = 0.dp,
+        topStart = if (isFirstInList) 22.dp else 0.dp,
         topEnd = if (isFirstInList) 22.dp else 0.dp,
-        bottomStart = 0.dp,
+        bottomStart = if (isLastInList) 22.dp else 0.dp,
         bottomEnd = if (isLastInList) 22.dp else 0.dp,
     )
     val indication = rememberGlassIndication(rowShape, dark, reduced)
@@ -449,10 +446,18 @@ fun XrayServerRow(
                             // swiping so its lines don't slide ugly over the tray.
                             val fade = 1f - (kotlin.math.abs(offsetX.value) / 48.dp.toPx()).coerceIn(0f, 1f)
                             val c = pal.hairline.copy(alpha = pal.hairline.alpha * fade)
-                            drawLine(c, Offset(sw / 2, 0f), Offset(sw / 2, size.height), sw)
-                            drawLine(c, Offset(size.width - sw / 2, 0f), Offset(size.width - sw / 2, size.height), sw)
-                            if (isFirstInList) drawLine(c, Offset(0f, sw / 2), Offset(size.width, sw / 2), sw)
-                            if (isLastInList) drawLine(c, Offset(0f, size.height - sw / 2), Offset(size.width, size.height - sw / 2), sw)
+                            // One rounded outline; edges that continue into a neighbour row
+                            // are pushed outside this row, where the row clip removes them.
+                            val r = 22.dp.toPx()
+                            val top = if (isFirstInList) sw / 2 else -r * 2
+                            val bottom = if (isLastInList) size.height - sw / 2 else size.height + r * 2
+                            drawRoundRect(
+                                c,
+                                topLeft = Offset(sw / 2, top),
+                                size = androidx.compose.ui.geometry.Size(size.width - sw, bottom - top),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(sw),
+                            )
                         }
                         else -> Modifier.border(1.dp, pal.hairline, rowShape)
                     }

@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.annotation.DrawableRes
@@ -54,7 +55,7 @@ import com.v2ray.ang.ui.glass.glassPalette
 
 /** Large top radius for the three-dots sheet (the shared GlassSheetShape is 26dp). */
 private val MoreSheetShape = RoundedCornerShape(topStart = 0.dp, topEnd = 32.dp)
-private val MoreCardShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+private val MoreCardShape = RoundedCornerShape(24.dp)
 
 /**
  * Three-dots actions as a glass bottom sheet:
@@ -90,7 +91,7 @@ fun MoreActionsSheet(
     val statusBarHeight = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
     val navBarHeight = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
     val availableSheetHeight = (windowHeightDp - statusBarHeight - navBarHeight - 20.dp).coerceAtLeast(0.dp)
-    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * 0.72f)
+    val maxSheetHeight = minOf(availableSheetHeight, availableSheetHeight * SHEET_MAX_HEIGHT_FRACTION)
 
     val dismissThen: (() -> Unit) -> Unit = { block -> onDismiss(); block() }
 

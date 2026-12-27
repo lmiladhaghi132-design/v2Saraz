@@ -294,9 +294,8 @@ fun GlassSheetGroup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val pal = currentGlassPalette()
-    // Start-side corners flat (left LTR / right RTL), end side rounded:
-    // same corner language as the server list container.
-    val shape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+    // All four corners rounded, like the server list container.
+    val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()

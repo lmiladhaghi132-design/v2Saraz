@@ -123,6 +123,9 @@ class GlassSheetHost {
  * does it fall back to the normal ModalBottomSheet; [sheetState], [shape], [containerColor],
  * [tonalElevation] and [dragHandle] only apply to that fallback.
  */
+/** One height rule for every sheet: wrap the content, up to this share of the usable window. */
+const val SHEET_MAX_HEIGHT_FRACTION = 0.75f
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassSheet(

@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.animation.core.LinearEasing
@@ -136,7 +137,7 @@ fun GroupSelectorBar(
     val maxSheetHeight = if (compact) {
         minOf(availableSheetHeight, (screenHeightDp * 0.62f - 74.dp).coerceAtLeast(0.dp))
     } else {
-        minOf(availableSheetHeight, availableSheetHeight * 0.72f)
+        minOf(availableSheetHeight, availableSheetHeight * SHEET_MAX_HEIGHT_FRACTION)
     }
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val sheetContainerColor = if (isLight) Color.White.copy(alpha = 0.97f) else Color(0xFF1B1F27).copy(alpha = 0.97f)
@@ -303,7 +304,7 @@ private fun GroupSelectorSheetContent(
         SheetScrollFadeBox(listState) {
         // Grouped card (24 dp radius, card fill + ink overlay + hairline, like
         // GlassSheetGroup) of chip rows split by hairline dividers.
-        val groupShape = RoundedCornerShape(topStart = 0.dp, bottomStart = 0.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+        val groupShape = RoundedCornerShape(24.dp)
         LazyColumn(
             state = listState,
             modifier = Modifier
