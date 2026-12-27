@@ -332,6 +332,20 @@ private fun HeaderSearchMorph(
 }
 
 
+/** Header title with an optional small muted version suffix (e.g. "AmneziaWG v3.1.5"). */
+@Composable
+private fun HeaderTitleWithVersion(title: String, version: String?, pal: GlassPalette, titleSize: androidx.compose.ui.unit.TextUnit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = pal.ink, fontSize = titleSize, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false)
+        if (version != null) {
+            Text(version, color = pal.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false,
+                modifier = Modifier.padding(start = 6.dp).offset(y = 3.dp))
+        }
+    }
+}
+
 /**
  * "v2Saraz" + search / add / more as 40dp glass circles. No hamburger (Menu lives in the bottom bar).
  * While searching, the title is replaced by a flat search field and the three buttons by one close button.
@@ -352,6 +366,8 @@ fun XrayHeader(
     searchLabel: String = "Search",
     /** Screen title shown when not searching ("v2Saraz" on the Xray tab). */
     title: String = "v2Saraz",
+    /** Small muted version text after the title (AmneziaWG core version). */
+    titleVersion: String? = null,
     /** false = no "More" button (tabs that have no extra actions, e.g. AmneziaWG). */
     showMore: Boolean = true,
     /** false = no "Add" button (Settings tab). */
@@ -382,7 +398,7 @@ fun XrayHeader(
                     val measurer = rememberTextMeasurer()
                     val titleWidth = with(LocalDensity.current) {
                         measurer.measure(
-                            text = title,
+                            text = if (titleVersion != null) "$title  $titleVersion" else title,
                             style = LocalTextStyle.current.merge(
                                 TextStyle(fontSize = dimens.headerTitleSize, fontWeight = FontWeight.Bold),
                             ),
@@ -390,14 +406,13 @@ fun XrayHeader(
                         ).size.width.toDp()
                     }
                     if (titleWidth <= maxWidth) {
-                        Text(title, color = pal.ink, fontSize = dimens.headerTitleSize, fontWeight = FontWeight.Bold,
-                            maxLines = 1, softWrap = false)
+                        HeaderTitleWithVersion(title, titleVersion, pal, dimens.headerTitleSize)
                     }
                 }
             } else {
-                Text(title, color = pal.ink, fontSize = dimens.headerTitleSize, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).headerTitleExit(progress, rtl, reduced))
+                Box(Modifier.weight(1f).headerTitleExit(progress, rtl, reduced)) {
+                    HeaderTitleWithVersion(title, titleVersion, pal, dimens.headerTitleSize)
+                }
             }
             if (loading) {
                 Box(Modifier.headerActionExit(progress, rtl, reduced)) {

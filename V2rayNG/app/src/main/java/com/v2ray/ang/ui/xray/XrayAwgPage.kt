@@ -287,7 +287,7 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, dark: Boolean, actions: 
 }
 
 /**
- * "+" sheet of the tab: New tunnel / Paste from clipboard / Import from file (.conf) / Scan QR code.
+ * "+" sheet of the tab: Import from file (.conf) / Paste from clipboard / New tunnel / Scan QR code.
  * Same shape, container colour and row component as the Xray tab's import sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -314,10 +314,10 @@ internal fun AwgAddSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     GlassSheetActionTile(
-                        painter = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
-                        label = if (persian) "تونل جدید" else "New tunnel",
+                        painter = painterResource(R.drawable.ic_lg_folder_open_24dp),
+                        label = if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onClick = { onDismiss(); actions.onNew() },
+                        onClick = { onDismiss(); actions.onImportFile() },
                     )
                     GlassSheetActionTile(
                         painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
@@ -329,9 +329,9 @@ internal fun AwgAddSheet(
                 Spacer(Modifier.height(12.dp))
                 GlassSheetGroup {
                     SheetMenuItem(
-                        R.drawable.ic_lg_folder_open_24dp,
-                        if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",
-                    ) { onDismiss(); actions.onImportFile() }
+                        R.drawable.ic_lg_add_circle_outline_24dp,
+                        if (persian) "تونل جدید" else "New tunnel",
+                    ) { onDismiss(); actions.onNew() }
                     GlassDivider()
                     SheetMenuItem(
                         R.drawable.ic_lg_qr_code_scanner_24dp,

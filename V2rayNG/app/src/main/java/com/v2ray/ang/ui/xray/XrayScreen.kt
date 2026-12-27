@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.glass.glassClickable
@@ -708,6 +709,7 @@ fun XrayScreen(
                 onMore = {},
                 searchLabel = if (persian) "جستجو" else "Search",
                 title = "AmneziaWG",
+                titleVersion = AppConfig.AMNEZIAWG_CORE_VERSION,
                 showMore = false,
             )
         }

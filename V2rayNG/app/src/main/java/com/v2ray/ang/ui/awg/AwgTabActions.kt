@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.awg
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,13 +54,40 @@ class AwgTabActions(
     val onPageActive: (Boolean) -> Unit,
 )
 
-/** Parses a .conf text; toasts and returns null when it is not a valid tunnel config. */
-fun parseAwgConf(context: Context, text: String): AwgTunnelProfile? {
-    val profile = AwgConfFmt.fromConf(text)
+/**
+ * Parses a .conf text; toasts and returns null when it is not a valid tunnel config.
+ * [name] is the tunnel name to use (the file name on file import); blank lets
+ * [AwgConfFmt] fall back to the endpoint host. The name is made unique against
+ * the stored tunnels ("WARP4005445", then "WARP4005445 (2)", ...) so repeated
+ * imports stay tellable apart.
+ */
+fun parseAwgConf(context: Context, text: String, name: String = ""): AwgTunnelProfile? {
+    val profile = AwgConfFmt.fromConf(text, name)
     if (profile == null) {
         context.toastError(R.string.toast_config_file_invalid)
+        return null
     }
-    return profile
+    return profile.copy(name = uniqueAwgName(profile.name))
+}
+
+private fun uniqueAwgName(base: String): String {
+    val taken = AwgTunnelManager.list().map { it.name }.toSet()
+    if (base !in taken) return base
+    var n = 2
+    while ("$base ($n)" in taken) n++
+    return "$base ($n)"
+}
+
+/** Tunnel name for a picked .conf file: its display name without the extension. */
+fun awgImportNameFromUri(context: Context, uri: Uri): String {
+    val displayName = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+    return displayName.substringAfterLast('/')
+        .removeSuffix(".conf").removeSuffix(".CONF").removeSuffix(".txt")
+        .trim()
 }
 
 /** Stores [profile], optionally adding client-side WireGuard obfuscation first. */
@@ -69,8 +98,8 @@ fun saveAwgProfile(context: Context, profile: AwgTunnelProfile, obfuscate: Boole
 }
 
 /** Parses a .conf text and stores it as a tunnel. Shared by the standalone activity and the tab. */
-fun importAwgConf(context: Context, text: String, obfuscate: Boolean = false) {
-    val profile = parseAwgConf(context, text) ?: return
+fun importAwgConf(context: Context, text: String, obfuscate: Boolean = false, name: String = "") {
+    val profile = parseAwgConf(context, text, name) ?: return
     saveAwgProfile(context, profile, obfuscate)
 }
 

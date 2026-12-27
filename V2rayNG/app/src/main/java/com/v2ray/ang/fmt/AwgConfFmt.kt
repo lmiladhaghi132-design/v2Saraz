@@ -93,7 +93,15 @@ object AwgConfFmt {
         val (host, port) = splitEndpoint(endpointRaw)
 
         return AwgTunnelProfile(
-            name = name.ifBlank { "Imported ${System.currentTimeMillis()}" },
+            // No explicit name (clipboard/QR import): the endpoint host is the
+            // most recognisable label; fall back to protocol + date. File
+            // imports pass the file name in, so they never land here.
+            name = name.ifBlank {
+                host.removeSurrounding("[", "]").ifBlank {
+                    val protocol = if (iface.keys.any { it in AWG_KEYS }) "AmneziaWG" else "WireGuard"
+                    "$protocol ${java.time.LocalDate.now()}"
+                }
+            },
             privateKey = privateKey,
             address = iface["address"].orEmpty(),
             dns = iface["dns"].orEmpty(),
@@ -156,6 +164,8 @@ object AwgConfFmt {
             junkPacketMaxSize = DEFAULT_JUNK_PACKET_MAX_SIZE,
         )
     }
+
+    private val AWG_KEYS = setOf("jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4")
 
     const val DEFAULT_JUNK_PACKET_COUNT = 4
     const val DEFAULT_JUNK_PACKET_MIN_SIZE = 40

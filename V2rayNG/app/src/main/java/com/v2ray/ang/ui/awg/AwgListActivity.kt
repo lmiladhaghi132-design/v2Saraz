@@ -101,8 +101,8 @@ class AwgListActivity : HelperBaseComponentActivity() {
     @Composable
     override fun ScreenContent() {
         var pendingImport by remember { mutableStateOf<AwgTunnelProfile?>(null) }
-        fun importConf(text: String) {
-            val profile = parseAwgConf(this, text) ?: return
+        fun importConf(text: String, name: String = "") {
+            val profile = parseAwgConf(this, text, name) ?: return
             if (profile.isAmneziaWg()) {
                 saveAwgProfile(this, profile)
             } else {
@@ -119,7 +119,7 @@ class AwgListActivity : HelperBaseComponentActivity() {
                         uri ?: return@launchFileChooser
                         runCatching {
                             contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        }.getOrNull()?.let { text -> importConf(text) }
+                        }.getOrNull()?.let { text -> importConf(text, awgImportNameFromUri(this, uri)) }
                     }
                 },
                 onImportQr = {
@@ -225,9 +225,9 @@ private fun AwgListScreen(
             GlassSheetBody(title = t("Add tunnel", "افزودن تونل")) {
                 GlassSheetGroup {
                     GlassSheetItem(
-                        title = t("New tunnel", "تونل جدید"),
-                        icon = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
-                        onClick = { addMenuOpen = false; onAdd() }
+                        title = t("Import from file (.conf)", "وارد کردن از فایل (.conf)"),
+                        icon = painterResource(R.drawable.ic_lg_folder_open_24dp),
+                        onClick = { addMenuOpen = false; onImportFile() }
                     )
                     GlassDivider()
                     GlassSheetItem(
@@ -237,9 +237,9 @@ private fun AwgListScreen(
                     )
                     GlassDivider()
                     GlassSheetItem(
-                        title = t("Import from file (.conf)", "وارد کردن از فایل (.conf)"),
-                        icon = painterResource(R.drawable.ic_lg_folder_open_24dp),
-                        onClick = { addMenuOpen = false; onImportFile() }
+                        title = t("New tunnel", "تونل جدید"),
+                        icon = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
+                        onClick = { addMenuOpen = false; onAdd() }
                     )
                     GlassDivider()
                     GlassSheetItem(

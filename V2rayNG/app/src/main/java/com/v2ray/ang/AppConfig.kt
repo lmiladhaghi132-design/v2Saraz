@@ -7,6 +7,10 @@ object AppConfig {
     const val ANG_PACKAGE = BuildConfig.APPLICATION_ID
     const val TAG = BuildConfig.APPLICATION_ID
 
+    /** AmneziaWG core version, shown next to the AmneziaWG tab title. Keep in
+     *  sync with the amneziawg-android pin in .github/workflows/build.yml. */
+    const val AMNEZIAWG_CORE_VERSION = "v3.1.5"
+
     /** Directory names used in the app's file system. */
     const val DIR_ASSETS = "assets"
 

@@ -33,6 +33,7 @@ import com.v2ray.ang.ui.backup.BackupActivity
 import com.v2ray.ang.ui.awg.AwgEditActivity
 import com.v2ray.ang.ui.awg.AwgTabActions
 import com.v2ray.ang.ui.awg.AwgImportObfuscationDialog
+import com.v2ray.ang.ui.awg.awgImportNameFromUri
 import com.v2ray.ang.ui.awg.parseAwgConf
 import com.v2ray.ang.ui.awg.saveAwgProfile
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
@@ -126,8 +127,8 @@ class MainActivity : HelperBaseComponentActivity() {
     /** Plain WireGuard profile waiting on the obfuscation choice before import. */
     private var pendingAwgImport by mutableStateOf<AwgTunnelProfile?>(null)
 
-    private fun handleAwgImport(text: String) {
-        val profile = parseAwgConf(this, text) ?: return
+    private fun handleAwgImport(text: String, name: String = "") {
+        val profile = parseAwgConf(this, text, name) ?: return
         if (profile.isAmneziaWg()) {
             // Already obfuscated: import as-is, never overwrite its parameters.
             saveAwgProfile(this, profile)
@@ -148,7 +149,7 @@ class MainActivity : HelperBaseComponentActivity() {
                 uri ?: return@launchFileChooser
                 runCatching {
                     contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()?.let { text -> handleAwgImport(text) }
+                }.getOrNull()?.let { text -> handleAwgImport(text, awgImportNameFromUri(this, uri)) }
             }
         },
         onImportQr = {
