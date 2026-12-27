@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -784,15 +785,37 @@ fun XrayScreen(
                 // jumps instead of animating.
                 val scrollToTop: () -> Unit = {
                     val groupId = currentGroup?.id
-                    if (groupId != null) scrollTopJob = scope.launch {
+                    if (groupId != null) {
+                        scrollTopJob?.cancel()
+                        scrollTopJob = scope.launch {
+                        // Short distance: animateScrollToItem ESTIMATES the distance from the
+                        // average item size, but item 0 is the huge hero card (~5x a row), so
+                        // from a short scroll it overshot and the page visibly jumped. When
+                        // the hero is still (partly) visible, scroll by the EXACT pixel
+                        // distance instead; far away the estimate is fine and faster.
                         if (effectiveDoubleColumn) {
                             val state = lazyGridStates[groupId] ?: return@launch
-                            if (reducedMotion) state.scrollToItem(0)
-                            else state.animateScrollToItem(0)
+                            val hero = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                            when {
+                                reducedMotion -> state.scrollToItem(0)
+                                hero != null -> state.animateScrollBy(
+                                    (hero.offset.y - state.layoutInfo.viewportStartOffset).toFloat(),
+                                    tween(320, easing = LinearOutSlowInEasing),
+                                )
+                                else -> state.animateScrollToItem(0)
+                            }
                         } else {
                             val state = lazyListStates[groupId] ?: return@launch
-                            if (reducedMotion) state.scrollToItem(0)
-                            else state.animateScrollToItem(0)
+                            val hero = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                            when {
+                                reducedMotion -> state.scrollToItem(0)
+                                hero != null -> state.animateScrollBy(
+                                    (hero.offset - state.layoutInfo.viewportStartOffset).toFloat(),
+                                    tween(320, easing = LinearOutSlowInEasing),
+                                )
+                                else -> state.animateScrollToItem(0)
+                            }
+                        }
                         }
                     }
                 }

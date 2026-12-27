@@ -1,4 +1,6 @@
 package com.v2ray.ang.ui.compose
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -38,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -506,13 +509,20 @@ fun SelectListDialog(
                                     }
                                 }
                             }
-                            // No divider above/below the selected row.
-                            if (index < options.lastIndex && !isSelected && index + 1 != selectedIndex) {
+                            // Divider always laid out (1dp reserved, no shift);
+                            // it fades out next to the selected row.
+                            if (index < options.lastIndex) {
+                                val dividerAlpha by animateFloatAsState(
+                                    targetValue = if (isSelected || index + 1 == selectedIndex) 0f else 1f,
+                                    animationSpec = tween(160),
+                                    label = "sheetDividerFade",
+                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(start = 18.dp)
                                         .height(1.dp)
+                                        .graphicsLayer { alpha = dividerAlpha }
                                         .background(pal.hairline)
                                 )
                             }

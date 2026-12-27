@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.getValue
@@ -171,6 +170,8 @@ internal fun XrayServerPage(
             isLastInList = unifiedIndex >= 0 && unifiedIndex == servers.lastIndex,
             nextIsSelected = unifiedIndex >= 0 &&
                 servers.getOrNull(unifiedIndex + 1)?.guid == selectedGuid,
+            nextIsSwiping = unifiedIndex >= 0 &&
+                servers.getOrNull(unifiedIndex + 1)?.guid == openSwipeGuid,
         )
     }
 
@@ -308,11 +309,20 @@ internal fun XrayServerPage(
         // Mini connect bar: report once the hero's connect button has scrolled off the top
         // (less than ~76dp of the hero remains), not only when the whole card is gone.
         val gridDensity = LocalDensity.current
-        val gridHeroOff by remember(gridState, gridDensity) {
-            derivedStateOf {
+        // Hysteresis: show under 56dp of hero left, hide over 96dp, so the
+        // floating buttons never flicker-toggle at one threshold mid-scroll.
+        var gridHeroOff by remember(groupId) { mutableStateOf(false) }
+        LaunchedEffect(gridState, gridDensity) {
+            snapshotFlow {
                 val heroItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
-                if (heroItem == null) gridState.firstVisibleItemIndex > 0
-                else heroItem.offset.y + heroItem.size.height < with(gridDensity) { 76.dp.roundToPx() }
+                if (heroItem == null) null else heroItem.offset.y + heroItem.size.height
+            }.collect { remaining ->
+                gridHeroOff = when {
+                    remaining == null -> gridState.firstVisibleItemIndex > 0
+                    remaining < with(gridDensity) { 56.dp.roundToPx() } -> true
+                    remaining > with(gridDensity) { 96.dp.roundToPx() } -> false
+                    else -> gridHeroOff
+                }
             }
         }
         LaunchedEffect(groupId, gridHeroOff) { onHeroOffScreen(groupId, gridHeroOff) }
@@ -378,11 +388,18 @@ internal fun XrayServerPage(
         // Mini connect bar: report once the hero's connect button has scrolled off the top
         // (less than ~76dp of the hero remains), not only when the whole card is gone.
         val listDensity = LocalDensity.current
-        val listHeroOff by remember(listState, listDensity) {
-            derivedStateOf {
+        var listHeroOff by remember(groupId) { mutableStateOf(false) }
+        LaunchedEffect(listState, listDensity) {
+            snapshotFlow {
                 val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
-                if (heroItem == null) listState.firstVisibleItemIndex > 0
-                else heroItem.offset + heroItem.size < with(listDensity) { 76.dp.roundToPx() }
+                if (heroItem == null) null else heroItem.offset + heroItem.size
+            }.collect { remaining ->
+                listHeroOff = when {
+                    remaining == null -> listState.firstVisibleItemIndex > 0
+                    remaining < with(listDensity) { 56.dp.roundToPx() } -> true
+                    remaining > with(listDensity) { 96.dp.roundToPx() } -> false
+                    else -> listHeroOff
+                }
             }
         }
         LaunchedEffect(groupId, listHeroOff) { onHeroOffScreen(groupId, listHeroOff) }

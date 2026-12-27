@@ -2,6 +2,8 @@ package com.v2ray.ang.ui.xray
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -268,6 +270,7 @@ fun XrayServerRow(
     isLastInList: Boolean = false,
     /** Next row is selected: hide this row's divider so no line touches the selected tint. */
     nextIsSelected: Boolean = false,
+    nextIsSwiping: Boolean = false,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -439,7 +442,10 @@ fun XrayServerRow(
                         // there is no per-row card border or double line.
                         unified -> Modifier.drawBehind {
                             val sw = 1.dp.toPx()
-                            val c = pal.hairline
+                            // Fade the container outline out while this row is
+                            // swiping so its lines don't slide ugly over the tray.
+                            val fade = 1f - (kotlin.math.abs(offsetX.value) / 48.dp.toPx()).coerceIn(0f, 1f)
+                            val c = pal.hairline.copy(alpha = pal.hairline.alpha * fade)
                             drawLine(c, Offset(sw / 2, 0f), Offset(sw / 2, size.height), sw)
                             drawLine(c, Offset(size.width - sw / 2, 0f), Offset(size.width - sw / 2, size.height), sw)
                             if (isFirstInList) drawLine(c, Offset(0f, sw / 2), Offset(size.width, sw / 2), sw)
@@ -523,13 +529,23 @@ fun XrayServerRow(
             }
             // Hairline divider between unified rows (inset past the tile, RTL-aware
             // via start padding); the last row closes the container instead.
-            // No divider above or below the selected row: lines touching the
-            // green tint looked broken, especially mid-swipe.
-            if (unified && !isLastInList && !isSelected && !nextIsSelected) {
+            // The divider is ALWAYS laid out (its 1dp is reserved, so rows never
+            // shift by a pixel) and simply fades out next to the selected row or
+            // while this/next row is swiping, where lines touching the green tint
+            // or sliding over the tray looked broken.
+            if (unified && !isLastInList) {
+                val dividerAlpha by animateFloatAsState(
+                    targetValue = if (isSelected || nextIsSelected || nextIsSwiping ||
+                        offsetX.value != 0f
+                    ) 0f else 1f,
+                    animationSpec = tween(160),
+                    label = "dividerFade",
+                )
                 Box(
                     Modifier.fillMaxWidth()
                         .padding(start = if (narrow) 52.dp else 76.dp, end = 12.dp)
                         .height(1.dp)
+                        .graphicsLayer { alpha = dividerAlpha }
                         .background(pal.hairline)
                 )
             }

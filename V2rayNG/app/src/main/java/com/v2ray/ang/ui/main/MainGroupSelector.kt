@@ -4,6 +4,7 @@ import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -348,17 +349,24 @@ private fun GroupSelectorSheetContent(
                             info = subscriptionInfoByGroup[group.id],
                             onClick = { onSelect(group.id) }
                         )
-                        // No divider above/below the selected subscription.
-                        if (index < working.lastIndex && !isDragging &&
-                            group.id != selectedGroupId &&
-                            working.getOrNull(index + 1)?.id != selectedGroupId
-                        ) {
+                        // Divider fades out next to the selected subscription
+                        // (overlay, so it never shifts rows either way).
+                        if (index < working.lastIndex) {
+                            val dividerAlpha by animateFloatAsState(
+                                targetValue = if (isDragging ||
+                                    group.id == selectedGroupId ||
+                                    working.getOrNull(index + 1)?.id == selectedGroupId
+                                ) 0f else 1f,
+                                animationSpec = tween(160),
+                                label = "groupDividerFade",
+                            )
                             Box(
                                 Modifier
                                     .align(Alignment.BottomStart)
                                     .fillMaxWidth()
                                     .padding(start = 68.dp)
                                     .height(1.dp)
+                                    .graphicsLayer { alpha = dividerAlpha }
                                     .background(pal.hairline)
                             )
                         }
