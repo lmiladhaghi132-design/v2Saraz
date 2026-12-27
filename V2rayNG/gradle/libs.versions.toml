@@ -23,6 +23,10 @@ reorderable = "3.1.0"
 haze = "1.7.3" # <--- اضافه شد
 
 [libraries]
+# Required by amneziawg-android :tunnel module (its own catalog aliases)
+androidx-annotation = { module = "androidx.annotation:annotation", version = "1.7.1" }
+androidx-collection = { module = "androidx.collection:collection", version = "1.4.0" }
+jsr305 = { module = "com.google.code.findbugs:jsr305", version = "3.0.2" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 gradle-license-plugin = { module = "com.jaredsburrows:gradle-license-plugin", version.ref = "gradleLicensePlugin" }

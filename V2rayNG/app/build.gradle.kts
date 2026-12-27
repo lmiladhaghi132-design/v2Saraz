@@ -221,7 +221,7 @@ dependencies {
     implementation(project(":prismal"))
 
     // AmneziaWG / WireGuard standalone tunnel
-    implementation(files("../libs/amwg/amwg-tunnel-debug.aar"))
+    implementation(project(":amwg-tunnel"))
 
     // Testing Libraries
     testImplementation(libs.junit)
