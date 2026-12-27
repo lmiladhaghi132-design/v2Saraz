@@ -10,6 +10,26 @@ if [[ ! -d $NDK_HOME ]]; then
   echo "Android NDK: NDK_HOME not found. please set env \$NDK_HOME"
   exit 1
 fi
+# Core pin: hev-socks5-tunnel 2.21.0 (74a76b9), up from the gitlink's
+# 64cc609 (2.16.0). The gitlink itself cannot be moved from here, and CI
+# builds hev from this submodule, so check out the pinned release tag from
+# the public upstream before building. In CI a failed pin is fatal (never
+# silently ship the old core); locally it only warns, so offline builds
+# still work with whatever checkout is present.
+HEV_PIN="2.21.0"
+if [[ -d "$__dir/hev-socks5-tunnel/.git" || -f "$__dir/hev-socks5-tunnel/.git" ]]; then
+  if git -C "$__dir/hev-socks5-tunnel" fetch --tags --force \
+      && git -C "$__dir/hev-socks5-tunnel" checkout "$HEV_PIN" \
+      && git -C "$__dir/hev-socks5-tunnel" submodule update --init --recursive; then
+    echo "hev-socks5-tunnel pinned to $HEV_PIN"
+  elif [[ "${CI:-}" == "true" ]]; then
+    echo "ERROR: failed to pin hev-socks5-tunnel to $HEV_PIN" >&2
+    exit 1
+  else
+    echo "WARNING: could not pin hev-socks5-tunnel to $HEV_PIN; using existing checkout" >&2
+  fi
+fi
+
 TMPDIR=$(mktemp -d)
 clear_tmp () {
   rm -rf $TMPDIR
