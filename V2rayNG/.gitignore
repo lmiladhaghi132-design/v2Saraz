@@ -18,7 +18,7 @@ keystore.properties
 signing.properties
 .env
 
-# Build artifacts and archives (needed .aar files in app/libs and libs/amwg stay tracked)
+# Build artifacts and archives
 *.apk
 *.aab
 *.rar

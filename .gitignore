@@ -82,6 +82,4 @@ keystore.properties
 .env
 autoengine-tests-backup/
 
-# AmneziaWG tunnel AAR is a required prebuilt dependency, keep it tracked
-!V2rayNG/libs/amwg/*.aar
 
