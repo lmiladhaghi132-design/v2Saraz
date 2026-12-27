@@ -20,6 +20,7 @@
     <string name="toast_services_stop">Stop Services</string>
     <string name="toast_services_success">Start Services Success</string>
     <string name="toast_services_failure">Start Services Failure</string>
+    <string name="toast_auto_all_core_rejected">Auto: every server was rejected by the core</string>
 
     <!--ServerActivity-->
     <string name="title_server">Config</string>

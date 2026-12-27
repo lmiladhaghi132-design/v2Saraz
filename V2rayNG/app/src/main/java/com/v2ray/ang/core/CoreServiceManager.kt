@@ -292,59 +292,106 @@ object CoreServiceManager {
         var content = result.content
         var started = false
         var liveInfo: AutoRuntime.LiveInfo? = null
+        // Members still in the generated config. The core has no offline
+        // validate API and one build-invalid outbound fails the whole start,
+        // so Auto applies one general rule: whichever member the core itself
+        // rejects (its error names the outbound tag) is dropped from the pool,
+        // remembered in AutoGroupManager's core-rejected cache, pruned from
+        // this config, and the start is retried. No per-problem rules, no
+        // network traffic, stored configs untouched.
+        val liveGuids = autoInfo?.liveGuids.orEmpty().toMutableList()
+        var coreRejectedThisStart = 0
 
-        if (autoInfo != null) {
-            repeat(3) { attempt ->
-                if (started) return@repeat
-                val apiPort = Utils.findRandomFreePort()
-                val sharedProbePort = Utils.findRandomFreePort()
-                val probePorts = autoInfo.liveGuids.associateWith { sharedProbePort }
-                val injected = AutoApiConfig.inject(content, apiPort, probePorts)
-                if (injected == null) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config injection failed on attempt ${attempt + 1}")
-                    return@repeat
+        // Returns true when [e] named a live member that has now been pruned,
+        // so the caller should retry the start without it.
+        fun pruneCoreRejected(e: Exception): Boolean {
+            if (autoInfo == null) return false
+            val badGuid = AutoGroupManager.rejectedGuidFromError(e.message, liveGuids) ?: return false
+            val pruned = AutoApiConfig.pruneMember(content, AutoGroupManager.memberTag(badGuid)) ?: return false
+            AutoGroupManager.markCoreRejected(badGuid, e.message)
+            liveGuids.remove(badGuid)
+            content = pruned
+            coreRejectedThisStart++
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto dropped core-rejected member $badGuid, ${liveGuids.size} left")
+            return true
+        }
+
+        while (!started) {
+            if (autoInfo != null && liveGuids.isNotEmpty()) {
+                var prunedInInject = false
+                repeat(3) { attempt ->
+                    if (started || prunedInInject) return@repeat
+                    val apiPort = Utils.findRandomFreePort()
+                    val sharedProbePort = Utils.findRandomFreePort()
+                    val probePorts = liveGuids.associateWith { sharedProbePort }
+                    val injected = AutoApiConfig.inject(content, apiPort, probePorts)
+                    if (injected == null) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config injection failed on attempt ${attempt + 1}")
+                        return@repeat
+                    }
+                    try {
+                        // Deterministic default: until RoutingService overrides it (or if it never can),
+                        // new connections go to the node in use, never `random` over the whole pool.
+                        val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in liveGuids } ?: liveGuids.first()
+                        val startContent = AutoApiConfig.pinBalancer(injected.content, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
+                            ?: injected.content
+                        coreController.startLoop(startContent, tunFd)
+                        started = isRunning()
+                        if (started) {
+                            liveInfo = AutoRuntime.LiveInfo(apiPort, liveGuids.toList(), autoInfo.balancerTag, probePorts, injected.probeAuth)
+                        }
+                    } catch (e: Exception) {
+                        LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config start failed on attempt ${attempt + 1}: ${e.message}")
+                        runCatching { if (isRunning()) coreController.stopLoop() }
+                        if (pruneCoreRejected(e)) prunedInInject = true
+                    }
+                }
+                if (prunedInInject) {
+                    if (liveGuids.isEmpty()) error(service.getString(R.string.toast_auto_all_core_rejected))
+                    continue
+                }
+            }
+
+            if (!started) {
+                var plainContent = content
+                if (autoInfo != null && liveGuids.isNotEmpty()) {
+                    // Without live control a `random` balancer would scatter new connections over
+                    // every server (exit IP changes constantly). Pin it to the best-first member.
+                    val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in liveGuids } ?: liveGuids.first()
+                    AutoApiConfig.pinBalancer(plainContent, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
+                        ?.let { plainContent = it }
                 }
                 try {
-                    // Deterministic default: until RoutingService overrides it (or if it never can),
-                    // new connections go to the node in use, never `random` over the whole pool.
-                    val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in autoInfo.liveGuids } ?: autoInfo.liveGuids.first()
-                    val startContent = AutoApiConfig.pinBalancer(injected.content, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
-                        ?: injected.content
-                    coreController.startLoop(startContent, tunFd)
-                    started = isRunning()
-                    if (started) {
-                        liveInfo = AutoRuntime.LiveInfo(apiPort, autoInfo.liveGuids, autoInfo.balancerTag, probePorts, injected.probeAuth)
-                    }
+                    coreController.startLoop(plainContent, tunFd)
                 } catch (e: Exception) {
-                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live-config start failed on attempt ${attempt + 1}: ${e.message}")
                     runCatching { if (isRunning()) coreController.stopLoop() }
+                    if (!pruneCoreRejected(e)) throw e
+                    if (liveGuids.isEmpty()) error(service.getString(R.string.toast_auto_all_core_rejected))
+                    continue
+                }
+                started = isRunning()
+                if (started && autoInfo != null) {
+                    // Safe degradation: Auto remains observational/passive until the next real Core
+                    // restart produces a working RoutingService. No isolated health Core is created.
+                    liveInfo = AutoRuntime.LiveInfo(0, liveGuids.toList(), autoInfo.balancerTag, emptyMap(), emptyMap())
+                    LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live control unavailable; started plain Core without probe endpoints")
+                }
+                if (!started && autoInfo == null) break
+                if (!started) {
+                    // Core reported no error but is not running; do not spin.
+                    break
                 }
             }
         }
-
-        if (!started) {
-            content = result.content
-            if (autoInfo != null && autoInfo.liveGuids.isNotEmpty()) {
-                // Without live control a `random` balancer would scatter new connections over
-                // every server (exit IP changes constantly). Pin it to the best-first member.
-                val pinMember = AutoRuntime.currentBestGuid()?.takeIf { it in autoInfo.liveGuids } ?: autoInfo.liveGuids.first()
-                AutoApiConfig.pinBalancer(content, autoInfo.balancerTag, AutoGroupManager.memberTag(pinMember))
-                    ?.let { content = it }
-            }
-            coreController.startLoop(content, tunFd)
-            if (autoInfo != null) {
-                // Safe degradation: Auto remains observational/passive until the next real Core
-                // restart produces a working RoutingService. No isolated health Core is created.
-                liveInfo = AutoRuntime.LiveInfo(0, autoInfo.liveGuids, autoInfo.balancerTag, emptyMap(), emptyMap())
-                LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto live control unavailable; started plain Core without probe endpoints")
-            }
+        if (coreRejectedThisStart > 0) {
+            LogUtil.w(AppConfig.TAG, "StartCore-Manager: Auto started after dropping $coreRejectedThisStart core-rejected member(s); total cached=${AutoGroupManager.coreRejectedCount()}")
         }
 
         if (!isRunning()) {
             error("Core failed to start")
         }
         if (autoGroup) {
-            LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: core up reload=$isReload apiPort=${liveInfo?.apiPort} autoInfo=${autoInfo != null} members=${autoInfo?.liveGuids?.size}")
+            LogUtil.w(AppConfig.TAG, "Auto[${AutoRuntime.BUILD}]: core up reload=$isReload apiPort=${liveInfo?.apiPort} autoInfo=${autoInfo != null} members=${liveGuids.size}")
         }
 
         if (browserDialer != null) {
@@ -381,7 +428,7 @@ object CoreServiceManager {
             AutoRuntime.onCoreStarted(
                 service, guid,
                 liveInfo ?: AutoRuntime.LiveInfo(
-                    0, autoInfo?.liveGuids.orEmpty(), autoInfo?.balancerTag ?: AppConfig.TAG_BALANCER,
+                    0, liveGuids.toList(), autoInfo?.balancerTag ?: AppConfig.TAG_BALANCER,
                     emptyMap(), emptyMap(),
                 ),
             ) { label -> NotificationManager.updateAutoStatus(label) }

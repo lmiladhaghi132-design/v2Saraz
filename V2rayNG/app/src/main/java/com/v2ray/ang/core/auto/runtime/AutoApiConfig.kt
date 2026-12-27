@@ -107,6 +107,66 @@ object AutoApiConfig {
      * constantly, so the balancer is pinned to one deterministic member instead.
      * Returns null if the config could not be rewritten (caller keeps the original).
      */
+    /**
+     * Removes one Auto member outbound (and every reference to its tag) from a
+     * generated config, so Auto can retry the start without the node the core
+     * just rejected. Returns null when the JSON cannot be parsed or the member
+     * is not present.
+     */
+    fun pruneMember(configJson: String, memberTag: String): String? = try {
+        val root = JsonParser.parseString(configJson).asJsonObject
+        var removed = false
+        root.getAsJsonArray("outbounds")?.let { outbounds ->
+            val kept = JsonArray()
+            for (el in outbounds) {
+                val tag = el.takeIf { it.isJsonObject }?.asJsonObject?.get("tag")
+                    ?.takeIf { it.isJsonPrimitive }?.asString
+                if (tag == memberTag) removed = true else kept.add(el)
+            }
+            root.add("outbounds", kept)
+        }
+        if (!removed) {
+            null
+        } else {
+            root.getAsJsonObject("routing")?.let { routing ->
+                routing.getAsJsonArray("balancers")?.forEach { b ->
+                    val obj = b.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                    obj.getAsJsonArray("selector")?.let { selector ->
+                        val kept = JsonArray()
+                        for (el in selector) {
+                            if (!(el.isJsonPrimitive && el.asString == memberTag)) kept.add(el)
+                        }
+                        obj.add("selector", kept)
+                    }
+                    if (obj.get("fallbackTag")?.takeIf { it.isJsonPrimitive }?.asString == memberTag) {
+                        obj.remove("fallbackTag")
+                    }
+                }
+                routing.getAsJsonArray("rules")?.let { rules ->
+                    val kept = JsonArray()
+                    for (el in rules) {
+                        val obj = el.takeIf { it.isJsonObject }?.asJsonObject
+                        val outTag = obj?.get("outboundTag")?.takeIf { it.isJsonPrimitive }?.asString
+                        if (outTag != memberTag) kept.add(el)
+                    }
+                    routing.add("rules", kept)
+                }
+            }
+            for (key in listOf("observatory", "burstObservatory")) {
+                root.getAsJsonObject(key)?.getAsJsonArray("subjectSelector")?.let { selector ->
+                    val kept = JsonArray()
+                    for (el in selector) {
+                        if (!(el.isJsonPrimitive && el.asString == memberTag)) kept.add(el)
+                    }
+                    root.getAsJsonObject(key).add("subjectSelector", kept)
+                }
+            }
+            root.toString()
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     fun pinBalancer(configJson: String, balancerTag: String, memberTag: String): String? = try {
         val root = JsonParser.parseString(configJson).asJsonObject
         val balancers = root.getAsJsonObject("routing")?.getAsJsonArray("balancers")

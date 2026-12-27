@@ -20,6 +20,7 @@ import com.v2ray.ang.extension.isNotNullEmpty
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
+import java.security.MessageDigest
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
@@ -110,6 +111,66 @@ object AutoGroupManager {
             !hasBrokenXhttpDownload(p)
     }
 
+    // ---- Core-rejected cache: the one general Auto rule ----
+    // Xray-core has no offline validate API in the stock libv2ray AAR, and one
+    // build-invalid outbound fails the WHOLE config start. So instead of a
+    // hand-written rule per problem (allowInsecure, broken XHTTP, ...), any
+    // member the core itself rejects at Auto start is dropped from the pool
+    // and remembered here, keyed by a hash of its stored profile: editing the
+    // config or a subscription update changing it invalidates the entry and
+    // the node gets a fresh chance. The stored config is never deleted and
+    // stays usable individually. Validation is the start attempt itself, so
+    // it costs no network data and never blocks the UI.
+    private const val PREF_CORE_REJECTED = "pref_auto_core_rejected"
+
+    private fun profileHash(p: ProfileItem): String {
+        val json = JsonUtil.toJson(p).orEmpty()
+        return MessageDigest.getInstance("SHA-256").digest(json.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    /** guid -> profile hash at rejection time. Reason is logged, not stored. */
+    private fun coreRejected(): MutableMap<String, String> {
+        val raw = MmkvManager.decodeSettingsString(PREF_CORE_REJECTED).orEmpty()
+        val map = mutableMapOf<String, String>()
+        for (line in raw.lineSequence()) {
+            val parts = line.split("|", limit = 2)
+            if (parts.size == 2 && parts[0].isNotBlank()) map[parts[0]] = parts[1]
+        }
+        return map
+    }
+
+    fun isCoreRejected(guid: String, p: ProfileItem): Boolean {
+        val hash = coreRejected()[guid] ?: return false
+        return hash == profileHash(p)
+    }
+
+    fun coreRejectedCount(): Int = coreRejected().size
+
+    /** Records [guid] as rejected by the core; returns true if newly recorded. */
+    fun markCoreRejected(guid: String, reason: String?): Boolean {
+        val profile = MmkvManager.decodeServerConfig(guid) ?: return false
+        val map = coreRejected()
+        val hash = profileHash(profile)
+        if (map[guid] == hash) return false
+        map[guid] = hash
+        MmkvManager.encodeSettings(PREF_CORE_REJECTED, map.entries.joinToString("\n") { "${it.key}|${it.value}" })
+        LogUtil.w(AppConfig.TAG, "Auto: core rejected ${profile.remarks} ($guid), excluded from Auto pool: ${reason?.take(300)}")
+        return true
+    }
+
+    /**
+     * The member guid named in a core start error, e.g.
+     * "failed to build outbound config with tag proxy-proxy-<guid>".
+     * Only guids actually in [candidates] match, longest first so a guid that
+     * is a prefix of another cannot steal the match.
+     */
+    fun rejectedGuidFromError(error: String?, candidates: Collection<String>): String? {
+        if (error.isNullOrBlank() || candidates.isEmpty()) return null
+        return candidates.sortedByDescending { it.length }
+            .firstOrNull { error.contains(memberTag(it)) }
+    }
+
     fun memberGuids(p: ProfileItem): List<String> =
         p.policyGroupMemberGuids?.split(",")?.map(String::trim)?.filter(String::isNotEmpty).orEmpty()
 
@@ -128,7 +189,7 @@ object AutoGroupManager {
         // old group can never crash the core either.
         val raw = memberGuids(p).filter { guid ->
             val member = MmkvManager.decodeServerConfig(guid)
-            member == null || (!wouldEmitAllowInsecure(member) && !hasBrokenXhttpDownload(member))
+            member == null || (!wouldEmitAllowInsecure(member) && !hasBrokenXhttpDownload(member) && !isCoreRejected(guid, member))
         }
         val limit = sessionLiveLimit
         if (limit <= 0) return raw
@@ -181,7 +242,7 @@ object AutoGroupManager {
                     p.subscriptionId.isBlank() || p.subscriptionId == AppConfig.DEFAULT_SUBSCRIPTION_ID
                 else -> p.subscriptionId == subscriptionId
             }
-            inScope && isEligible(p)
+            inScope && isEligible(p) && !isCoreRejected(guid, p)
         }
 
     fun find(subscriptionId: String): String? {
