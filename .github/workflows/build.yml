@@ -21,6 +21,14 @@ jobs:
         with:
           submodules: 'recursive'
 
+      - name: Pin cores to upstream release tags
+        run: |
+          git -C AndroidLibXrayLite fetch --tags --force
+          git -C AndroidLibXrayLite checkout v26.12.22
+          git -C V2rayNG/libs/amneziawg-android fetch --tags --force
+          git -C V2rayNG/libs/amneziawg-android checkout v3.1.5
+          git -C V2rayNG/libs/amneziawg-android submodule update --init --recursive
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
