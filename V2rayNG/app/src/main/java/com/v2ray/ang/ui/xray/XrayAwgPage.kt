@@ -1,5 +1,15 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.TextButton
 import com.v2ray.ang.ui.glass.rememberReducedMotion
 import com.v2ray.ang.ui.glass.liquidGlassSource
@@ -265,6 +275,7 @@ internal fun XrayAwgPage(
 }
 
 /** Group card in the style of the Xray subscription cards. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AwgGroupHeader(
     title: String,
@@ -279,31 +290,49 @@ private fun AwgGroupHeader(
     val corner = 18.dp
     val shape = if (attached) RoundedCornerShape(topStart = corner, topEnd = corner)
     else RoundedCornerShape(corner)
-    val collapsed = if (LocalLayoutDirection.current == LayoutDirection.Rtl) "‹" else "›"
-    Box(Modifier.padding(top = LocalXrayDimens.current.serverRowGap)) {
+    var menu by remember { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Column(
+        Modifier.padding(top = LocalXrayDimens.current.serverRowGap)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(pal.card)
+            .border(1.dp, pal.hairline, shape),
+    ) {
         Row(
             Modifier.fillMaxWidth()
-                .clip(shape)
-                .background(pal.card)
-                .border(1.dp, pal.hairline, shape)
-                .clickable(role = Role.Button, onClick = onToggle)
-                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .combinedClickable(role = Role.Button, onClick = onToggle, onLongClick = { menu = true })
+                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    stringResource(R.string.xray_tunnels) + " • " + count,
-                    color = pal.muted, fontSize = 11.sp,
+                Text(title, color = pal.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.xray_tunnels) + " • " + count, color = pal.muted, fontSize = 11.sp)
+            }
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.MoreHoriz, stringResource(R.string.xray_ping_all), Modifier.size(21.dp), pal.muted)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.xray_ping_all)) },
+                        onClick = { menu = false; onPingAll() },
+                    )
+                }
+            }
+            IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Filled.KeyboardArrowRight, null,
+                    Modifier.size(30.dp)
+                        .background(pal.ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp))
+                        .padding(4.dp)
+                        .rotate(if (expanded) 90f else if (rtl) 180f else 0f),
+                    pal.muted,
                 )
             }
-            TextButton(onClick = onPingAll) {
-                Text(stringResource(R.string.xray_ping_all), color = pal.navSelected, fontSize = 12.sp)
-            }
-            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                // The vertical arrow reads the same in both directions.
-                Text(if (expanded) "⌄" else collapsed, color = pal.muted, fontSize = 20.sp)
-            }
+        }
+        if (attached) {
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp).height(1.dp).background(pal.hairline))
         }
     }
 }

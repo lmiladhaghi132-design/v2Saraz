@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,6 +57,7 @@ internal fun XrayGroupMenuContent(
     onDeleteAll: () -> Unit,
     onDeleteDuplicate: () -> Unit,
     onDeleteInvalid: () -> Unit,
+    onDeleteSubscription: (() -> Unit)? = null,
 ) {
     val pal = glassPalette(LocalDarkTheme.current)
     val border = BorderStroke(1.dp, pal.hairline)
@@ -125,6 +128,11 @@ internal fun XrayGroupMenuContent(
                     pal, R.drawable.ic_delete_24dp, stringResource(label),
                     tint = pal.danger, danger = true, onClick = action,
                 )
+            }
+        }
+        onDeleteSubscription?.let { delete ->
+            TextButton(onClick = delete, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.xray_delete_subscription), color = pal.danger, fontWeight = FontWeight.SemiBold)
             }
         }
     }

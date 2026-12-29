@@ -813,5 +813,7 @@
     <string name="xray_ip_copied">IP address copied</string>
     <string name="xray_check_ping">Check ping</string>
     <string name="xray_ping_failed">Failed, tap to retry</string>
+    <string name="xray_delete_subscription">Delete subscription</string>
+    <string name="xray_delete_subscription_message">Delete “%1$s” and all its servers?</string>
 </resources>
 

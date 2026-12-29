@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.xray
 
 
+import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.v2ray.ang.ui.glass.SheetBoundedScroll
@@ -209,6 +211,7 @@ fun XrayScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showImportMenu by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
+    var removeSubGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var menuGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var renameGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var focusGroupId by remember { mutableStateOf<String?>(null) }
@@ -296,6 +299,17 @@ fun XrayScreen(
     }
 
     // ---- dialogs ----
+    removeSubGroup?.let { group ->
+        DeleteConfirmDialog(
+            message = stringResource(R.string.xray_delete_subscription_message, groupTitle(group)),
+            onConfirm = {
+                SettingsManager.removeSubscriptionWithDefault(group.id)
+                mainViewModel.setupGroupTab(forceRefresh = true)
+                removeSubGroup = null
+            },
+            onDismiss = { removeSubGroup = null },
+        )
+    }
     pendingSwitch?.let { (guid, groupId) ->
         val name = remember(guid) { MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty() }
         ConfirmDialog(
@@ -458,6 +472,7 @@ fun XrayScreen(
                     onDeleteAll = then { deleteRequest = GroupDelete.All to group },
                     onDeleteDuplicate = then { deleteRequest = GroupDelete.Duplicate to group },
                     onDeleteInvalid = then { deleteRequest = GroupDelete.Invalid to group },
+                    onDeleteSubscription = if (isRealSubscription) then { removeSubGroup = group } else null,
                 )
             }
         }
