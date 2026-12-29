@@ -47,12 +47,10 @@ import kotlinx.coroutines.launch
  *   (Accumulating fling leftover was the old bug: the offset stayed displaced with no
  *   finger down and nothing to spring it back, so the next scroll first had to unwind
  *   it and felt stuck.)
- * - Unwinding consumes delta only while the list is still at that edge. If the list has
- *   already moved away, the displacement is stale: no delta is eaten and it springs
- *   home alongside the scroll.
+ * - Unwinding consumes delta only while the finger that made the pull is still driving it.
+ *   Once the spring is running, or the list has left that edge, no delta is eaten.
  * - Every path that can leave an offset springs it home: release (pointer-up backup and
- *   onPreFling), fling end (onPostFling, including a fling that decayed before fully
- *   unwinding), and grabbing the list mid-spring hands the offset to the finger.
+ *   onPreFling) and fling end (onPostFling).
  *
  * Resistance is the iOS rubber band: display = maxPull * (1 - 1 / (1 + 0.55 * raw /
  * maxPull)), so the pull starts at 0.55x finger travel and stiffens smoothly with no
@@ -94,7 +92,7 @@ internal fun Modifier.springOverscroll(
             val anim = Animatable(offsetPx)
             anim.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f),
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 320f, visibilityThreshold = 0.5f),
                 initialVelocity = velocity,
             ) { offsetPx = value }
             offsetPx = 0f
@@ -117,9 +115,11 @@ internal fun Modifier.springOverscroll(
                 }
                 // Moving further into the edge: the list (then onPostScroll) handles it.
                 if (available.y * current >= 0f) return Offset.Zero
+                // The spring is already heading home: give the whole delta to the list, so a
+                // swipe that starts mid-bounce scrolls at once instead of feeling stuck.
+                if (springJob?.isActive == true) return Offset.Zero
                 // Finger/fling moving back toward the content first unwinds the
                 // overscroll 1:1, only the remainder scrolls the list.
-                springJob?.cancel()
                 val consumedY = if (abs(available.y) <= abs(current)) available.y else -current
                 offsetPx = current + consumedY
                 syncRawFromOffset()
@@ -138,7 +138,11 @@ internal fun Modifier.springOverscroll(
                 val pastBottom = available.y < 0f && !canForward()
                 if (!pastTop && !pastBottom) return Offset.Zero
                 if (offsetPx != 0f && available.y * offsetPx < 0f) return Offset.Zero
-                springJob?.cancel()
+                if (springJob?.isActive == true) {
+                    // Pulling past the edge again mid-bounce: take over where the spring is.
+                    springJob?.cancel()
+                    syncRawFromOffset()
+                }
                 rawPullPx[0] += available.y
                 offsetPx = rubberBand(rawPullPx[0])
                 return Offset(0f, available.y)
@@ -152,17 +156,16 @@ internal fun Modifier.springOverscroll(
                     springBack(initialVelocity = available.y * 0.55f)
                     available
                 } else {
-                    // Fling back into the content: cancel the pointer-up spring and let
-                    // the fling unwind the offset via onPreScroll; onPostFling springs
-                    // home whatever is left if the fling decays first.
-                    springJob?.cancel()
-                    syncRawFromOffset()
+                    // Fling back into the content: the list takes it untouched while the
+                    // spring finishes alongside.
+                    if (springJob?.isActive != true) springBack()
                     Velocity.Zero
                 }
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 if (offsetPx != 0f) {
+                    if (springJob?.isActive == true) return Velocity.Zero
                     // Guaranteed settle: no offset ever survives a fling.
                     springBack(
                         initialVelocity = if (available.y * offsetPx > 0f) available.y * 0.55f else 0f,
@@ -189,10 +192,9 @@ internal fun Modifier.springOverscroll(
         .graphicsLayer { translationY = offsetPx }
         .nestedScroll(connection)
         .pointerInput(Unit) {
-            // Observe (never consume) so swipe/reorder/scroll keep working. Grabbing the
-            // list mid-spring/bump hands the offset to the finger; releasing while
-            // overscrolled springs back even if no fling follows (onPreFling then
-            // cancels or restarts it with the fling velocity, as appropriate).
+            // Observe (never consume) so swipe/reorder/scroll keep working. Releasing while
+            // overscrolled springs back even if no fling follows. A touch does not stop a
+            // running spring.
             awaitPointerEventScope {
                 var wasPressed = false
                 while (true) {
@@ -200,13 +202,9 @@ internal fun Modifier.springOverscroll(
                     val pressed = event.changes.any { it.pressed }
                     if (pressed) {
                         wasPressed = true
-                        if (springJob?.isActive == true) {
-                            springJob?.cancel()
-                            syncRawFromOffset()
-                        }
                     } else if (wasPressed) {
                         wasPressed = false
-                        if (offsetPx != 0f) springBack()
+                        if (offsetPx != 0f && springJob?.isActive != true) springBack()
                     }
                 }
             }
