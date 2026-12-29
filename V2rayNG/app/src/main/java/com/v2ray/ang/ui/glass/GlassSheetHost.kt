@@ -8,9 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -286,9 +289,9 @@ private fun SheetSurface(entry: GlassSheetEntry) {
 }
 
 /**
- * Scroll-edge fade for sheet content: a cheap gradient overlay (no blur/shadow pass) that hints
- * the list continues. Bottom fade shows only while more content is below, top fade only after
- * scrolling down; both animate their alpha. The overlays have no pointer input, so touches and
+ * Scroll-edge fade for sheet and page list content: a cheap gradient overlay (no blur/shadow pass) that hints
+ * the list continues. Bottom fade shows only while more content is below unless a full page opts into
+ * [alwaysShowBottomFade]; top fade only after scrolling down; both animate their alpha. The overlays have no pointer input, so touches and
  * scrolling pass straight through. Colour follows the sheet surface (palette card) in glass and
  * reduce, dark and light.
  */
@@ -296,12 +299,18 @@ private fun SheetSurface(entry: GlassSheetEntry) {
 fun SheetScrollFadeBox(
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
+    fadeColor: Color? = null,
+    bottomInset: Dp = 0.dp,
+    alwaysShowBottomFade: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     SheetScrollFadeBox(
         canScrollUp = scrollState.canScrollBackward,
         canScrollDown = scrollState.canScrollForward,
         modifier = modifier,
+        fadeColor = fadeColor,
+        bottomInset = bottomInset,
+        alwaysShowBottomFade = alwaysShowBottomFade,
         content = content,
     )
 }
@@ -310,12 +319,38 @@ fun SheetScrollFadeBox(
 fun SheetScrollFadeBox(
     listState: LazyListState,
     modifier: Modifier = Modifier,
+    fadeColor: Color? = null,
+    bottomInset: Dp = 0.dp,
+    alwaysShowBottomFade: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     SheetScrollFadeBox(
         canScrollUp = listState.canScrollBackward,
         canScrollDown = listState.canScrollForward,
         modifier = modifier,
+        fadeColor = fadeColor,
+        bottomInset = bottomInset,
+        alwaysShowBottomFade = alwaysShowBottomFade,
+        content = content,
+    )
+}
+
+@Composable
+fun SheetScrollFadeBox(
+    gridState: LazyGridState,
+    modifier: Modifier = Modifier,
+    fadeColor: Color? = null,
+    bottomInset: Dp = 0.dp,
+    alwaysShowBottomFade: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    SheetScrollFadeBox(
+        canScrollUp = gridState.canScrollBackward,
+        canScrollDown = gridState.canScrollForward,
+        modifier = modifier,
+        fadeColor = fadeColor,
+        bottomInset = bottomInset,
+        alwaysShowBottomFade = alwaysShowBottomFade,
         content = content,
     )
 }
@@ -325,16 +360,24 @@ private fun SheetScrollFadeBox(
     canScrollUp: Boolean,
     canScrollDown: Boolean,
     modifier: Modifier = Modifier,
+    fadeColor: Color? = null,
+    bottomInset: Dp = 0.dp,
+    alwaysShowBottomFade: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val pal = glassPalette(LocalDarkTheme.current)
+    // Sheets fade to their card surface; full pages pass their page background.
+    val edgeColor = fadeColor ?: pal.card
+    val reducedMotion = rememberReducedMotion()
+    // Top fade eases in/out over 260ms so it never pops at the scroll edge;
+    // alpha-only on the gradient colour, no extra draw pass. Reduced motion snaps.
     val topAlpha by animateFloatAsState(
         targetValue = if (canScrollUp) 1f else 0f,
-        animationSpec = tween(180),
+        animationSpec = if (reducedMotion) snap() else tween(260, easing = FastOutSlowInEasing),
         label = "sheetTopFade",
     )
     val bottomAlpha by animateFloatAsState(
-        targetValue = if (canScrollDown) 1f else 0f,
+        targetValue = if (alwaysShowBottomFade || canScrollDown) 1f else 0f,
         animationSpec = tween(180),
         label = "sheetBottomFade",
     )
@@ -349,7 +392,7 @@ private fun SheetScrollFadeBox(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                pal.card.copy(alpha = 0.92f * topAlpha),
+                                edgeColor.copy(alpha = 0.92f * topAlpha),
                                 Color.Transparent,
                             ),
                         ),
@@ -361,12 +404,16 @@ private fun SheetScrollFadeBox(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(40.dp)
+                    // bottomInset is the glass nav-bar clearance on full pages: the fade
+                    // extends through it to the bottom edge, over the nav-bar area,
+                    // instead of sitting above the nav bar. No pointer input, so the
+                    // nav bar stays tappable. Sheets pass 0 and keep the plain 40dp fade.
+                    .height(40.dp + bottomInset)
                     .background(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                pal.card.copy(alpha = 0.95f * bottomAlpha),
+                                edgeColor.copy(alpha = 0.95f * bottomAlpha),
                             ),
                         ),
                     ),

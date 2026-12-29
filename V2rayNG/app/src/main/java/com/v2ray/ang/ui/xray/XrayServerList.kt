@@ -99,6 +99,7 @@ import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.SubscriptionInfoUi
 import com.v2ray.ang.ui.main.getProtocolDescription
@@ -705,9 +706,18 @@ internal fun XraySectionedServerPage(
         } else {
             null
         }
+        // Edge fade over the scrolling list only: the fixed hero / Hide-everything row
+        // stay outside it, and the bottom fade extends over the glass nav bar area.
+        SheetScrollFadeBox(
+            listState,
+            modifier = listModifier,
+            fadeColor = glassPalette(dark).background,
+            bottomInset = contentPadding.calculateBottomPadding(),
+            alwaysShowBottomFade = true,
+        ) {
         LazyColumn(
             state = listState,
-            modifier = listModifier.verticalScrollbar(listState).springOverscroll(
+            modifier = Modifier.fillMaxSize().verticalScrollbar(listState).springOverscroll(
                 canScrollBackward = { listState.canScrollBackward },
                 canScrollForward = { listState.canScrollForward },
             ),
@@ -773,6 +783,7 @@ internal fun XraySectionedServerPage(
                 }
             }
         }
+        }
     }
 
     if (twoPane) {
@@ -820,10 +831,17 @@ internal fun XraySectionedServerPage(
         Column(modifier = modifier.fillMaxSize()) {
             FixedHero()
             HideEverythingRow()
+            SheetScrollFadeBox(
+                gridState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                fadeColor = glassPalette(dark).background,
+                bottomInset = contentPadding.calculateBottomPadding(),
+                alwaysShowBottomFade = true,
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScrollbar(gridState).springOverscroll(
+                modifier = Modifier.fillMaxSize().verticalScrollbar(gridState).springOverscroll(
                     canScrollBackward = { gridState.canScrollBackward },
                     canScrollForward = { gridState.canScrollForward },
                 ),
@@ -902,6 +920,7 @@ internal fun XraySectionedServerPage(
                         }
                     }
                 }
+            }
             }
         }
     } else if (heroFixed) {

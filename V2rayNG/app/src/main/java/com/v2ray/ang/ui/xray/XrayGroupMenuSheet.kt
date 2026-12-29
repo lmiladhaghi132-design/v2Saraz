@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
-import com.v2ray.ang.ui.compose.GlassSheetSectionLabel
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.glass.GlassPalette
 import com.v2ray.ang.ui.glass.glassPalette
@@ -35,7 +34,7 @@ import com.v2ray.ang.ui.main.RowDivider
 
 /**
  * The menu of one subscription group: restart pill, test / sort tiles, a card of group actions and
- * the red danger card. Group actions apply to this group only; restart and locate are app-wide.
+ * the red danger card. Group actions apply to this group only; restart is app-wide.
  * A null callback hides its row. The delete callbacks only ask; the caller confirms.
  */
 @Composable
@@ -52,7 +51,6 @@ internal fun XrayGroupMenuContent(
     onUpdate: (() -> Unit)?,
     onRename: (() -> Unit)?,
     onCopyLink: (() -> Unit)?,
-    onLocate: () -> Unit,
     onExport: () -> Unit,
     onDeleteAll: () -> Unit,
     onDeleteDuplicate: () -> Unit,
@@ -107,7 +105,6 @@ internal fun XrayGroupMenuContent(
                 onCopyLink?.let {
                     Triple(R.drawable.ic_lg_content_copy_standard_24dp, R.string.xray_copy_subscription_link, it)
                 },
-                Triple(R.drawable.ic_lg_my_location_24dp, R.string.xray_menu_locate, onLocate),
                 Triple(R.drawable.ic_lg_description_standard_24dp, R.string.xray_menu_export, onExport),
             )
             rows.forEachIndexed { index, (icon, label, action) ->
@@ -117,7 +114,6 @@ internal fun XrayGroupMenuContent(
         }
 
         MenuCard(pal, border) {
-            GlassSheetSectionLabel(text = stringResource(R.string.title_danger_zone))
             val rows = listOf(
                 R.string.xray_menu_delete_all to onDeleteAll,
                 R.string.xray_menu_delete_duplicate to onDeleteDuplicate,

@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.xray
 
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,14 +77,16 @@ private const val VERIFY_LATENCY_GRACE_MS = 800L
 private val LatencyRegex = Regex("""(\d+)\s*ms""", RegexOption.IGNORE_CASE)
 
 /** "Success · 42ms" / "42 ms" -> "42"; null when there is no number. */
+// The status sentence is formatted with the app locale, so its digits may be Persian.
 private fun latencyFrom(text: String): String? = LatencyRegex.find(text)?.groupValues?.getOrNull(1)
+    ?.map { Character.digit(it, 10) }?.joinToString("")
 
 /** 1:05:09 -> "01:05:09", 27:14 -> "27:14". */
 internal fun heroElapsed(totalSeconds: Long): String {
     val h = totalSeconds / 3600
     val m = (totalSeconds % 3600) / 60
     val s = totalSeconds % 60
-    return if (h > 0) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    return if (h > 0) "%02d:%02d:%02d".format(Locale.US, h, m, s) else "%02d:%02d".format(Locale.US, m, s)
 }
 
 /**

@@ -463,15 +463,6 @@ fun XrayScreen(
                             Toast.makeText(toastContext, linkCopiedText, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onLocate = then {
-                        // An active search could hide the server we are about to locate.
-                        if (searchQuery.isNotEmpty()) {
-                            searchQuery = ""
-                            showSearch = false
-                            onAction(MainAction.Search(""))
-                        }
-                        onAction(MainAction.LocateSelectedServer)
-                    },
                     onExport = then { mainViewModel.exportAllAsync(group.id) },
                     onDeleteAll = then { deleteRequest = GroupDelete.All to group },
                     onDeleteDuplicate = then { deleteRequest = GroupDelete.Duplicate to group },

@@ -51,6 +51,7 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.glass.GlassPalette
 import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.glass.glassClickable
 
 private class MenuEntry(
@@ -96,8 +97,15 @@ internal fun XrayMenuPage(
     val windowHeightDp = with(LocalDensity.current) { windowSize.height.toDp() }
     val twoColumns = mode != XrayLayoutMode.Normal && xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value)
     val scroll = rememberScrollState()
+    SheetScrollFadeBox(
+        scrollState = scroll,
+        modifier = modifier.fillMaxSize(),
+        fadeColor = pal.background,
+        bottomInset = bottomClearance,
+        alwaysShowBottomFade = true,
+    ) {
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .verticalScroll(scroll)
@@ -137,6 +145,7 @@ internal fun XrayMenuPage(
             SectionLabel(pal, stringResource(R.string.title_about), dimens)
             MenuCard(pal, AboutEntries, onNavigate, dimens)
         }
+    }
     }
 }
 

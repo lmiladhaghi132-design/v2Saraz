@@ -79,8 +79,12 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import com.v2ray.ang.ui.compose.isPersianLocale
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -532,14 +536,14 @@ internal fun HeroCardBody(
                                 islandFlagIso != null -> islandFlagIso
                                 // Cap long server names so ms + timer always fit;
                                 // the pill width cap + ellipsis is only a backstop.
-                                else -> if (serverName.length > 18) {
+                                else -> "\u2068" + (if (serverName.length > 18) {
                                     serverName.take(17).trimEnd() + "\u2026"
                                 } else {
                                     serverName
-                                }
+                                }) + "\u2069"
                             },
                         )
-                        latencyText?.takeIf { it.isNotBlank() }?.let { append("  \u2022  $it ms") }
+                        latencyText?.takeIf { it.isNotBlank() }?.let { append("  \u2022  \u2066$it ms\u2069") }
                     },
                     secondary = maskedIp ?: stringResource(R.string.xray_checking_ip),
                     dot = pal.navSelected,
@@ -583,7 +587,7 @@ internal fun HeroCardBody(
                 }
                 // Tap while connected opens Details (the old Connected card is gone;
                 // live speeds live in that sheet now).
-                DynamicIslandPill(islandContent, hero, pal, reduced) {
+                DynamicIslandPill(islandContent, { hero.elapsedSeconds }, pal, reduced) {
                     if (running) onDetails()
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1271,7 +1275,7 @@ private fun HeroCompactServerName(k: HeroServerKey, pal: GlassPalette, ink: Colo
 
 /** One short island state. Long Auto detail never lands here (logcat only). */
 @Immutable
-private data class IslandContent(
+internal data class IslandContent(
     val key: String,
     val flagIso: String?,
     val flagEmoji: String?,
@@ -1318,9 +1322,9 @@ private fun maskIp(ip: String): String? {
  * both RTL and LTR (plain Row order). Tapping cycles the connected variants.
  */
 @Composable
-private fun DynamicIslandPill(
+internal fun DynamicIslandPill(
     content: IslandContent,
-    hero: XrayHeroState,
+    elapsedSeconds: () -> Long,
     pal: GlassPalette,
     reduced: Boolean,
     onTap: () -> Unit,
@@ -1330,6 +1334,8 @@ private fun DynamicIslandPill(
     // card), hairline/state border, ink primary text, muted secondary.
     // Flat in every glass tier, so Reduce effects needs no special case.
     val fg = pal.ink
+    val persian = isPersianLocale()
+    val announcement = if (content.showTimer) stringResource(R.string.xray_connected) else content.primary
     val idle = content.dot == pal.muted
     val tint = if (content.dot == pal.navSelected) pal.accent else content.dot
     val fill by animateColorAsState(
@@ -1342,9 +1348,16 @@ private fun DynamicIslandPill(
     )
     val islandShape = RoundedCornerShape(26.dp)
     Box(
-        Modifier.fillMaxWidth().height(58.dp),
+        Modifier.fillMaxWidth().heightIn(min = 58.dp),
         contentAlignment = Alignment.Center,
     ) {
+        // Announce state changes only; the ticking timer and ping stay silent.
+        Box(
+            Modifier.size(1.dp).semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = announcement
+            },
+        )
         Row(
             Modifier
                 .widthIn(max = 380.dp)
@@ -1360,7 +1373,6 @@ private fun DynamicIslandPill(
                     indication = rememberGlassIndication(islandShape, pal.dark, reduced),
                     role = Role.Button, onClick = onTap,
                 )
-                .semantics { liveRegion = LiveRegionMode.Polite }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -1379,52 +1391,62 @@ private fun DynamicIslandPill(
                 },
                 label = "dynamicIsland",
             ) { c ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (c.flagIso != null || c.flagEmoji != null) {
-                        FlagTile(c.flagIso, c.flagEmoji, pal, size = 26.dp, width = 30.dp, height = 22.dp, corner = 6.dp)
-                        Spacer(Modifier.width(10.dp))
-                    } else {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(c.dot))
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                c.primary, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 240.dp),
-                            )
-                            if (c.busy) {
-                                Spacer(Modifier.width(2.dp))
-                                IslandBusyDots(heroAmberText(pal), reduced)
-                            }
-                            if (c.showTimer) {
-                                Spacer(Modifier.width(10.dp))
-                                // Timer lives in the island now (was the Connected card).
-                                Text(
-                                    heroElapsed(hero.elapsedSeconds), color = pal.navSelected,
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                )
-                            }
+                // A state written in Latin letters lays out exactly as in English.
+                val direction = if (persian && !hasPersianLetters(c.primary)) LayoutDirection.Ltr
+                else LocalLayoutDirection.current
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (c.flagIso != null || c.flagEmoji != null) {
+                            FlagTile(c.flagIso, c.flagEmoji, pal, size = 26.dp, width = 30.dp, height = 22.dp, corner = 6.dp)
+                            Spacer(Modifier.width(10.dp))
+                        } else {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(c.dot))
+                            Spacer(Modifier.width(8.dp))
                         }
-                        if (!c.secondary.isNullOrBlank()) {
+                        Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    c.secondary, color = pal.muted, fontSize = 12.5.sp,
+                                    c.primary, color = fg, fontSize = 13.5.sp,
+                                    lineHeight = 20.sp, letterSpacing = islandTracking(c.primary, persian), fontFamily = islandFont(c.primary, persian), fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 240.dp),
                                 )
-                                if (c.secondaryFlagIso != null || c.secondaryFlagEmoji != null) {
-                                    Spacer(Modifier.width(7.dp))
-                                    FlagTile(
-                                        c.secondaryFlagIso, c.secondaryFlagEmoji, pal,
-                                        size = 18.dp, width = 20.dp, height = 14.dp, corner = 4.dp,
+                                if (c.busy) {
+                                    Spacer(Modifier.width(2.dp))
+                                    IslandBusyDots(heroAmberText(pal), reduced)
+                                }
+                                if (c.showTimer) {
+                                    Spacer(Modifier.width(10.dp))
+                                    // Timer lives in the island now (was the Connected card).
+                                    Text(
+                                        heroElapsed(elapsedSeconds()), color = pal.navSelected,
+                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                        lineHeight = 20.sp, letterSpacing = islandTracking("", persian), fontFamily = islandFont("", persian),
+                                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                     )
-                                    c.secondaryCode?.let { code ->
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            code, color = fg.copy(alpha = 0.62f), fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                }
+                            }
+                            if (!c.secondary.isNullOrBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        c.secondary, color = pal.muted, fontSize = 12.5.sp,
+                                        lineHeight = 20.sp, letterSpacing = islandTracking(c.secondary, persian), fontFamily = islandFont(c.secondary, persian),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (c.secondaryFlagIso != null || c.secondaryFlagEmoji != null) {
+                                        Spacer(Modifier.width(7.dp))
+                                        FlagTile(
+                                            c.secondaryFlagIso, c.secondaryFlagEmoji, pal,
+                                            size = 18.dp, width = 20.dp, height = 14.dp, corner = 4.dp,
                                         )
+                                        c.secondaryCode?.let { code ->
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                code, color = fg.copy(alpha = 0.62f), fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                                lineHeight = 20.sp, letterSpacing = islandTracking("", persian), fontFamily = islandFont("", persian),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1435,6 +1457,18 @@ private fun DynamicIslandPill(
         }
     }
 }
+
+/** True when [text] holds Arabic-script letters; digits and Latin do not count. */
+private fun hasPersianLetters(text: String): Boolean =
+    text.any { it.isLetter() && it in '\u0600'..'\u06FF' }
+
+/** In a Persian UI, Latin-only island text uses the same face as the English UI. */
+private fun islandFont(text: String, persian: Boolean): FontFamily? =
+    if (persian && !hasPersianLetters(text)) FontFamily.Default else null
+
+/** Persian letters join, so no tracking; Latin text keeps the theme value. */
+private fun islandTracking(text: String, persian: Boolean): TextUnit =
+    if (persian && hasPersianLetters(text)) 0.sp else TextUnit.Unspecified
 
 /** The "..." working state: three dots breathing in sequence. */
 @Composable

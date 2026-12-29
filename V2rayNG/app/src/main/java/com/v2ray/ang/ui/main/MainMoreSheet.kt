@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.compose.GlassSheetHandle
-import com.v2ray.ang.ui.compose.GlassSheetSectionLabel
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.glass.glassClickable
@@ -65,8 +64,8 @@ internal val MoreCardShape = RoundedCornerShape(24.dp)
  *
  *  1. "Service restart" pill
  *  2. three tiles: Tcping, Real delay, Sort by test results
- *  3. grouped card: Update subscription, Locate selected config, Export configs
- *  4. separate red-tinted "Danger zone" card: the three delete actions
+ *  3. grouped card: Update subscription, Export configs
+ *  4. separate red-tinted card: the three delete actions
  *
  * The delete rows only call [onDelAllConfig] / [onDelDuplicateConfig] /
  * [onDelInvalidConfig]; the caller still opens its existing confirmation
@@ -160,19 +159,13 @@ fun MoreActionsSheet(
                 ) { dismissThen { onAction(MainAction.UpdateSubscriptions) } }
                 RowDivider(pal.hairline)
                 ActionRow(
-                    pal, R.drawable.ic_lg_my_location_24dp,
-                    stringResource(R.string.title_locate_selected_config),
-                    tint = pal.ink,
-                ) { dismissThen { onAction(MainAction.LocateSelectedServer) } }
-                RowDivider(pal.hairline)
-                ActionRow(
                     pal, R.drawable.ic_lg_content_copy_standard_24dp,
                     stringResource(R.string.title_export_all),
                     tint = pal.ink,
                 ) { dismissThen { onAction(MainAction.ExportAll) } }
             }
 
-            // 4. Danger zone
+            // 4. Delete actions
             val dangerShape = MoreCardShape
             Column(
                 Modifier
@@ -182,7 +175,6 @@ fun MoreActionsSheet(
                     .background(pal.ink.copy(alpha = if (pal.dark) 0.03f else 0.02f))
                     .border(cardBorder, dangerShape),
             ) {
-                GlassSheetSectionLabel(text = stringResource(R.string.title_danger_zone))
                 ActionRow(
                     pal, R.drawable.ic_delete_24dp,
                     stringResource(R.string.title_del_all_config),
