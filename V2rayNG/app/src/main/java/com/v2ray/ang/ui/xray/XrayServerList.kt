@@ -1,5 +1,8 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
 import androidx.compose.animation.core.snap
@@ -1078,7 +1081,7 @@ private fun formatUsageBytes(bytes: Long): String {
  * app's tokens: it sits inside the screen's liquid-glass source, so it must not
  * sample glass itself.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun XraySubscriptionGroupHeader(
     groupName: String,
@@ -1186,8 +1189,6 @@ private fun XraySubscriptionGroupHeader(
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    // Stack usage and expiry when large text would squeeze them on one line.
-    val stacked = LocalDensity.current.fontScale > 1.3f
     Column(
         Modifier
             .fillMaxWidth()
@@ -1269,89 +1270,76 @@ private fun XraySubscriptionGroupHeader(
                 }
             }
             if (usedBytes != null || expiryText != null) {
-                Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp)) {
-                    val usage: @Composable () -> Unit = {
-                        if (usedBytes != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = if (totalBytes != null) {
-                                        "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
-                                    } else {
-                                        stringResource(R.string.xray_usage_used, formatUsageBytes(usedBytes))
-                                    },
-                                    // Keep "used / total" in order under RTL.
-                                    style = if (totalBytes != null) {
-                                        LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
-                                    } else LocalTextStyle.current,
-                                    color = pal.muted,
-                                    fontSize = 12.sp,
-                                )
-                                if (usageFraction != null) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = when {
-                                            exhausted -> stringResource(R.string.xray_quota_used_up)
-                                            else -> String.format(Locale.US, "%.1f%%", usageFraction * 100)
-                                        },
-                                        color = usageColor,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    val expiryLabel: @Composable () -> Unit = {
-                        expiryText?.let { text ->
-                            Row(
-                                Modifier
-                                    .background(expiryColor.copy(alpha = 0.14f), RoundedCornerShape(50))
-                                    .padding(horizontal = 9.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                // Icon, so the warning does not rely on color alone.
-                                if (expiryColor != pal.muted) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Warning,
-                                        contentDescription = null,
-                                        tint = expiryColor,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                Text(text = text, color = expiryColor, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    if (stacked) {
-                        usage()
-                        expiryLabel()
-                    } else {
-                        Row(
+                Column(
+                    Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (usedBytes != null) {
+                        // Wraps as whole items on narrow screens or large text.
+                        FlowRow(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.weight(1f)) { usage() }
-                            expiryLabel()
+                            Text(
+                                text = if (totalBytes != null) {
+                                    "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
+                                } else {
+                                    stringResource(R.string.xray_usage_used, formatUsageBytes(usedBytes))
+                                },
+                                style = LocalTextStyle.current.copy(textDirection = TextDirection.ContentOrLtr),
+                                color = pal.ink,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (usageFraction != null) {
+                                Text(
+                                    text = if (exhausted) stringResource(R.string.xray_quota_used_up)
+                                    else String.format(Locale.US, "%.1f%%", usageFraction * 100),
+                                    color = usageColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
                     if (usageFraction != null) {
-                        Spacer(Modifier.height(8.dp))
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(pal.ink.copy(alpha = 0.10f)),
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(pal.ink.copy(alpha = 0.10f))
+                                .progressSemantics(usageFraction),
                         ) {
                             Box(
                                 Modifier
                                     .fillMaxWidth(animatedFraction)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(2.dp))
+                                    .clip(RoundedCornerShape(3.dp))
                                     .background(usageColor),
                             )
+                        }
+                    }
+                    expiryText?.let { text ->
+                        val alert = expiryColor != pal.muted
+                        Row(
+                            Modifier
+                                .background(expiryColor.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (alert) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = null,
+                                    tint = expiryColor,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(text = text, color = expiryColor, fontSize = 12.sp)
                         }
                     }
                 }
