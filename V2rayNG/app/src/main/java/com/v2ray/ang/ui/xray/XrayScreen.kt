@@ -1,6 +1,8 @@
 package com.v2ray.ang.ui.xray
 
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import com.v2ray.ang.ui.glass.SheetBoundedScroll
 import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
@@ -541,6 +543,24 @@ fun XrayScreen(
     // and Check IP live here now, plus Auto metrics + Auto log when Auto is running.
     if (showXrayDetails && uiState.isRunning) {
         val live = uiState.autoStatus
+        // Manual ping from the sheet; reset when the server changes.
+        val latestUi by rememberUpdatedState(uiState)
+        var pingRequest by remember(selectedGuid, live?.current) { mutableStateOf(0L) }
+        var manualPing by remember(selectedGuid, live?.current) { mutableStateOf<String?>(null) }
+        var pingFailed by remember(selectedGuid, live?.current) { mutableStateOf(false) }
+        var manualPinging by remember(selectedGuid, live?.current) { mutableStateOf(false) }
+        LaunchedEffect(pingRequest) {
+            val id = pingRequest
+            if (id == 0L) return@LaunchedEffect
+            onAction(MainAction.TestCurrentServer(id))
+            val text = withTimeoutOrNull(8_000L) {
+                snapshotFlow { latestUi }.first { it.pingResultRequestId == id }.pingResultText
+            }
+            val ms = text?.let { Regex("""(\d+)\s*ms""").find(it)?.groupValues?.get(1) }
+            manualPing = ms
+            pingFailed = ms == null
+            manualPinging = false
+        }
         GlassSheet(
             onDismissRequest = { showXrayDetails = false },
             shape = sheetShape,
@@ -554,7 +574,15 @@ fun XrayScreen(
                     dark = dark,
                     nodeRemarks = live?.current
                         ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks },
-                    pingMs = live?.latencyMs?.toString() ?: heroState.lastPingMs,
+                    pingMs = manualPing ?: live?.latencyMs?.toString() ?: heroState.lastPingMs,
+                    // The hero's own ping would override ours, so wait for it to finish.
+                    isPinging = manualPinging || heroState.isPinging,
+                    pingFailed = pingFailed,
+                    onCheckPing = {
+                        manualPinging = true
+                        pingFailed = false
+                        pingRequest = System.nanoTime()
+                    },
                     exitIp = uiState.exitIp,
                     isCheckingIp = uiState.isCheckingIp,
                     onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },

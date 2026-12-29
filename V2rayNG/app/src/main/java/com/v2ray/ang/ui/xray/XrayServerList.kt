@@ -2,6 +2,17 @@ package com.v2ray.ang.ui.xray
 
 import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDirection
+import java.util.Calendar
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -999,6 +1010,21 @@ private class GroupAnim(
     }
 }
 
+private const val EXPIRY_WARNING_DAYS = 3
+
+/** Whole calendar days from [from] to [to] in the device time zone (minSdk 24 safe). */
+private fun calendarDaysBetween(from: Long, to: Long): Int {
+    fun startOfDay(millis: Long) = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    // Rounding absorbs 23 h / 25 h DST days.
+    return ((startOfDay(to) - startOfDay(from)) / 86_400_000.0).roundToInt()
+}
+
 /** Host part of a subscription URL for the header line ("panel.example.com"). */
 private fun subscriptionDomain(url: String?): String? {
     val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -1032,6 +1058,7 @@ private fun formatUsageBytes(bytes: Long): String {
  * app's tokens: it sits inside the screen's liquid-glass source, so it must not
  * sample glass itself.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun XraySubscriptionGroupHeader(
     groupName: String,
@@ -1066,28 +1093,45 @@ private fun XraySubscriptionGroupHeader(
     val domain = remember(subscriptionUrl, subscriptionInfo?.url) {
         subscriptionDomain(subscriptionUrl ?: subscriptionInfo?.url)
     }
-    val expiryDate = subscriptionInfo?.expireEpochSeconds?.takeIf { it > 0L }?.let { epoch ->
-        SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(epoch * 1000L))
-    }
-    val expiry = expiryDate?.let { stringResource(R.string.xray_expires, it) }
+    val expireMillis = subscriptionInfo?.expireEpochSeconds?.takeIf { it > 0L }?.times(1000L)
+    // Re-read the clock when the window regains focus, so "today" / "expired" stay true.
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    val now = remember(windowFocused, expireMillis) { System.currentTimeMillis() }
     val serverCountText = if (serverCount == 1) {
         stringResource(R.string.xray_server_count_one, serverCount.toString())
     } else {
         stringResource(R.string.xray_server_count_other, serverCount.toString())
     }
-    val subtitle = remember(domain, expiry, lastUpdatedMillis, serverCountText) {
+    val subtitle = remember(domain, lastUpdatedMillis, serverCountText) {
+        val updated = lastUpdatedMillis.takeIf { it > 0L }?.let {
+            SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(Date(it))
+        }
+        listOfNotNull(domain, updated).joinToString(" • ").ifEmpty { serverCountText }
+    }
+    val warnColor = if (dark) pal.amber else Color(0xFF8A5A00)
+    var expiryText: String? = null
+    var expiryColor = pal.muted
+    if (expireMillis != null) {
+        val date = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(expireMillis))
+        val days = calendarDaysBetween(now, expireMillis)
         when {
-            domain != null && expiry != null -> "$domain • $expiry"
-            expiry != null -> expiry
-            domain != null && lastUpdatedMillis > 0L -> {
-                val updated = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US)
-                    .format(Date(lastUpdatedMillis))
-                "$domain • $updated"
+            expireMillis <= now -> {
+                expiryText = stringResource(R.string.xray_expired_on, date)
+                expiryColor = pal.danger
             }
-            domain != null -> domain
-            lastUpdatedMillis > 0L ->
-                SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(Date(lastUpdatedMillis))
-            else -> serverCountText
+            days == 0 -> {
+                expiryText = stringResource(R.string.xray_expires_today)
+                expiryColor = warnColor
+            }
+            days <= EXPIRY_WARNING_DAYS -> {
+                expiryText = if (days == 1) {
+                    stringResource(R.string.xray_days_left_one)
+                } else {
+                    stringResource(R.string.xray_days_left_other, days.toString())
+                }
+                expiryColor = warnColor
+            }
+            else -> expiryText = stringResource(R.string.xray_expires, date)
         }
     }
     // Usage: used = upload + download (missing sides count as 0), total may be
@@ -1103,17 +1147,25 @@ private fun XraySubscriptionGroupHeader(
     } else {
         null
     }
+    val exhausted = usageFraction != null && usageFraction >= 1f
     val usageColor = when {
         usageFraction == null -> pal.navSelected
         usageFraction >= 0.9f -> pal.danger
-        usageFraction >= 0.65f -> pal.amber
+        usageFraction >= 0.65f -> warnColor
         else -> pal.navSelected
     }
     val animatedFraction by animateFloatAsState(
-        targetValue = usageFraction ?: 0f,
-        animationSpec = tween(450),
+        // Any real usage stays visible as at least a small dot.
+        targetValue = usageFraction?.let { if (it > 0f) it.coerceAtLeast(0.02f) else 0f } ?: 0f,
+        animationSpec = if (rememberReducedMotion()) snap() else tween(450),
         label = "groupUsage",
     )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    // Stack usage and expiry when large text would squeeze them on one line.
+    val stacked = LocalDensity.current.fontScale > 1.3f
     Column(
         Modifier
             .fillMaxWidth()
@@ -1121,11 +1173,19 @@ private fun XraySubscriptionGroupHeader(
             .background(pal.card)
             .border(1.dp, pal.hairline, shape),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                .background(
+                    when {
+                        pressed -> pal.pressOverlay
+                        hovered -> pal.hoverOverlay
+                        else -> Color.Transparent
+                    }
+                )
+                .border(2.dp, if (focused) pal.focusRing else Color.Transparent, shape)
+                .combinedClickable(
+                    interactionSource = interaction,
                     indication = null,
                     enabled = toggleEnabled,
                     role = Role.Button,
@@ -1134,60 +1194,61 @@ private fun XraySubscriptionGroupHeader(
                         expanded -> stringResource(R.string.xray_collapse_servers)
                         else -> stringResource(R.string.xray_expand_servers)
                     },
+                    onLongClickLabel = stringResource(R.string.xray_subscription_options),
+                    onLongClick = onGroupMenu,
                     onClick = onToggleExpanded,
                 )
-                .semantics {
-                    contentDescription = "$groupName, $subtitle"
-                }
-                .padding(start = 14.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
         ) {
-            Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                Text(
-                    text = groupName,
-                    color = pal.ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    color = pal.muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (usedBytes != null) {
-                    Spacer(Modifier.height(7.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (totalBytes != null) {
-                                "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
-                            } else {
-                                stringResource(R.string.xray_usage_used, formatUsageBytes(usedBytes))
-                            },
-                            color = pal.muted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                        )
-                        if (usageFraction != null) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "${(usageFraction * 100).toInt()}%",
-                                color = usageColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    Text(
+                        text = groupName,
+                        color = pal.ink,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitle,
+                        color = pal.muted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onGroupMenu, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreHoriz,
+                        contentDescription = stringResource(R.string.xray_subscription_options),
+                        tint = pal.muted,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onToggleExpanded,
+                    enabled = toggleEnabled,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowRight,
+                        contentDescription = stringResource(
+                            if (expanded) R.string.xray_collapse_servers
+                            else R.string.xray_expand_servers
+                        ),
+                        tint = if (toggleEnabled) pal.muted else pal.disabledMuted,
+                        modifier = Modifier.size(22.dp).rotate(chevronRotation),
+                    )
+                }
+            }
+            if (usedBytes != null || expiryText != null) {
+                Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp, bottom = 4.dp)) {
                     if (usageFraction != null) {
-                        Spacer(Modifier.height(5.dp))
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(pal.ink.copy(alpha = 0.10f)),
                         ) {
@@ -1199,37 +1260,71 @@ private fun XraySubscriptionGroupHeader(
                                     .background(usageColor),
                             )
                         }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    val usage: @Composable () -> Unit = {
+                        if (usedBytes != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (totalBytes != null) {
+                                        "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
+                                    } else {
+                                        stringResource(R.string.xray_usage_used, formatUsageBytes(usedBytes))
+                                    },
+                                    // Keep "used / total" in order under RTL.
+                                    style = if (totalBytes != null) {
+                                        LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+                                    } else LocalTextStyle.current,
+                                    color = pal.muted,
+                                    fontSize = 12.sp,
+                                )
+                                if (usageFraction != null) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = when {
+                                            exhausted -> stringResource(R.string.xray_quota_used_up)
+                                            usageFraction > 0f && usageFraction < 0.01f -> "<1%"
+                                            else -> "${(usageFraction * 100).toInt()}%"
+                                        },
+                                        color = usageColor,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val expiryLabel: @Composable () -> Unit = {
+                        expiryText?.let { text ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Icon, so the warning does not rely on color alone.
+                                if (expiryColor != pal.muted) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Warning,
+                                        contentDescription = null,
+                                        tint = expiryColor,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                Text(text = text, color = expiryColor, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    if (stacked) {
+                        usage()
+                        expiryLabel()
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) { usage() }
+                            expiryLabel()
+                        }
                     }
                 }
-            }
-            // Safe touch targets: each control gets its own 48dp button with
-            // 4dp between them; icon sizes stay as before.
-            IconButton(
-                onClick = onGroupMenu,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.MoreHoriz,
-                    contentDescription = stringResource(R.string.xray_subscription_options),
-                    tint = pal.muted,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            IconButton(
-                onClick = onToggleExpanded,
-                enabled = toggleEnabled,
-                modifier = Modifier.size(48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowRight,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.xray_collapse_servers
-                        else R.string.xray_expand_servers
-                    ),
-                    tint = if (toggleEnabled) pal.muted else pal.muted.copy(alpha = 0.4f),
-                    modifier = Modifier.size(22.dp).rotate(chevronRotation),
-                )
             }
         }
         // Hairline between the header and its first row (one container).

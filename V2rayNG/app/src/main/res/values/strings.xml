@@ -800,5 +800,16 @@
     <string name="xray_menu_delete_all">Delete all servers</string>
     <string name="xray_menu_delete_duplicate">Delete duplicate servers</string>
     <string name="xray_menu_delete_invalid">Delete invalid servers (test first)</string>
+    <string name="xray_expired_on">Expired %1$s</string>
+    <string name="xray_expires_today">Expires today</string>
+    <string name="xray_days_left_one">1 day left</string>
+    <string name="xray_days_left_other">%1$s days left</string>
+    <string name="xray_quota_used_up">Data used up</string>
+    <string name="xray_server">Server</string>
+    <string name="xray_unknown">Unknown</string>
+    <string name="xray_copy_ip">Copy IP address</string>
+    <string name="xray_ip_copied">IP address copied</string>
+    <string name="xray_check_ping">Check ping</string>
+    <string name="xray_ping_failed">Failed, tap to retry</string>
 </resources>
 

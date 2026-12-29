@@ -1,5 +1,15 @@
 package com.v2ray.ang.ui.xray
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -1544,6 +1554,9 @@ internal fun XrayDetailsSheetContent(
     dark: Boolean,
     nodeRemarks: String?,
     pingMs: String?,
+    isPinging: Boolean,
+    pingFailed: Boolean,
+    onCheckPing: () -> Unit,
     exitIp: String,
     isCheckingIp: Boolean,
     onCheckIp: () -> Unit,
@@ -1554,20 +1567,38 @@ internal fun XrayDetailsSheetContent(
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current).get(0) ?: Locale.US
 
     val parsed = remember(nodeRemarks) { nodeRemarks?.let { parseRemarks(it) } }
-    val locationName = parsed?.iso?.let { countryName(it, locale) }
-        ?: parsed?.title?.takeIf { it.isNotBlank() }
     val ipInfo = remember(exitIp) { parseHeroIp(exitIp) }
+    // Location is a country only; the server name has its own row, so it can't push the label out.
+    val iso = parsed?.iso ?: ipInfo.countryCode
+    val flag = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
+    val unknown = stringResource(R.string.xray_unknown)
     val locationValue = buildString {
-        val flag = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
         if (!flag.isNullOrBlank()) append(flag).append(" ")
-        append(locationName ?: "—")
-        if (!pingMs.isNullOrBlank()) append("  ·  ").append(pingMs).append(" ms")
+        append(iso?.let { countryName(it, locale) ?: it } ?: unknown)
     }
+    val pingValue = when {
+        isPinging -> stringResource(R.string.xray_checking)
+        pingFailed -> stringResource(R.string.xray_ping_failed)
+        !pingMs.isNullOrBlank() -> "$pingMs ms"
+        else -> stringResource(R.string.xray_check_ping)
+    }
+    val serverName = parsed?.title?.takeIf { it.isNotBlank() }
+    val ipKnown = !isCheckingIp && ipInfo.ip.isNotBlank()
     val ipValue = when {
         isCheckingIp -> stringResource(R.string.xray_checking)
         exitIp.isBlank() -> stringResource(R.string.xray_check_ip)
         ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.ip}"
         else -> ipInfo.ip
+    }
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.xray_ip_copied)
+    val copyIp: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("IP", ipInfo.ip))
+        // Android 13+ shows its own "copied" confirmation.
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
+        }
     }
 
     Column(
@@ -1581,14 +1612,28 @@ internal fun XrayDetailsSheetContent(
             else stringResource(R.string.xray_connection_details),
             color = pal.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
         )
+        serverName?.let {
+            HeroDetailMetric(stringResource(R.string.xray_server), it, pal, stacked = true)
+        }
         HeroDetailMetric(stringResource(R.string.xray_location), locationValue, pal)
+        HeroDetailMetric(
+            stringResource(R.string.xray_ping), pingValue, pal,
+            onClick = if (isPinging) null else onCheckPing,
+            busy = isPinging,
+            error = pingFailed && !isPinging,
+        )
         HeroDetailMetric(
             stringResource(R.string.xray_speed),
             "↓ ${formatSpeed(downloadSpeedBps)}   ↑ ${formatSpeed(uploadSpeedBps)}", pal,
+            ltr = true,
         )
         HeroDetailMetric(
             stringResource(R.string.xray_ip_address), ipValue, pal,
             onClick = if (isCheckingIp) null else onCheckIp,
+            onLongClick = if (ipKnown) copyIp else null,
+            longClickLabel = stringResource(R.string.xray_copy_ip),
+            ltr = ipKnown,
+            busy = isCheckingIp,
         )
         live?.let { auto ->
             val health = when (auto.health) {
@@ -1654,36 +1699,80 @@ private fun HeroDetailDivider(pal: GlassPalette) {
     Box(Modifier.width(1.dp).height(36.dp).background(pal.hairline))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HeroDetailMetric(
     label: String,
     value: String,
     pal: GlassPalette,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null,
+    stacked: Boolean = false,
+    ltr: Boolean = false,
+    busy: Boolean = false,
+    error: Boolean = false,
 ) {
     val shape = RoundedCornerShape(22.dp)
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.hairline, shape)
-            .then(
-                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-                else Modifier,
-            )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, color = pal.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        Text(value, color = pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (onClick != null) {
-            Spacer(Modifier.width(6.dp))
+    val reduced = rememberReducedMotion()
+    // Large text: label above value, so neither gets squeezed.
+    val vertical = stacked || LocalDensity.current.fontScale > 1.3f
+    val container = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 52.dp)
+        .clip(shape)
+        .background(pal.card)
+        .border(1.dp, pal.hairline, shape)
+        .then(
+            if (onClick != null) Modifier.combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = rememberGlassIndication(shape, pal.dark, reduced),
+                role = Role.Button,
+                onLongClickLabel = longClickLabel.takeIf { onLongClick != null },
+                onLongClick = onLongClick,
+                onClick = onClick,
+            ) else Modifier,
+        )
+        .semantics(mergeDescendants = true) {}
+        .padding(horizontal = 16.dp, vertical = 13.dp)
+
+    val labelText: @Composable () -> Unit = {
+        Text(label, color = pal.muted, fontSize = 13.sp, maxLines = 1)
+    }
+    val valueText: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            if (busy && !reduced) {
+                CircularProgressIndicator(Modifier.size(14.dp), color = pal.muted, strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
             Text(
-                if (LocalLayoutDirection.current == LayoutDirection.Rtl) "\u2039" else "\u203A",
-                color = pal.muted, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                value, color = if (error) pal.danger else pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = if (ltr) LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
+                else LocalTextStyle.current,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            if (onClick != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (LocalLayoutDirection.current == LayoutDirection.Rtl) "\u2039" else "\u203A",
+                    color = pal.muted, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+    if (vertical) {
+        Column(container, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            labelText()
+            valueText(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(container, verticalAlignment = Alignment.CenterVertically) {
+            labelText()
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                valueText(Modifier)
+            }
         }
     }
 }
