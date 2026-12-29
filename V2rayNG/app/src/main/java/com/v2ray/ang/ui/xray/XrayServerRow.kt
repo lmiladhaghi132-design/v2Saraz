@@ -2,6 +2,8 @@ package com.v2ray.ang.ui.xray
 
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -119,6 +121,25 @@ private fun PingIndicator(
     pal: GlassPalette,
     reduced: Boolean,
 ) {
+    // Never tested: emit nothing, so the row's spacing does not reserve a slot.
+    if (!isTesting && testResult.isBlank() && testDelayMillis == 0L) return
+    Crossfade(
+        targetState = Triple(isTesting, testResult, testDelayMillis),
+        animationSpec = if (reduced) snap() else tween(220),
+        label = "rowPing",
+    ) { (testing, result, millis) ->
+        PingContent(result, millis, testing, pal, reduced)
+    }
+}
+
+@Composable
+private fun PingContent(
+    testResult: String,
+    testDelayMillis: Long,
+    isTesting: Boolean,
+    pal: GlassPalette,
+    reduced: Boolean,
+) {
     if (isTesting) {
         GlassSpinner(pal.muted, reduced, 14.dp, 2f)
         return
@@ -152,9 +173,19 @@ private fun PingIndicator(
 /** The Auto radio: ring, with a filled dot when active. Ink color, readable on both themes. */
 @Composable
 private fun RadioMark(active: Boolean, pal: GlassPalette) {
+    val reduced = rememberReducedMotion()
+    val dot by animateFloatAsState(
+        if (active) 1f else 0f,
+        if (reduced) snap() else spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "radioDot",
+    )
     Box(Modifier.size(22.dp).border(2.dp, if (active) pal.ink else pal.muted, CircleShape),
         contentAlignment = Alignment.Center) {
-        if (active) Box(Modifier.size(10.dp).background(pal.ink, CircleShape))
+        Box(
+            Modifier.size(10.dp)
+                .graphicsLayer { scaleX = dot; scaleY = dot; alpha = dot.coerceIn(0f, 1f) }
+                .background(pal.ink, CircleShape),
+        )
     }
 }
 

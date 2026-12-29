@@ -2,6 +2,18 @@ package com.v2ray.ang.ui.xray
 
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import com.v2ray.ang.ui.glass.rememberReducedMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -240,6 +252,23 @@ internal fun XraySectionedServerPage(
 
     val anyExpanded = shownGroups.any { isExpanded(it) }
 
+    // Group open / close: the rows' real layout height is animated, so headers and rows can
+    // never overlap. Null = nothing animating.
+    val reducedMotion = rememberReducedMotion()
+    var groupAnim by remember { mutableStateOf<GroupAnim?>(null) }
+    val activeAnim = groupAnim?.takeIf { !searching }
+    LaunchedEffect(groupAnim) {
+        val anim = groupAnim ?: return@LaunchedEffect
+        anim.progress.animateTo(
+            if (anim.opening) 1f else 0f,
+            tween(GROUP_ANIM_MS, easing = FastOutSlowInEasing),
+        )
+        groupAnim = null
+    }
+    fun revealFor(groupId: String): Modifier =
+        if (activeAnim != null && activeAnim.groupId == groupId) Modifier.groupReveal(activeAnim.progress)
+        else Modifier
+
     // Only one row may keep its swipe actions open. Null = none (also set when the list scrolls).
     var openSwipeGuid by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -254,15 +283,31 @@ internal fun XraySectionedServerPage(
             if (searching && servers.isEmpty()) return@forEach
             val expanded = searching || isExpanded(group)
             val count = servers.count { !AutoGroupManager.isAutoManaged(it.profile) }
-            add(SectionItem.Header(group, expanded, count, hasRows = expanded && servers.isNotEmpty()))
-            if (expanded) {
-                servers.forEachIndexed { index, server ->
-                    add(SectionItem.ServerRow(group, server, index, isLastInGroup = index == servers.lastIndex))
+            val animating = activeAnim?.groupId == group.id
+            val closing = animating && activeAnim?.opening == false
+            val showRows = expanded || closing
+            add(SectionItem.Header(group, expanded, count, hasRows = showRows && servers.isNotEmpty()))
+            if (showRows) {
+                // While animating only a screenful is composed; the rest joins when it ends.
+                val rows = if (animating) servers.take(GROUP_ANIM_ROWS) else servers
+                rows.forEachIndexed { index, server ->
+                    add(SectionItem.ServerRow(group, server, index, isLastInGroup = index == rows.lastIndex))
                 }
             }
         }
     }
     val latestFlatItems = rememberUpdatedState(flatItems)
+
+    // Rows slide only right after a pure reorder (pin, sort, drag). Scrolling, searching,
+    // deleting and hero height changes keep instant placement.
+    val rowOrder = flatItems.mapNotNull { (it as? SectionItem.ServerRow)?.itemKey }
+    var settledOrder by remember { mutableStateOf(rowOrder) }
+    val reordering = !reducedMotion && groupAnim == null && rowOrder != settledOrder &&
+        rowOrder.size == settledOrder.size && rowOrder.toHashSet() == settledOrder.toHashSet()
+    LaunchedEffect(rowOrder) {
+        delay(ROW_MOVE_WINDOW_MS.milliseconds)
+        settledOrder = rowOrder
+    }
 
     // Single list/grid state for the whole sectioned page (scroll-to-top reads the same maps).
     val listState = remember {
@@ -475,7 +520,14 @@ internal fun XraySectionedServerPage(
             containerTopOnly = container && item.hasRows,
             persian = persian,
             dark = dark,
-            onToggleExpanded = { expandedByGroup[group.id] = !isExpanded(group) },
+            onToggleExpanded = {
+                val opening = !isExpanded(group)
+                // A second tap mid-way reverses from where the animation is now.
+                val from = groupAnim?.takeIf { it.groupId == group.id }?.progress?.value
+                    ?: if (opening) 0f else 1f
+                groupAnim = if (reducedMotion) null else GroupAnim(group.id, opening, Animatable(from))
+                expandedByGroup[group.id] = opening
+            },
             // Refresh / ping live in the three-dot menu now (mockup header).
             onGroupMenu = { onGroupMenu(group) },
         )
@@ -546,8 +598,8 @@ internal fun XraySectionedServerPage(
         )
     }
 
-    // NOTE: no Modifier.animateItem() on rows anywhere (see git history: placement
-    // animation slid rows over each other during scroll / scroll-to-top).
+    // Do not give rows an unconditional Modifier.animateItem(): placement animation slid them
+    // over each other during scroll / scroll-to-top. See `reordering` and GroupAnim.
     @Composable
     fun SectionedList(listModifier: Modifier, includeHero: Boolean, compactRows: Boolean) {
         val reorderState = if (canReorder) {
@@ -587,21 +639,28 @@ internal fun XraySectionedServerPage(
                     is SectionItem.Header -> Box(
                         Modifier.padding(bottom = if (item.hasRows) 0.dp else GroupCardGap),
                     ) { HeaderFor(item, container = true) }
-                    is SectionItem.ServerRow -> Box(
-                        Modifier.padding(bottom = if (item.isLastInGroup) GroupCardGap else 0.dp),
-                    ) {
+                    is SectionItem.ServerRow -> {
+                        val rowModifier = revealFor(item.group.id)
+                            .padding(bottom = if (item.isLastInGroup) GroupCardGap else 0.dp)
+                        val moveModifier = if (reordering) Modifier.animateItem(
+                            fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
+                        ) else Modifier
                         if (canReorder && reorderState != null) {
                             ReorderableItem(
                                 reorderState,
                                 key = item.itemKey,
+                                modifier = rowModifier,
                                 enabled = !AutoGroupManager.isAutoManaged(item.server.profile),
+                                animateItemModifier = moveModifier,
                             ) { dragging ->
                                 ReorderableListItem(scope = this, isDragging = dragging) {
                                     ServerRowFor(item, compactCell = compactRows, unified = true)
                                 }
                             }
                         } else {
-                            Column { ServerRowFor(item, compactCell = compactRows, unified = true) }
+                            Column(moveModifier.then(rowModifier)) {
+                                ServerRowFor(item, compactCell = compactRows, unified = true)
+                            }
                         }
                     }
                 }
@@ -664,7 +723,8 @@ internal fun XraySectionedServerPage(
                 overscrollEffect = null,
                 contentPadding = listOnlyContentPadding(),
                 horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
-                verticalArrangement = Arrangement.spacedBy(dimens.listGap),
+                // The gap lives inside each item, so it shrinks together with a closing group.
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 gridItemsIndexed(
                     items = flatItems,
@@ -696,22 +756,30 @@ internal fun XraySectionedServerPage(
                             )
                         }
                         is SectionItem.HideEverything -> HideEverythingRow()
-                        is SectionItem.Header -> HeaderFor(item, container = false)
+                        is SectionItem.Header -> Box(Modifier.padding(bottom = dimens.listGap)) {
+                            HeaderFor(item, container = false)
+                        }
                         is SectionItem.ServerRow -> {
                             val auto = AutoGroupManager.isAutoManaged(item.server.profile)
                             val compact = !auto && !isLandscape
+                            val rowModifier = revealFor(item.group.id).padding(bottom = dimens.listGap)
+                            val moveModifier = if (reordering) Modifier.animateItem(
+                                fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
+                            ) else Modifier
                             if (canReorder && reorderState != null) {
                                 ReorderableItem(
                                     reorderState,
                                     key = item.itemKey,
+                                    modifier = rowModifier,
                                     enabled = !auto,
+                                    animateItemModifier = moveModifier,
                                 ) { dragging ->
                                     ReorderableGridItem(scope = this, isDragging = dragging) {
                                         ServerRowFor(item, compactCell = compact, unified = false)
                                     }
                                 }
                             } else {
-                                Box { ServerRowFor(item, compactCell = compact, unified = false) }
+                                Box(moveModifier.then(rowModifier)) { ServerRowFor(item, compactCell = compact, unified = false) }
                             }
                         }
                     }
@@ -730,6 +798,33 @@ internal fun XraySectionedServerPage(
         }
     }
 }
+
+private const val GROUP_ANIM_MS = 260
+private const val GROUP_ANIM_ROWS = 24
+private const val ROW_MOVE_WINDOW_MS = 450
+
+private val rowMoveSpec = spring(
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = IntOffset.VisibilityThreshold,
+)
+
+/** One running open / close. A new instance per tap restarts the effect that drives it. */
+private class GroupAnim(
+    val groupId: String,
+    val opening: Boolean,
+    val progress: Animatable<Float, AnimationVector1D>,
+)
+
+/** Scales the item's laid-out height (and fades it) with [progress], read only in layout/draw. */
+private fun Modifier.groupReveal(progress: Animatable<Float, AnimationVector1D>): Modifier =
+    this
+        .clipToBounds()
+        .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val height = (placeable.height * progress.value.coerceIn(0f, 1f)).roundToInt()
+            layout(placeable.width, height) { placeable.place(0, 0) }
+        }
 
 /** Host part of a subscription URL for the header line ("panel.example.com"). */
 private fun subscriptionDomain(url: String?): String? {

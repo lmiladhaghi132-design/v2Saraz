@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.Saver
@@ -1060,7 +1061,13 @@ fun XrayScreen(
                 }
                 // Mini Connect only where the hero can actually scroll away
                 // (Compact/Landscape single-pane); in Normal the fixed hero is the connect button.
-                if (miniBarVisible) {
+                AnimatedVisibility(
+                    visible = miniBarVisible,
+                    enter = if (reducedMotion) fadeIn(tween(120))
+                    else scaleIn(tween(220, easing = LinearOutSlowInEasing), initialScale = 0.85f) + fadeIn(tween(220)),
+                    exit = if (reducedMotion) fadeOut(tween(120))
+                    else scaleOut(tween(160, easing = FastOutLinearInEasing), targetScale = 0.85f) + fadeOut(tween(160)),
+                ) {
                     XrayMiniConnectBar(
                         hero = heroState, mainViewModel = mainViewModel,
                         glass = glass, tier = tier, dark = dark,
@@ -1069,14 +1076,20 @@ fun XrayScreen(
             }
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.
-        if (showSwipeHint && !effectiveDoubleColumn && shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
-            groups.isNotEmpty() && !miniBarVisible && !listScrolled
+        AnimatedVisibility(
+            visible = showSwipeHint && !effectiveDoubleColumn && shownTab == XrayTab.Xray &&
+                tabs.current == XrayTab.Xray && groups.isNotEmpty() && !miniBarVisible && !listScrolled,
+            enter = if (reducedMotion) fadeIn(tween(120))
+            else slideInVertically(tween(280, easing = LinearOutSlowInEasing)) { it / 2 } + fadeIn(tween(280)),
+            exit = if (reducedMotion) fadeOut(tween(120))
+            else slideOutVertically(tween(180, easing = FastOutLinearInEasing)) { it / 2 } + fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = railStart, end = railEnd)
+                .padding(start = 16.dp, end = 16.dp, bottom = barClearance),
         ) {
             Row(
                 Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = railStart, end = railEnd)
-                    .padding(start = 16.dp, end = 16.dp, bottom = barClearance)
                     .widthIn(max = 480.dp)
                     .background(pal.card, RoundedCornerShape(18.dp))
                     .border(1.dp, pal.hairline, RoundedCornerShape(18.dp))
