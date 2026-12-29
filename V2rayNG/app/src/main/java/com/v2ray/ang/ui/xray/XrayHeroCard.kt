@@ -12,7 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -538,29 +538,13 @@ internal fun HeroCardBody(
                 val connectedIsland = IslandContent(
                     key = "connected",
                     flagIso = islandFlagIso, flagEmoji = islandFlagEmoji,
-                    primary = buildString {
-                        append(
-                            when {
-                                autoSelected && islandFlagIso != null -> "$islandFlagIso \u2022 Auto"
-                                autoSelected -> "Auto"
-                                islandFlagIso != null -> islandFlagIso
-                                // Cap long server names so ms + timer always fit;
-                                // the pill width cap + ellipsis is only a backstop.
-                                else -> "\u2068" + (if (serverName.length > 18) {
-                                    serverName.take(17).trimEnd() + "\u2026"
-                                } else {
-                                    serverName
-                                }) + "\u2069"
-                            },
-                        )
-                        latencyText?.takeIf { it.isNotBlank() }?.let { append("  \u2022  \u2066$it ms\u2069") }
-                    },
+                    primary = "\u2068$serverName\u2069",
+                    trailing = latencyText?.takeIf { it.isNotBlank() }?.let { "\u2066$it ms\u2069" },
                     secondary = maskedIp ?: stringResource(R.string.xray_checking_ip),
                     dot = pal.navSelected,
                     showTimer = true,
                     secondaryFlagIso = if (ipMismatch) ipInfo.countryCode else null,
                     secondaryFlagEmoji = if (ipMismatch) ipInfo.flag.takeIf { it.isNotBlank() } else null,
-                    secondaryCode = if (ipMismatch) ipInfo.countryCode else null,
                 )
                 val islandContent = when {
                     hero.isConnecting -> IslandContent(
@@ -1296,7 +1280,7 @@ internal data class IslandContent(
     val showTimer: Boolean = false,
     val secondaryFlagIso: String? = null,
     val secondaryFlagEmoji: String? = null,
-    val secondaryCode: String? = null,
+    val trailing: String? = null,
 )
 
 /**
@@ -1371,10 +1355,6 @@ internal fun DynamicIslandPill(
         Row(
             Modifier
                 .widthIn(max = 380.dp)
-                .animateContentSize(
-                    animationSpec = if (reduced) tween(150)
-                    else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-                )
                 .clip(islandShape)
                 .background(fill)
                 .border(1.dp, borderColor, islandShape)
@@ -1391,12 +1371,16 @@ internal fun DynamicIslandPill(
                 targetState = content,
                 // Animate only when the island changes state; new ping/IP text updates in place.
                 contentKey = { it.key },
+                contentAlignment = Alignment.Center,
                 transitionSpec = {
-                    if (reduced) {
+                    val fade = if (reduced) {
                         fadeIn(tween(120)) togetherWith fadeOut(tween(120))
                     } else {
-                        (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.82f)) togetherWith
-                            (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.88f))
+                        fadeIn(tween(200, delayMillis = 90)) togetherWith fadeOut(tween(90))
+                    }
+                    fade using SizeTransform(clip = false) { _, _ ->
+                        if (reduced) tween(150)
+                        else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
                     }
                 },
                 label = "dynamicIsland",
@@ -1405,15 +1389,19 @@ internal fun DynamicIslandPill(
                 val direction = if (persian && !hasPersianLetters(c.primary)) LayoutDirection.Ltr
                 else LocalLayoutDirection.current
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Fixed width while connected: a late ping or IP never resizes the pill.
+                    Row(
+                        if (c.showTimer) Modifier.width(272.dp) else Modifier,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         if (c.flagIso != null || c.flagEmoji != null) {
-                            FlagTile(c.flagIso, c.flagEmoji, pal, size = 26.dp, width = 30.dp, height = 22.dp, corner = 6.dp)
+                            FlagTile(c.flagIso, c.flagEmoji, pal, size = 30.dp, width = 36.dp, height = 26.dp, corner = 8.dp)
                             Spacer(Modifier.width(10.dp))
                         } else {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(c.dot))
                             Spacer(Modifier.width(8.dp))
                         }
-                        Column {
+                        Column(if (c.showTimer) Modifier.weight(1f) else Modifier) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     c.primary, color = fg, fontSize = 13.5.sp,
@@ -1424,16 +1412,6 @@ internal fun DynamicIslandPill(
                                 if (c.busy) {
                                     Spacer(Modifier.width(2.dp))
                                     IslandBusyDots(heroAmberText(pal), reduced)
-                                }
-                                if (c.showTimer) {
-                                    Spacer(Modifier.width(10.dp))
-                                    // Timer lives in the island now (was the Connected card).
-                                    Text(
-                                        heroElapsed(elapsedSeconds()), color = pal.navSelected,
-                                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                        lineHeight = 20.sp, letterSpacing = islandTracking("", persian), fontFamily = islandFont("", persian),
-                                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                                    )
                                 }
                             }
                             if (!c.secondary.isNullOrBlank()) {
@@ -1449,15 +1427,24 @@ internal fun DynamicIslandPill(
                                             c.secondaryFlagIso, c.secondaryFlagEmoji, pal,
                                             size = 18.dp, width = 20.dp, height = 14.dp, corner = 4.dp,
                                         )
-                                        c.secondaryCode?.let { code ->
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                code, color = fg.copy(alpha = 0.62f), fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                                lineHeight = 20.sp, letterSpacing = islandTracking("", persian), fontFamily = islandFont("", persian),
-                                            )
-                                        }
                                     }
+                                }
+                            }
+                        }
+                        if (c.showTimer) {
+                            Spacer(Modifier.width(10.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    heroElapsed(elapsedSeconds()), color = pal.navSelected,
+                                    fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                                    lineHeight = 20.sp, fontFamily = islandFont("", persian),
+                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                                )
+                                c.trailing?.let {
+                                    Text(
+                                        it, color = pal.muted, fontSize = 12.sp, maxLines = 1,
+                                        lineHeight = 20.sp, fontFamily = islandFont("", persian),
+                                    )
                                 }
                             }
                         }

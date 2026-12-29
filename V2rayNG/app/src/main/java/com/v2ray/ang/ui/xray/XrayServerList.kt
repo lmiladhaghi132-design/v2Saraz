@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.AppConfig
@@ -323,6 +325,9 @@ internal fun XraySectionedServerPage(
                 alpha = if (heightPx <= 0) 0f else 1f
             }
             .clipToBounds()
+            // Pin the content to the top: without this, requiredHeight inside a shorter
+            // parent centres the row, so it drifts while the curtain moves.
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
             // Content is measured at its natural height (bounded, so fillMaxHeight
             // inside the row stays safe) and clipped by the animated outer height.
             .requiredHeight(with(pageDensity) { anim.lineHeightFor(index).toDp() })
@@ -581,6 +586,17 @@ internal fun XraySectionedServerPage(
     @Composable
     fun HeaderFor(item: SectionItem.Header, container: Boolean) {
         val group = item.group
+        // The bottom corners follow the curtain edge: they flatten as the first rows
+        // appear and round again as the last ones leave, with no one-frame snap.
+        val anim = activeAnim?.takeIf { it.groupId == group.id }
+        val bottomCorner = when {
+            !container || !item.hasRows -> GroupCardCorner
+            anim == null -> 0.dp
+            else -> with(pageDensity) {
+                (GroupCardCorner.toPx() - anim.edgePx(anim.progress.value))
+                    .coerceAtLeast(0f).toDp()
+            }
+        }
         XraySubscriptionGroupHeader(
             groupName = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
                 stringResource(R.string.xray_default)
@@ -595,6 +611,7 @@ internal fun XraySectionedServerPage(
             expanded = item.expanded,
             toggleEnabled = !searching,
             containerTopOnly = container && item.hasRows,
+            bottomCorner = bottomCorner,
             dark = dark,
             onToggleExpanded = {
                 val opening = !isExpanded(group)
@@ -1001,6 +1018,9 @@ private class GroupAnim(
     /** Natural height of the visual line the row at [index] sits on. */
     fun lineHeightFor(index: Int): Int = lineHeights.getOrElse(lineOf(index)) { 0 }
 
+    /** Distance the curtain edge has travelled below the header. */
+    fun edgePx(progress: Float): Float = travel * progress.coerceIn(0f, 1f)
+
     /** Animated layout height of the row at [index] for curtain [progress] in 0..1. */
     fun heightFor(index: Int, progress: Float): Int {
         val line = lineOf(index)
@@ -1069,17 +1089,19 @@ private fun XraySubscriptionGroupHeader(
     expanded: Boolean,
     toggleEnabled: Boolean,
     containerTopOnly: Boolean,
+    bottomCorner: Dp,
     dark: Boolean,
     onToggleExpanded: () -> Unit,
     onGroupMenu: () -> Unit,
 ) {
     val pal = glassPalette(dark)
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val shape = if (containerTopOnly) {
-        RoundedCornerShape(topStart = GroupCardCorner, topEnd = GroupCardCorner)
-    } else {
-        RoundedCornerShape(GroupCardCorner)
-    }
+    val shape = RoundedCornerShape(
+        topStart = GroupCardCorner,
+        topEnd = GroupCardCorner,
+        bottomStart = bottomCorner,
+        bottomEnd = bottomCorner,
+    )
     // Collapsed: chevron points toward the content (> in LTR, < in RTL); expanded: down.
     val chevronRotation by animateFloatAsState(
         targetValue = when {
@@ -1166,12 +1188,14 @@ private fun XraySubscriptionGroupHeader(
     val focused by interaction.collectIsFocusedAsState()
     // Stack usage and expiry when large text would squeeze them on one line.
     val stacked = LocalDensity.current.fontScale > 1.3f
+    val cardColor = if (dark) Color(0xFF1D2142) else Color(0xFFE9EBFF)
+    val edgeColor = if (dark) Color(0xFF8B93FF) else Color(0xFF4B55C9)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.hairline, shape),
+            .background(cardColor)
+            .border(1.dp, edgeColor.copy(alpha = 0.28f), shape),
     ) {
         Column(
             modifier = Modifier
@@ -1198,15 +1222,15 @@ private fun XraySubscriptionGroupHeader(
                     onLongClick = onGroupMenu,
                     onClick = onToggleExpanded,
                 )
-                .padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
                     Text(
                         text = groupName,
                         color = pal.ink,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1214,7 +1238,7 @@ private fun XraySubscriptionGroupHeader(
                         text = subtitle,
                         color = pal.muted,
                         fontSize = 11.sp,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1238,30 +1262,16 @@ private fun XraySubscriptionGroupHeader(
                             else R.string.xray_expand_servers
                         ),
                         tint = if (toggleEnabled) pal.muted else pal.disabledMuted,
-                        modifier = Modifier.size(22.dp).rotate(chevronRotation),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(edgeColor.copy(alpha = 0.18f), RoundedCornerShape(15.dp))
+                            .padding(4.dp)
+                            .rotate(chevronRotation),
                     )
                 }
             }
             if (usedBytes != null || expiryText != null) {
-                Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 4.dp, bottom = 4.dp)) {
-                    if (usageFraction != null) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(pal.ink.copy(alpha = 0.10f)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(animatedFraction)
-                                    .fillMaxHeight()
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(usageColor),
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                    }
+                Column(Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp)) {
                     val usage: @Composable () -> Unit = {
                         if (usedBytes != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1296,7 +1306,12 @@ private fun XraySubscriptionGroupHeader(
                     }
                     val expiryLabel: @Composable () -> Unit = {
                         expiryText?.let { text ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier
+                                    .background(expiryColor.copy(alpha = 0.14f), RoundedCornerShape(50))
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 // Icon, so the warning does not rely on color alone.
                                 if (expiryColor != pal.muted) {
                                     Icon(
@@ -1322,6 +1337,24 @@ private fun XraySubscriptionGroupHeader(
                         ) {
                             Box(Modifier.weight(1f)) { usage() }
                             expiryLabel()
+                        }
+                    }
+                    if (usageFraction != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(pal.ink.copy(alpha = 0.10f)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(animatedFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(usageColor),
+                            )
                         }
                     }
                 }
