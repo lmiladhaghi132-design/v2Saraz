@@ -77,6 +77,11 @@ class MainViewModel(
                 groups = initialGroups,
                 selectedGroupId = initialSelectedGroupId,
                 selectedGuid = dataSource.getSelectServer(),
+                // Reopening the app while still connected: show the persisted exit IP
+                // for this config instantly instead of "Checking IP..." again.
+                exitIp = if (initialRunningState) {
+                    dataSource.getSelectServer()?.let { cachedExitIp(it) } ?: ""
+                } else "",
                 isRunning = initialRunningState,
                 statusText = if (initialRunningState) connectedText else disconnectedText,
                 confirmRemove = dataSource.getConfirmRemove(),
@@ -131,6 +136,10 @@ class MainViewModel(
 
     @Volatile
     private var ipCheckGeneration: Long = 0L
+
+    /** Config whose cached exit IP was already silently revalidated this session. */
+    @Volatile
+    private var ipSilentRevalidatedGuid: String? = null
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -295,6 +304,7 @@ class MainViewModel(
             MainAction.UpdateSubscriptions -> importConfigViaSub()
             MainAction.ExportAll -> exportAllAsync()
             MainAction.CheckIpCurrentServer -> checkCurrentServerIp()
+            MainAction.RevalidateIpCurrentServer -> checkCurrentServerIp(silent = true)
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
@@ -903,7 +913,15 @@ class MainViewModel(
 
     fun updateSelectedGuid(guid: String) {
         dataSource.setSelectServer(guid)
-        _uiState.update { it.copy(selectedGuid = guid) }
+        if (guid != uiState.value.selectedGuid) ipSilentRevalidatedGuid = null
+        _uiState.update {
+            it.copy(
+                selectedGuid = guid,
+                // New config: its own cached exit IP (instant) or blank (fresh check).
+                exitIp = if (it.isRunning) cachedExitIp(guid) ?: "" else it.exitIp,
+                isCheckingIp = if (it.isRunning) false else it.isCheckingIp
+            )
+        }
     }
 
     /** Re-syncs the UI with the real service state (broadcasts can be missed while backgrounded). */
@@ -1128,15 +1146,26 @@ class MainViewModel(
      * to the old exit server, so it is cancelled, its result invalidated via
      * the generation token, and the stale IP cleared before re-checking.
      */
-    fun checkCurrentServerIp(forceRestart: Boolean = false, waitForAutoSettle: Boolean = false) {
+    fun checkCurrentServerIp(
+        forceRestart: Boolean = false,
+        waitForAutoSettle: Boolean = false,
+        silent: Boolean = false
+    ) {
         if (!uiState.value.isRunning) return
         if (ipCheckJob?.isActive == true && !forceRestart) return
+        val guid = uiState.value.selectedGuid
+        // Silent revalidation runs once per config per session; the cached value
+        // stays on screen meanwhile (no "Checking..." flicker on app reopen).
+        if (silent && !forceRestart && uiState.value.exitIp.isNotBlank() &&
+            guid != null && guid == ipSilentRevalidatedGuid
+        ) return
+        if (guid != null) ipSilentRevalidatedGuid = guid
         ipCheckJob?.cancel()
         val generation = ++ipCheckGeneration
         _uiState.update {
             it.copy(
                 exitIp = if (forceRestart) "" else it.exitIp,
-                isCheckingIp = true
+                isCheckingIp = !(silent && it.exitIp.isNotBlank())
             )
         }
         ipCheckJob = viewModelScope.launch(ioDispatcher) {
@@ -1167,6 +1196,10 @@ class MainViewModel(
                 }
                 if (generation != ipCheckGeneration) return@launch
                 if (!ipInfo.isNullOrBlank()) {
+                    // Persist per config so reopening the app shows it instantly.
+                    if (guid != null && generation == ipCheckGeneration) {
+                        MmkvManager.encodeSettings(exitIpCacheKey(guid), ipInfo)
+                    }
                     _uiState.update { state ->
                         if (generation == ipCheckGeneration && state.isRunning) {
                             state.copy(exitIp = ipInfo, isCheckingIp = false)
@@ -1240,6 +1273,7 @@ class MainViewModel(
         // the case where the service was already running by the time this confirmation arrives.
         if (!running) {
             cancelIpCheck()
+            ipSilentRevalidatedGuid = null
             // Next session's first counter sample is a fresh baseline, not a delta
             // across the disconnect gap.
             lastTrafficSampleMs = 0L
@@ -1254,7 +1288,11 @@ class MainViewModel(
                 serviceStateKnown = true,
                 autoTestRequestId = if (requestAutoTest) state.autoTestRequestId + 1L else state.autoTestRequestId,
                 statusText = if (!clearTestingText && state.isTesting) state.statusText else if (running) connectedText else disconnectedText,
-                exitIp = if (!running) "" else state.exitIp,
+                exitIp = when {
+                    !running -> ""
+                    state.exitIp.isNotBlank() -> state.exitIp
+                    else -> state.selectedGuid?.let { cachedExitIp(it) } ?: ""
+                },
                 isCheckingIp = if (!running) false else state.isCheckingIp,
                 // Disconnect resets the usage total; the service starts a fresh count on the
                 // next connect (see CoreServiceManager.startTrafficMonitor).
@@ -1292,6 +1330,12 @@ class MainViewModel(
 
 
 /** Bytes/sec for a counter delta over [dtMs]; a reset counter (negative delta) reads as 0. */
+/** Persisted exit-IP cache, one entry per config guid: "(SE) 45.83.220.212". */
+private fun exitIpCacheKey(guid: String): String = "exit_ip_cache_$guid"
+
+private fun cachedExitIp(guid: String): String? =
+    MmkvManager.decodeSettingsString(exitIpCacheKey(guid))?.takeIf { it.isNotBlank() }
+
 private fun speedBps(deltaBytes: Long, dtMs: Long): Long =
     if (deltaBytes <= 0L || dtMs <= 0L) 0L else deltaBytes * 1000L / dtMs
 

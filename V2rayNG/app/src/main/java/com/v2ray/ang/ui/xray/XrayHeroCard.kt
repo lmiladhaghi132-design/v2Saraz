@@ -508,8 +508,14 @@ internal fun HeroCardBody(
                 // space (two-line height reserved). Tap while connected opens Details.
                 val ipInfo = remember(i.exitIp) { parseHeroIp(i.exitIp) }
                 val maskedIp = remember(ipInfo) { maskIp(ipInfo.ip) }
-                val islandFlagIso = parsed?.iso ?: ipInfo.countryCode
-                val islandFlagEmoji = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
+                // Island shows the REAL exit country (from the IP check), not the
+                // country parsed from the config name: they often differ, and the
+                // exit country is what websites see. Config-name country is only
+                // the fallback until the first check lands.
+                val islandFlagIso = ipInfo.countryCode ?: parsed?.iso
+                val islandFlagEmoji = ipInfo.flag.takeIf { it.isNotBlank() } ?: parsed?.emoji
+                val islandCountry = ipInfo.countryCode?.let { countryName(it, locale) ?: it }
+                    ?: serverName
                 // Exit-IP lookup for the island, ONLY after the tunnel is fully
                 // confirmed: core really running (not the optimistic state) and
                 // verification finished (isConnecting covers the ping/traffic
@@ -524,27 +530,25 @@ internal fun HeroCardBody(
                 // makes the effect fire exactly when proof exists.
                 val tunnelConfirmed = hero.isRunning && !hero.isConnecting &&
                     !hero.isDisconnecting && notice == null
+                // Fires on first connect (blank -> visible check) and on app reopen
+                // with a cached IP (silent background revalidation; the ViewModel
+                // runs it once per config and keeps the cached value on screen).
                 LaunchedEffect(tunnelConfirmed, i.exitIp, i.isCheckingIp, live?.lastSwitchWallMs) {
-                    if (tunnelConfirmed && i.exitIp.isBlank() && !i.isCheckingIp) {
+                    if (tunnelConfirmed && !i.isCheckingIp) {
                         onCheckIp()
                     }
                 }
-                // Two-line connected island: line 1 = flag country \u2022 Auto \u2022 ms + timer,
-                // line 2 = masked exit IP fetched once on first connect. When the IP's
-                // geolocation country differs from the server flag country, the IP line
-                // also carries that country's flag + code.
-                val ipMismatch = ipInfo.countryCode != null && parsed?.iso != null &&
-                    !ipInfo.countryCode.equals(parsed.iso, ignoreCase = true)
+                // Two-line connected island: line 1 = exit flag + exit country + ms
+                // + timer, line 2 = masked exit IP. No second flag: the primary
+                // flag already is the exit country.
                 val connectedIsland = IslandContent(
                     key = "connected",
                     flagIso = islandFlagIso, flagEmoji = islandFlagEmoji,
-                    primary = "\u2068$serverName\u2069",
+                    primary = "\u2068$islandCountry\u2069",
                     trailing = latencyText?.takeIf { it.isNotBlank() }?.let { "\u2066$it ms\u2069" },
                     secondary = maskedIp ?: stringResource(R.string.xray_checking_ip),
                     dot = pal.navSelected,
                     showTimer = true,
-                    secondaryFlagIso = if (ipMismatch) ipInfo.countryCode else null,
-                    secondaryFlagEmoji = if (ipMismatch) ipInfo.flag.takeIf { it.isNotBlank() } else null,
                 )
                 val islandContent = when {
                     hero.isConnecting -> IslandContent(
@@ -1555,13 +1559,20 @@ internal fun XrayDetailsSheetContent(
 
     val parsed = remember(nodeRemarks) { nodeRemarks?.let { parseRemarks(it) } }
     val ipInfo = remember(exitIp) { parseHeroIp(exitIp) }
-    // Location is a country only; the server name has its own row, so it can't push the label out.
-    val iso = parsed?.iso ?: ipInfo.countryCode
-    val flag = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
+    // Server country (parsed from the config name) and exit-IP country are
+    // separate rows: they often differ and one "Location" row was misleading.
     val unknown = stringResource(R.string.xray_unknown)
-    val locationValue = buildString {
-        if (!flag.isNullOrBlank()) append(flag).append(" ")
-        append(iso?.let { countryName(it, locale) ?: it } ?: unknown)
+    val serverCountryValue = buildString {
+        parsed?.emoji?.takeIf { it.isNotBlank() }?.let { append(it).append(" ") }
+        append(parsed?.iso?.let { countryName(it, locale) ?: it } ?: unknown)
+    }
+    val exitCountryValue = when {
+        ipInfo.countryCode != null -> buildString {
+            ipInfo.flag.takeIf { it.isNotBlank() }?.let { append(it).append(" ") }
+            append(countryName(ipInfo.countryCode, locale) ?: ipInfo.countryCode)
+        }
+        isCheckingIp -> stringResource(R.string.xray_checking)
+        else -> unknown
     }
     val pingValue = when {
         isPinging -> stringResource(R.string.xray_checking)
@@ -1574,7 +1585,6 @@ internal fun XrayDetailsSheetContent(
     val ipValue = when {
         isCheckingIp -> stringResource(R.string.xray_checking)
         exitIp.isBlank() -> stringResource(R.string.xray_check_ip)
-        ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.ip}"
         else -> ipInfo.ip
     }
     val context = LocalContext.current
@@ -1602,7 +1612,8 @@ internal fun XrayDetailsSheetContent(
         serverName?.let {
             HeroDetailMetric(stringResource(R.string.xray_server), it, pal, stacked = true)
         }
-        HeroDetailMetric(stringResource(R.string.xray_location), locationValue, pal)
+        HeroDetailMetric(stringResource(R.string.xray_server_country), serverCountryValue, pal)
+        HeroDetailMetric(stringResource(R.string.xray_exit_ip_country), exitCountryValue, pal)
         HeroDetailMetric(
             stringResource(R.string.xray_ping), pingValue, pal,
             onClick = if (isPinging) null else onCheckPing,

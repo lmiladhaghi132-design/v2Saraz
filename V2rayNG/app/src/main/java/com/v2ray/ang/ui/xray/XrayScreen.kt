@@ -715,7 +715,7 @@ fun XrayScreen(
                                     dark = dark,
                                     hero = heroState,
                                     tier = tier,
-                                    onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
+                                    onCheckIp = { onAction(MainAction.RevalidateIpCurrentServer) },
                                     onDetails = { showXrayDetails = true },
                                     onSelectServer = { guid, groupId ->
                                         if (uiState.isRunning && guid != uiState.selectedGuid) {

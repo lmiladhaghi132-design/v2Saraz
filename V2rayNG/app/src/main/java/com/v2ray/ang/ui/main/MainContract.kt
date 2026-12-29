@@ -65,6 +65,8 @@ sealed interface MainAction {
     data object CancelConnecting : MainAction
     data class TestCurrentServer(val requestId: Long) : MainAction
     data object CheckIpCurrentServer : MainAction
+    /** Island auto-check: silent background revalidation when a cached exit IP is shown. */
+    data object RevalidateIpCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction
     data object CancelTesting : MainAction

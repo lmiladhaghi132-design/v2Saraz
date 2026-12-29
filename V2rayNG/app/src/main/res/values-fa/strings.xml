@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_widget_name">تعویض</string>
     <string name="app_tile_name">تعویض</string>
@@ -590,6 +590,8 @@
     <string name="xray_auto_details">جزئیات اتصال خودکار</string>
     <string name="xray_connection_details">جزئیات اتصال</string>
     <string name="xray_location">موقعیت</string>
+    <string name="xray_server_country">کشور سرور</string>
+    <string name="xray_exit_ip_country">کشور آی‌پی خروجی</string>
     <string name="xray_speed">سرعت</string>
     <string name="xray_ip_address">آدرس IP</string>
     <string name="xray_excellent">عالی</string>

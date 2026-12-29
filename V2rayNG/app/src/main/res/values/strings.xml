@@ -619,6 +619,8 @@
     <string name="xray_auto_details">Auto details</string>
     <string name="xray_connection_details">Connection details</string>
     <string name="xray_location">Location</string>
+    <string name="xray_server_country">Server country</string>
+    <string name="xray_exit_ip_country">Exit IP country</string>
     <string name="xray_speed">Speed</string>
     <string name="xray_ip_address">IP address</string>
     <string name="xray_excellent">Excellent</string>
