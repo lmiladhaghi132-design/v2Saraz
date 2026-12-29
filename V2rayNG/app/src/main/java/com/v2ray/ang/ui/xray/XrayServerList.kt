@@ -1134,7 +1134,7 @@ private fun XraySubscriptionGroupHeader(
     var expiryText: String? = null
     var expiryColor = pal.muted
     if (expireMillis != null) {
-        val date = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(expireMillis))
+        val date = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(Date(expireMillis))
         val days = calendarDaysBetween(now, expireMillis)
         when {
             expireMillis <= now -> {
@@ -1142,15 +1142,15 @@ private fun XraySubscriptionGroupHeader(
                 expiryColor = pal.danger
             }
             days == 0 -> {
-                expiryText = stringResource(R.string.xray_expires_today)
+                expiryText = stringResource(R.string.xray_expires_today) + " " + SimpleDateFormat("HH:mm", Locale.US).format(Date(expireMillis))
                 expiryColor = warnColor
             }
             days <= EXPIRY_WARNING_DAYS -> {
-                expiryText = if (days == 1) {
+                expiryText = (if (days == 1) {
                     stringResource(R.string.xray_days_left_one)
                 } else {
                     stringResource(R.string.xray_days_left_other, days.toString())
-                }
+                }) + " • " + date
                 expiryColor = warnColor
             }
             else -> expiryText = stringResource(R.string.xray_expires, date)
@@ -1188,14 +1188,12 @@ private fun XraySubscriptionGroupHeader(
     val focused by interaction.collectIsFocusedAsState()
     // Stack usage and expiry when large text would squeeze them on one line.
     val stacked = LocalDensity.current.fontScale > 1.3f
-    val cardColor = if (dark) Color(0xFF1D2142) else Color(0xFFE9EBFF)
-    val edgeColor = if (dark) Color(0xFF8B93FF) else Color(0xFF4B55C9)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(cardColor)
-            .border(1.dp, edgeColor.copy(alpha = 0.28f), shape),
+            .background(pal.card)
+            .border(1.dp, pal.hairline, shape),
     ) {
         Column(
             modifier = Modifier
@@ -1264,7 +1262,7 @@ private fun XraySubscriptionGroupHeader(
                         tint = if (toggleEnabled) pal.muted else pal.disabledMuted,
                         modifier = Modifier
                             .size(30.dp)
-                            .background(edgeColor.copy(alpha = 0.18f), RoundedCornerShape(15.dp))
+                            .background(pal.ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp))
                             .padding(4.dp)
                             .rotate(chevronRotation),
                     )
@@ -1293,8 +1291,7 @@ private fun XraySubscriptionGroupHeader(
                                     Text(
                                         text = when {
                                             exhausted -> stringResource(R.string.xray_quota_used_up)
-                                            usageFraction > 0f && usageFraction < 0.01f -> "<1%"
-                                            else -> "${(usageFraction * 100).toInt()}%"
+                                            else -> String.format(Locale.US, "%.1f%%", usageFraction * 100)
                                         },
                                         color = usageColor,
                                         fontSize = 12.sp,
