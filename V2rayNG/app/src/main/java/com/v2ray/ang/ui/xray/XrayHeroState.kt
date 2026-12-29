@@ -263,8 +263,8 @@ internal class XrayHeroState(
      * so it only runs against a core the service has confirmed (not during the optimistic window).
      */
     fun onStatusTap() {
-        if (!effectiveRunning) requestToggle()
-        else if (isRunning && !isVerifying) {
+        // Connecting is the Connect button's job only; the status text never starts the VPN.
+        if (effectiveRunning && isRunning && !isVerifying) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             runPingAttempts(0L)
         }

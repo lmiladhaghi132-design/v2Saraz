@@ -441,15 +441,15 @@ internal fun HeroCardBody(
         }
     }
 
-    // Header (tap: connect / ping test). Normal / Landscape: first child of the card body (as before).
+    // Header (tap while connected: ping test). Normal / Landscape: first child of the card body (as before).
     // Compact: pinned ABOVE the scrolling slot, so the status never scrolls out of view.
     val headerBlock: @Composable () -> Unit = {
-        // ---------------- header (tap: connect / ping test)
+        // ---------------- header (tap while connected: ping test)
         Column(
             Modifier.fillMaxWidth().height(d.heroHeaderHeight * fs)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() }, indication = null,
-                    role = Role.Button, onClick = { hero.onStatusTap() },
+                    enabled = running, role = Role.Button, onClick = { hero.onStatusTap() },
                 ),
             verticalArrangement = Arrangement.Center,
         ) {

@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -289,7 +291,7 @@ fun XrayServerRow(
     val scope = rememberCoroutineScope()
     val persian = isPersianLocale()
     val dimens = LocalXrayDimens.current
-    val infoTouchSize = if (happStyle) 36.dp else if (narrow) 40.dp else if (dimens.serverRowVerticalPadding < 12.dp) 44.dp else 32.dp
+    val infoTouchSize = if (narrow) 40.dp else 48.dp
     fun t(en: String, fa: String) = if (persian) fa else en
 
     val leftActionsWidth = if (isAutoGroup) 72.dp else 186.dp   // Auto: Share only; else Pin | Test | Share
@@ -369,7 +371,7 @@ fun XrayServerRow(
                         ) { settleTo(0f); onPing() }
                         SwipeDivider(pal, leftProgress)
                     }
-                    SwipeAction(t("Share", "اشتراک"), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
+                    SwipeAction(t("Share", "هم‌رسانی"), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
                         Modifier.weight(1f),
                         reveal = staggeredReveal(leftProgress, 0, reduced), reduced = reduced, slideFromPx = -slidePx,
                     ) { settleTo(0f); onShare() }
@@ -543,7 +545,7 @@ fun XrayServerRow(
                     }
                     Column(Modifier.weight(1f)) {
                         Text(autoTitle, color = pal.ink, fontSize = if (happStyle) 15.sp else dimens.serverRowTitleSize, fontWeight = if (happStyle) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
-                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = if (happStyle) 11.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = if (happStyle) 12.5.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     RadioMark(isSelected, pal)
                 } else {
@@ -558,7 +560,7 @@ fun XrayServerRow(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isPinned) {
                                 Icon(painterResource(R.drawable.ic_lg_push_pin_24dp), contentDescription = "Pinned",
-                                    tint = pal.amber, modifier = Modifier.padding(end = 4.dp).size(13.dp))
+                                    tint = pal.muted, modifier = Modifier.padding(end = 4.dp).size(13.dp))
                             }
                             if (narrow) {
                                 NarrowServerName(parsed.title, pal.ink, dimens)
@@ -568,10 +570,10 @@ fun XrayServerRow(
                             }
                         }
                         val sub = if (subscriptionRemarks.isNotEmpty()) "$subtitle \u00B7 $subscriptionRemarks" else subtitle
-                        if (!narrow) Text(sub, color = pal.muted, fontSize = if (happStyle) 11.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!narrow) Text(sub, color = pal.muted, fontSize = if (happStyle) 12.5.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // Narrow: the ping result moves to the line where the subtitle is hidden, so the name
                         // keeps the width the trailing indicator used to take (it showed only "GB-2-" / "NB-...").
-                        if (narrow && trailing == null && !compactCell) {
+                        if (trailing == null && (narrow || compactCell)) {
                             PingIndicator(testResult, testDelayMillis, isTesting, pal, reduced)
                         }
                     }
@@ -582,11 +584,11 @@ fun XrayServerRow(
                             Modifier.size(infoTouchSize).clip(CircleShape).glassClickable(CircleShape, pal.dark, role = Role.Button, onClick = onInfo),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                "\u203A",
-                                color = if (happStyle) pal.muted.copy(alpha = 0.45f) else pal.muted,
-                                fontSize = if (happStyle) 20.sp else 22.sp,
-                                fontWeight = FontWeight.Bold,
+                            Icon(
+                                Icons.Outlined.Info,
+                                contentDescription = if (persian) "جزئیات سرور" else "Server details",
+                                tint = pal.muted,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }

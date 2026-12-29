@@ -88,6 +88,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -220,6 +222,8 @@ fun XrayScreen(
     var showRemoveConfirm by remember { mutableStateOf<String?>(null) }
     // Persist only GUIDs and scalar sheet arguments; ProfileItem itself is deliberately not put in a Bundle.
     var shareTargetGuid by remember { mutableStateOf<String?>(null) }
+    // (guid, groupId) waiting for the user's OK before the running tunnel restarts.
+    var pendingSwitch by remember { mutableStateOf<Pair<String, String>?>(null) }
     var shareTargetMore by remember { mutableStateOf(false) }
     var infoTargetGuid by remember { mutableStateOf<String?>(null) }
     var infoTargetResult by remember { mutableStateOf("") }
@@ -238,7 +242,8 @@ fun XrayScreen(
         if (searchQuery.isNotEmpty()) onAction(MainAction.Search(searchQuery))
     }
     val removeServer: (String) -> Unit = { guid ->
-        if (uiState.confirmRemove) showRemoveConfirm = guid else onAction(MainAction.RemoveServer(guid))
+        // Swipe delete cannot be undone, so the Xray screen always asks first.
+        showRemoveConfirm = guid
     }
 
     // One hero state for the whole Xray screen. It remains remembered across window-size and
@@ -278,6 +283,34 @@ fun XrayScreen(
     }
 
     // ---- dialogs (unchanged) ----
+    pendingSwitch?.let { (guid, groupId) ->
+        val name = remember(guid) { MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty() }
+        AlertDialog(
+            onDismissRequest = { pendingSwitch = null },
+            containerColor = pal.card,
+            title = { Text(if (persian) "تغییر سرور؟" else "Switch server?", color = pal.ink) },
+            text = {
+                Text(
+                    if (persian) "اتصال فعلی قطع و دوباره به «$name» وصل می‌شود."
+                    else "The connection will restart using \"$name\".",
+                    color = pal.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSwitch = null
+                    if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
+                    onAction(MainAction.SelectServer(guid))
+                }) { Text(if (persian) "تغییر" else "Switch", color = pal.ink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSwitch = null }) {
+                    Text(if (persian) "لغو" else "Cancel", color = pal.muted)
+                }
+            },
+        )
+    }
+
     MainDialogs(
         showDelAllConfirm = showDelAllConfirm, onDismissDelAll = { showDelAllConfirm = false },
         onConfirmDelAll = { showDelAllConfirm = false; onAction(MainAction.RemoveAllServers) },
@@ -369,6 +402,11 @@ fun XrayScreen(
     // Update subscription, Sort by ping, Ping, Rename, Copy subscription link.
     // Default / All have no subscription link: sub-only rows are hidden there.
     val clipboardManager = LocalClipboardManager.current
+    val hintContext = LocalContext.current
+    val hintPrefs = remember(hintContext) {
+        hintContext.getSharedPreferences("xray_ui_hints", android.content.Context.MODE_PRIVATE)
+    }
+    var showSwipeHint by remember { mutableStateOf(!hintPrefs.getBoolean("swipe_hint_seen", false)) }
     val toastContext = LocalContext.current
     menuGroup?.let { group ->
         val isRealSubscription = group.id.isNotEmpty() &&
@@ -575,7 +613,7 @@ fun XrayScreen(
     if (currentGroup != null && currentGroup.id.isNotEmpty()) lastRealId = currentGroup.id
     val shownSub = realGroups.firstOrNull { it.id == lastRealId } ?: realGroups.firstOrNull()
     val subName = shownSub?.remarks?.takeIf { it.isNotEmpty() }
-        ?: if (persian) "انتخاب سابسکریپشن" else "Select subscription"
+        ?: if (persian) "انتخاب اشتراک" else "Select subscription"
 
     // ---- tabs: selection, per-tab saved UI state, back stack ----
     val tabs = rememberXrayTabState(if (startOnAwg) XrayTab.Awg else XrayTab.Xray)
@@ -711,10 +749,14 @@ fun XrayScreen(
                                     onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
                                     onDetails = { showXrayDetails = true },
                                     onSelectServer = { guid, groupId ->
-                                        if (groupId != uiState.selectedGroupId) {
-                                            onAction(MainAction.SelectGroup(groupId))
+                                        if (uiState.isRunning && guid != uiState.selectedGuid) {
+                                            pendingSwitch = guid to groupId
+                                        } else {
+                                            if (groupId != uiState.selectedGroupId) {
+                                                onAction(MainAction.SelectGroup(groupId))
+                                            }
+                                            onAction(MainAction.SelectServer(guid))
                                         }
-                                        onAction(MainAction.SelectServer(guid))
                                     },
                                     onShareServer = { guid, _ -> shareTargetGuid = guid; shareTargetMore = false },
                                     onInfoServer = { guid, _, result, millis ->
@@ -1027,6 +1069,32 @@ fun XrayScreen(
             }
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.
+        if (showSwipeHint && !effectiveDoubleColumn && shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
+            groups.isNotEmpty() && !miniBarVisible && !listScrolled
+        ) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = railStart, end = railEnd)
+                    .padding(start = 16.dp, end = 16.dp, bottom = barClearance)
+                    .widthIn(max = 480.dp)
+                    .background(pal.card, RoundedCornerShape(18.dp))
+                    .border(1.dp, pal.hairline, RoundedCornerShape(18.dp))
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (persian) "برای سنجاق، تست، هم‌رسانی یا حذف، ردیف سرور را به چپ و راست بکشید."
+                    else "Swipe a server left or right to pin, test, share or delete it.",
+                    color = pal.ink, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    showSwipeHint = false
+                    hintPrefs.edit().putBoolean("swipe_hint_seen", true).apply()
+                }) { Text(if (persian) "فهمیدم" else "Got it", color = pal.ink) }
+            }
+        }
+
         val onNavSelect: (Int) -> Unit = { i -> XrayTab.entries.firstOrNull { it.navIndex == i }?.let { tabs.select(it) } }
         if (railMode) {
             GlassNavRail(
