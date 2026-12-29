@@ -345,10 +345,14 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun restartV2Ray() {
-        if (mainViewModel.uiState.value.isRunning) LauncherManager.stopService(this)
+        // Restart only restarts: it never connects a tunnel that is off.
+        if (!mainViewModel.uiState.value.isRunning) return
+        LauncherManager.stopService(this)
+        connectCancelled = false
         lifecycleScope.launch {
             delay(500.milliseconds)
-            startV2Ray()
+            val permission = if (SettingsManager.isVpnMode()) VpnService.prepare(this@MainActivity) else null
+            if (permission == null) startV2Ray() else requestVpnPermission.launch(permission)
         }
     }
 

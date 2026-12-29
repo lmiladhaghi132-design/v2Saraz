@@ -1537,8 +1537,8 @@ internal fun XrayDetailsSheetContent(
     }
 
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 560.dp)
-            .verticalScroll(rememberScrollState())
+        // Height cap and scrolling come from the sheet (SheetBoundedScroll).
+        Modifier.fillMaxWidth()
             .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

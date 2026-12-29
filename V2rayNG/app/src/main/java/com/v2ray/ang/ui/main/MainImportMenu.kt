@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.ui.glass.SheetBoundedScroll
 import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
@@ -214,36 +215,38 @@ fun ShareMethodDialog(
         dragHandle = { GlassSheetHandle() }
     ) {
         // Content wraps its height; GlassSheet already adds its own bottom inset.
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-            if (profile.remarks.isNotBlank()) {
-                GlassSheetTitle(text = profile.remarks)
-            }
-            GlassSheetGroup {
-                menuActions.forEachIndexed { index, action ->
-                    if (index > 0) GlassDivider()
-                    GlassSheetItem(
-                        title = stringResource(action.labelRes),
-                        icon = painterResource(
-                            when (action) {
-                                ServerMenuAction.ShareQRCode -> R.drawable.ic_lg_qr_code_scanner_24dp
-                                ServerMenuAction.ShareClipboard -> R.drawable.ic_lg_content_copy_standard_24dp
-                                ServerMenuAction.ShareFullContent -> R.drawable.ic_lg_description_standard_24dp
-                                ServerMenuAction.Edit -> R.drawable.ic_lg_edit_standard_24dp
-                                ServerMenuAction.Delete -> R.drawable.ic_delete_24dp
+        SheetBoundedScroll {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                if (profile.remarks.isNotBlank()) {
+                    GlassSheetTitle(text = profile.remarks)
+                }
+                GlassSheetGroup {
+                    menuActions.forEachIndexed { index, action ->
+                        if (index > 0) GlassDivider()
+                        GlassSheetItem(
+                            title = stringResource(action.labelRes),
+                            icon = painterResource(
+                                when (action) {
+                                    ServerMenuAction.ShareQRCode -> R.drawable.ic_lg_qr_code_scanner_24dp
+                                    ServerMenuAction.ShareClipboard -> R.drawable.ic_lg_content_copy_standard_24dp
+                                    ServerMenuAction.ShareFullContent -> R.drawable.ic_lg_description_standard_24dp
+                                    ServerMenuAction.Edit -> R.drawable.ic_lg_edit_standard_24dp
+                                    ServerMenuAction.Delete -> R.drawable.ic_delete_24dp
+                                }
+                            ),
+                            danger = action == ServerMenuAction.Delete,
+                            onClick = {
+                                onDismiss()
+                                when (action) {
+                                    ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
+                                    ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
+                                    ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
+                                    ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
+                                    ServerMenuAction.Delete -> onRemove(guid)
+                                }
                             }
-                        ),
-                        danger = action == ServerMenuAction.Delete,
-                        onClick = {
-                            onDismiss()
-                            when (action) {
-                                ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
-                                ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
-                                ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))
-                                ServerMenuAction.Edit -> onAction(MainAction.EditServer(guid, profile))
-                                ServerMenuAction.Delete -> onRemove(guid)
-                            }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

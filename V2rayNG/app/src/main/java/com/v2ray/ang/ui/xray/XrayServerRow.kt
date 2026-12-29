@@ -170,25 +170,6 @@ private fun PingContent(
     }
 }
 
-/** The Auto radio: ring, with a filled dot when active. Ink color, readable on both themes. */
-@Composable
-private fun RadioMark(active: Boolean, pal: GlassPalette) {
-    val reduced = rememberReducedMotion()
-    val dot by animateFloatAsState(
-        if (active) 1f else 0f,
-        if (reduced) snap() else spring(dampingRatio = 0.6f, stiffness = 500f),
-        label = "radioDot",
-    )
-    Box(Modifier.size(22.dp).border(2.dp, if (active) pal.ink else pal.muted, CircleShape),
-        contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(10.dp)
-                .graphicsLayer { scaleX = dot; scaleY = dot; alpha = dot.coerceIn(0f, 1f) }
-                .background(pal.ink, CircleShape),
-        )
-    }
-}
-
 /**
  * One swipe action: FLAT cell (no saturated block). Label in ink, icon in [iconTint]; [fill] is
  * Transparent except for the destructive action. Min touch height = the row height (64 dp).
@@ -489,7 +470,7 @@ fun XrayServerRow(
                     when {
                         // No full accent border around the selected row: the soft
                         // green tint (above), the start-side accent bar (below)
-                        // and radio/ping state mark the selection.
+                        // and ping state mark the selection.
                         // Unified rows draw only the container outline (sides +
                         // outer top/bottom) as hairlines, selected or not, so
                         // there is no per-row card border or double line.
@@ -576,7 +557,6 @@ fun XrayServerRow(
                         Text(autoTitle, color = pal.ink, fontSize = if (happStyle) 15.sp else dimens.serverRowTitleSize, fontWeight = if (happStyle) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
                         if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = if (happStyle) 12.5.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    RadioMark(isSelected, pal)
                 } else {
                     if (!compactCell && !(narrow && hideFlag)) {
                         if (happStyle && !narrow) {

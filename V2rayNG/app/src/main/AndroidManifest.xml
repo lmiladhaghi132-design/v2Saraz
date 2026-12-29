@@ -54,6 +54,7 @@
 
         <activity
             android:name=".ui.main.MainActivity"
+            android:windowSoftInputMode="stateUnchanged|adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|keyboard|navigation"
             android:exported="true"
             android:launchMode="singleTask"

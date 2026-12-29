@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.xray
 
 
+import com.v2ray.ang.ui.glass.SheetBoundedScroll
 import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
@@ -93,6 +94,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import android.widget.Toast
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -123,7 +126,6 @@ import com.v2ray.ang.ui.main.LocalAutoLive
 import com.v2ray.ang.ui.main.MainAction
 import com.v2ray.ang.ui.main.MainDialogs
 import com.v2ray.ang.ui.main.MainViewModel
-import com.v2ray.ang.ui.main.MoreActionsSheet
 import com.v2ray.ang.ui.main.ShareMethodDialog
 import com.v2ray.ang.ui.settings.EmbeddedSettings
 import com.v2ray.ang.ui.settings.SettingsScreen
@@ -203,15 +205,15 @@ fun XrayScreen(
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showImportMenu by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var menuGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var renameGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var focusGroupId by remember { mutableStateOf<String?>(null) }
     var focusGroupRequest by remember { mutableIntStateOf(0) }
-    var showDelAllConfirm by remember { mutableStateOf(false) }
-    var showDelDuplicateConfirm by remember { mutableStateOf(false) }
-    var showDelInvalidConfirm by remember { mutableStateOf(false) }
+    // Bulk delete waiting for confirmation: what to delete, and in which group.
+    var deleteRequest by remember {
+        mutableStateOf<Pair<GroupDelete, com.v2ray.ang.dto.GroupMapItem>?>(null)
+    }
     var showRemoveConfirm by remember { mutableStateOf<String?>(null) }
     // Persist only GUIDs and scalar sheet arguments; ProfileItem itself is deliberately not put in a Bundle.
     var shareTargetGuid by remember { mutableStateOf<String?>(null) }
@@ -275,7 +277,22 @@ fun XrayScreen(
         }.toMap()
     }
 
-    // ---- dialogs (unchanged) ----
+    // Group and server count named in the bulk delete dialogs.
+    val deleteScope = deleteRequest?.second?.let { group ->
+        val count = remember(deleteRequest) {
+            mainViewModel.serversForGroup(group.id).value.count {
+                !com.v2ray.ang.core.auto.runtime.AutoGroupManager.isAutoManaged(it.profile)
+            }
+        }
+        stringResource(
+            if (searchQuery.isEmpty()) R.string.xray_scope else R.string.xray_scope_search,
+            // Isolated so a Latin group name does not reorder the Persian sentence.
+            "\u2068" + groupTitle(group) + "\u2069",
+            count,
+        )
+    }
+
+    // ---- dialogs ----
     pendingSwitch?.let { (guid, groupId) ->
         val name = remember(guid) { MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty() }
         AlertDialog(
@@ -304,14 +321,27 @@ fun XrayScreen(
     }
 
     MainDialogs(
-        showDelAllConfirm = showDelAllConfirm, onDismissDelAll = { showDelAllConfirm = false },
-        onConfirmDelAll = { showDelAllConfirm = false; onAction(MainAction.RemoveAllServers) },
-        showDelDuplicateConfirm = showDelDuplicateConfirm, onDismissDelDuplicate = { showDelDuplicateConfirm = false },
-        onConfirmDelDuplicate = { showDelDuplicateConfirm = false; onAction(MainAction.RemoveDuplicateServers) },
-        showDelInvalidConfirm = showDelInvalidConfirm, onDismissDelInvalid = { showDelInvalidConfirm = false },
-        onConfirmDelInvalid = { showDelInvalidConfirm = false; onAction(MainAction.RemoveInvalidServers) },
+        showDelAllConfirm = deleteRequest?.first == GroupDelete.All,
+        onDismissDelAll = { deleteRequest = null },
+        onConfirmDelAll = {
+            deleteRequest?.second?.let { mainViewModel.removeAllServerAsync(it.id) }
+            deleteRequest = null
+        },
+        showDelDuplicateConfirm = deleteRequest?.first == GroupDelete.Duplicate,
+        onDismissDelDuplicate = { deleteRequest = null },
+        onConfirmDelDuplicate = {
+            deleteRequest?.second?.let { mainViewModel.removeDuplicateServerAsync(it.id) }
+            deleteRequest = null
+        },
+        showDelInvalidConfirm = deleteRequest?.first == GroupDelete.Invalid,
+        onDismissDelInvalid = { deleteRequest = null },
+        onConfirmDelInvalid = {
+            deleteRequest?.second?.let { mainViewModel.removeInvalidServerAsync(it.id) }
+            deleteRequest = null
+        },
         showRemoveConfirm = showRemoveConfirm, onDismissRemove = { showRemoveConfirm = null },
         onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) },
+        deleteScope = deleteScope,
     )
     shareTargetGuid?.let { guid ->
         val profile = remember(guid) { MmkvManager.decodeServerConfig(guid) }
@@ -358,15 +388,6 @@ fun XrayScreen(
             }
         }
     }
-    if (showMoreMenu) {
-        MoreActionsSheet(
-            onDismiss = { showMoreMenu = false },
-            onAction = onAction,
-            onDelAllConfig = { showDelAllConfirm = true },
-            onDelDuplicateConfig = { showDelDuplicateConfirm = true },
-            onDelInvalidConfig = { showDelInvalidConfirm = true },
-        )
-    }
     if (showAwgAdd) {
         AwgAddSheet(
             maxHeight = maxSheetHeight, actions = awg, onDismiss = { showAwgAdd = false },
@@ -404,169 +425,123 @@ fun XrayScreen(
         val isRealSubscription = group.id.isNotEmpty() &&
             group.id != AppConfig.DEFAULT_SUBSCRIPTION_ID
         val subscriptionLink = if (isRealSubscription) mainViewModel.subscriptionUrl(group.id) else null
+        val servers by remember(group.id) { mainViewModel.serversForGroup(group.id) }
+            .collectAsStateWithLifecycle()
+        val serverCount = servers.count {
+            !com.v2ray.ang.core.auto.runtime.AutoGroupManager.isAutoManaged(it.profile)
+        }
+        // Every row closes the sheet first, then runs.
+        fun then(action: () -> Unit): () -> Unit = { menuGroup = null; action() }
         GlassSheet(onDismissRequest = { menuGroup = null },
             shape = sheetShape, containerColor = sheetColor, tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(
-                    text = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
-                        stringResource(R.string.xray_default)
-                    } else group.remarks.takeIf { it.isNotEmpty() }
-                        ?: stringResource(R.string.xray_subscription),
-                    color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 10.dp),
+            SheetBoundedScroll {
+                XrayGroupMenuContent(
+                    title = groupTitle(group),
+                    subtitle = stringResource(
+                        if (serverCount == 1) R.string.xray_server_count_one
+                        else R.string.xray_server_count_other,
+                        serverCount.toString(),
+                    ),
+                    isRunning = uiState.isRunning,
+                    isTesting = uiState.isTesting,
+                    onRestart = then { onAction(MainAction.RestartService) },
+                    onTcping = then { mainViewModel.testAllRealPing(onlyTcp = true, groupIdOverride = group.id) },
+                    onRealDelay = then { mainViewModel.testGroupServers(group.id) },
+                    onStopTest = then { onAction(MainAction.CancelTesting) },
+                    onSort = then {
+                        if (group.id.isEmpty()) onAction(MainAction.SortByTestResults)
+                        else mainViewModel.sortGroupByPing(group.id)
+                    },
+                    // The default group has nothing to update; "" means every subscription.
+                    onUpdate = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) null
+                    else then { mainViewModel.updateSubscription(group.id) },
+                    onRename = if (isRealSubscription) then { renameGroup = group } else null,
+                    onCopyLink = subscriptionLink?.let { link ->
+                        then {
+                            clipboardManager.setText(AnnotatedString(link))
+                            Toast.makeText(toastContext, linkCopiedText, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onLocate = then {
+                        // An active search could hide the server we are about to locate.
+                        if (searchQuery.isNotEmpty()) {
+                            searchQuery = ""
+                            showSearch = false
+                            onAction(MainAction.Search(""))
+                        }
+                        onAction(MainAction.LocateSelectedServer)
+                    },
+                    onExport = then { mainViewModel.exportAllAsync(group.id) },
+                    onDeleteAll = then { deleteRequest = GroupDelete.All to group },
+                    onDeleteDuplicate = then { deleteRequest = GroupDelete.Duplicate to group },
+                    onDeleteInvalid = then { deleteRequest = GroupDelete.Invalid to group },
                 )
-                val menuRows = buildList<Triple<Int, String, () -> Unit>> {
-                    if (isRealSubscription) {
-                        add(
-                            Triple(
-                                R.drawable.ic_lg_sync_standard_24dp,
-                                stringResource(R.string.xray_update_subscription),
-                            ) { mainViewModel.updateSubscription(group.id) },
-                        )
-                    }
-                    if (group.id.isNotEmpty()) {
-                        add(
-                            Triple(
-                                R.drawable.ic_lg_sort_standard_24dp,
-                                stringResource(R.string.xray_sort_by_ping),
-                            ) { mainViewModel.sortGroupByPing(group.id) },
-                        )
-                    }
-                    add(
-                        Triple(
-                            R.drawable.ic_lg_speed_24dp,
-                            if (uiState.isTesting) {
-                                stringResource(R.string.xray_stop_test)
-                            } else stringResource(R.string.xray_ping),
-                        ) {
-                            if (uiState.isTesting) onAction(MainAction.CancelTesting)
-                            else mainViewModel.testGroupServers(group.id)
-                        },
-                    )
-                    if (isRealSubscription) {
-                        add(
-                            Triple(
-                                R.drawable.ic_lg_edit_standard_24dp,
-                                stringResource(R.string.xray_rename),
-                            ) { renameGroup = group },
-                        )
-                    }
-                    if (subscriptionLink != null) {
-                        add(
-                            Triple(
-                                R.drawable.ic_lg_content_copy_standard_24dp,
-                                stringResource(R.string.xray_copy_subscription_link),
-                            ) {
-                                clipboardManager.setText(AnnotatedString(subscriptionLink))
-                                Toast.makeText(
-                                    toastContext,
-                                    linkCopiedText,
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            },
-                        )
-                    }
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(pal.card)
-                        .border(1.dp, pal.hairline, RoundedCornerShape(24.dp)),
-                ) {
-                    menuRows.forEachIndexed { index, (iconRes, label, action) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable(role = Role.Button) { menuGroup = null; action() }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(pal.trackOff),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painterResource(iconRes), contentDescription = null,
-                                    tint = pal.ink, modifier = Modifier.size(21.dp),
-                                )
-                            }
-                            Spacer(Modifier.size(12.dp))
-                            Text(label, color = pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (index < menuRows.lastIndex) {
-                            Box(
-                                Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp)
-                                    .height(1.dp).background(pal.hairline),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
 
     // Rename a subscription group; persisted by the ViewModel in its SubscriptionItem.
     renameGroup?.let { group ->
-        var nameText by remember(group.id) { mutableStateOf(group.remarks) }
+        // Starts with the cursor at the end of the current name.
+        var nameField by remember(group.id) {
+            mutableStateOf(TextFieldValue(group.remarks, TextRange(group.remarks.length)))
+        }
+        val nameText = nameField.text
         GlassSheet(onDismissRequest = { renameGroup = null },
             shape = sheetShape, containerColor = sheetColor, tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(
-                    text = stringResource(R.string.xray_rename_subscription),
-                    color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = { nameText = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.xray_name)) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = pal.ink, unfocusedTextColor = pal.ink,
-                        focusedBorderColor = pal.navSelected, unfocusedBorderColor = pal.hairline,
-                        focusedLabelColor = pal.navSelected, unfocusedLabelColor = pal.muted,
-                        cursorColor = pal.navSelected,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            SheetBoundedScroll {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        text = stringResource(R.string.xray_cancel),
-                        color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button) { renameGroup = null }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        text = stringResource(R.string.xray_rename_subscription),
+                        color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(bottom = 12.dp),
                     )
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = stringResource(R.string.xray_save),
-                        color = if (nameText.isBlank()) pal.muted.copy(alpha = 0.4f)
-                        else pal.navSelected,
-                        fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, enabled = nameText.isNotBlank()) {
-                                mainViewModel.renameGroup(group.id, nameText)
-                                renameGroup = null
-                            }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    OutlinedTextField(
+                        value = nameField,
+                        onValueChange = { nameField = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.xray_name)) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = pal.ink, unfocusedTextColor = pal.ink,
+                            focusedBorderColor = pal.navSelected, unfocusedBorderColor = pal.hairline,
+                            focusedLabelColor = pal.navSelected, unfocusedLabelColor = pal.muted,
+                            cursorColor = pal.navSelected,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.xray_cancel),
+                            color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button) { renameGroup = null }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = stringResource(R.string.xray_save),
+                            color = if (nameText.isBlank()) pal.muted.copy(alpha = 0.4f)
+                            else pal.navSelected,
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button, enabled = nameText.isNotBlank()) {
+                                    mainViewModel.renameGroup(group.id, nameText)
+                                    renameGroup = null
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -582,18 +557,20 @@ fun XrayScreen(
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() },
         ) {
-            XrayDetailsSheetContent(
-                live = live,
-                dark = dark,
-                nodeRemarks = live?.current
-                    ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks },
-                pingMs = live?.latencyMs?.toString() ?: heroState.lastPingMs,
-                exitIp = uiState.exitIp,
-                isCheckingIp = uiState.isCheckingIp,
-                onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
-                downloadSpeedBps = uiState.downloadSpeedBps,
-                uploadSpeedBps = uiState.uploadSpeedBps,
-            )
+            SheetBoundedScroll {
+                XrayDetailsSheetContent(
+                    live = live,
+                    dark = dark,
+                    nodeRemarks = live?.current
+                        ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks },
+                    pingMs = live?.latencyMs?.toString() ?: heroState.lastPingMs,
+                    exitIp = uiState.exitIp,
+                    isCheckingIp = uiState.isCheckingIp,
+                    onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
+                    downloadSpeedBps = uiState.downloadSpeedBps,
+                    uploadSpeedBps = uiState.uploadSpeedBps,
+                )
+            }
         }
     }
 
@@ -868,7 +845,6 @@ fun XrayScreen(
                 onPickSubscription = { showGroupSheet = true },
                 onUpdate = { onAction(MainAction.UpdateSubscriptions) },
                 onAdd = { showImportMenu = true },
-                onMore = { showMoreMenu = true },
                 searchLabel = stringResource(R.string.xray_search),
             )
         }
@@ -885,7 +861,8 @@ fun XrayScreen(
                 onSearchOpen = { showSearch = true },
                 onSearchClose = { searchQuery = ""; onAction(MainAction.Search("")); showSearch = false },
                 onAdd = { showImportMenu = true },
-                onMore = { showMoreMenu = true },
+                onMore = {},
+                showMore = false,
                 searchLabel = stringResource(R.string.xray_search),
             )
         }
@@ -1022,3 +999,13 @@ fun XrayScreen(
     }
     }
 }
+
+/** Display name of a group, for its menu and dialogs. */
+@Composable
+private fun groupTitle(group: com.v2ray.ang.dto.GroupMapItem): String = when (group.id) {
+    "" -> stringResource(R.string.xray_all_subscriptions)
+    AppConfig.DEFAULT_SUBSCRIPTION_ID -> stringResource(R.string.xray_default)
+    else -> group.remarks.takeIf { it.isNotEmpty() } ?: stringResource(R.string.xray_subscription)
+}
+
+private enum class GroupDelete { All, Duplicate, Invalid }

@@ -789,5 +789,16 @@
     <string name="ui_no_matching_subscription">No matching subscription</string>
     <string name="ui_share">Share</string>
     <string name="ui_edit">Edit</string>
+    <string name="xray_all_subscriptions">All subscriptions</string>
+    <string name="xray_scope">Applies to: %1$s · %2$d servers</string>
+    <string name="xray_scope_search">Applies to search results in: %1$s · %2$d servers</string>
+    <string name="xray_selected_server_kept">The selected server will be kept.</string>
+    <string name="xray_menu_tcping">TCPING</string>
+    <string name="xray_menu_real_delay">Real delay</string>
+    <string name="xray_menu_locate">Find connected server</string>
+    <string name="xray_menu_export">Copy configs to clipboard (except custom)</string>
+    <string name="xray_menu_delete_all">Delete all servers</string>
+    <string name="xray_menu_delete_duplicate">Delete duplicate servers</string>
+    <string name="xray_menu_delete_invalid">Delete invalid servers (test first)</string>
 </resources>
 

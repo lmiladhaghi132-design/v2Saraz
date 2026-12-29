@@ -760,4 +760,15 @@
     <string name="ui_no_matching_subscription">موردی با این عبارت پیدا نشد</string>
     <string name="ui_share">هم‌رسانی</string>
     <string name="ui_edit">ویرایش</string>
+    <string name="xray_all_subscriptions">همه‌ی اشتراک‌ها</string>
+    <string name="xray_scope">محدوده: %1$s · %2$d سرور</string>
+    <string name="xray_scope_search">محدوده: نتایج جستجو در %1$s · %2$d سرور</string>
+    <string name="xray_selected_server_kept">سرور انتخاب‌شده نگه داشته می‌شود.</string>
+    <string name="xray_menu_tcping">TCPING</string>
+    <string name="xray_menu_real_delay">تأخیر واقعی</string>
+    <string name="xray_menu_locate">پیدا کردن سرور متصل</string>
+    <string name="xray_menu_export">کپی کانفیگ‌ها در کلیپ‌بورد (به‌جز سفارشی)</string>
+    <string name="xray_menu_delete_all">حذف همه‌ی سرورها</string>
+    <string name="xray_menu_delete_duplicate">حذف سرورهای تکراری</string>
+    <string name="xray_menu_delete_invalid">حذف سرورهای نامعتبر (اول تست کنید)</string>
 </resources>

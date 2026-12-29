@@ -458,8 +458,9 @@ internal fun XraySectionedServerPage(
             repeat(30) {
                 val items = latestFlatItems.value
                 val rowIndex = items.indexOfFirst {
+                    // Match by guid: positions can shift while a cleared search reloads the rows.
                     it is SectionItem.ServerRow && it.group.id == target.groupId &&
-                        it.indexInGroup == target.itemPosition
+                        it.server.guid == selectedGuid
                 }
                 val headerIndex = items.indexOfFirst {
                     it is SectionItem.Header && it.group.id == target.groupId

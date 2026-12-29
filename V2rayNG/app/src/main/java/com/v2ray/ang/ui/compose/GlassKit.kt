@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.compose
 
+import com.v2ray.ang.ui.glass.SheetBoundedScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -390,9 +391,11 @@ fun GlassSheetBody(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
-        GlassSheetTitle(text = title, modifier = Modifier.padding(horizontal = 2.dp))
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+    SheetBoundedScroll {
+        Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+            GlassSheetTitle(text = title, modifier = Modifier.padding(horizontal = 2.dp))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = content)
+        }
     }
 }
 

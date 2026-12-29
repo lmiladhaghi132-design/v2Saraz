@@ -34,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -55,7 +58,7 @@ import com.v2ray.ang.ui.glass.glassPalette
 
 /** Large top radius for the three-dots sheet (the shared GlassSheetShape is 26dp). */
 private val MoreSheetShape = RoundedCornerShape(topStart = 0.dp, topEnd = 32.dp)
-private val MoreCardShape = RoundedCornerShape(24.dp)
+internal val MoreCardShape = RoundedCornerShape(24.dp)
 
 /**
  * Three-dots actions as a glass bottom sheet:
@@ -207,15 +210,19 @@ fun MoreActionsSheet(
 }
 
 @Composable
-private fun RestartPill(pal: GlassPalette, label: String, onClick: () -> Unit) {
+internal fun RestartPill(pal: GlassPalette, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     // Primary action of the sheet: solid accent capsule, centered icon + label (palette colours only).
     val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .background(pal.accent)
-            .glassClickable(shape, pal.dark, role = Role.Button, onClick = onClick)
+            .then(
+                if (enabled) Modifier.glassClickable(shape, pal.dark, role = Role.Button, onClick = onClick)
+                else Modifier.semantics { disabled() }
+            )
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -240,7 +247,7 @@ private fun RestartPill(pal: GlassPalette, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ActionTile(
+internal fun ActionTile(
     pal: GlassPalette,
     fill: Color,
     border: BorderStroke,
@@ -290,7 +297,7 @@ private fun ActionTile(
 }
 
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     pal: GlassPalette,
     @DrawableRes iconRes: Int,
     label: String,
@@ -339,7 +346,7 @@ private fun ActionRow(
 
 /** Hairline inset 68 dp from the start edge, aligning under the label text past the icon chip. */
 @Composable
-private fun RowDivider(color: Color) {
+internal fun RowDivider(color: Color) {
     Box(
         Modifier
             .fillMaxWidth()

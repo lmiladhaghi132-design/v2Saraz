@@ -459,7 +459,9 @@ object MmkvManager {
         val autoGuids = allGuids.filterTo(mutableSetOf()) {
             isAutoManagedProfile(decodeServerConfig(it))
         }
-        val doomed = allGuids.filter { it !in autoGuids }
+        // Bulk delete never removes the selected server (it may be carrying the live tunnel).
+        val keptGuids = autoGuids + listOfNotNull(getSelectServer())
+        val doomed = allGuids.filter { it !in keptGuids }
         doomed.forEach { guid ->
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
@@ -476,7 +478,7 @@ object MmkvManager {
 
         (decodeSubscriptions().map { it.guid } + DEFAULT_SUBSCRIPTION_ID).distinct()
             .forEach { subId ->
-                val kept = decodeServerList(subId).filter { it in autoGuids }
+                val kept = decodeServerList(subId).filter { it in keptGuids }
                 encodeServerList(kept.toMutableList(), subId)
             }
         return doomed.size
@@ -490,9 +492,10 @@ object MmkvManager {
      */
     fun removeInvalidServer(guid: String): Int {
         var count = 0
+        val selected = getSelectServer()
         if (guid.isNotEmpty()) {
             decodeServerAffiliationInfo(guid)?.let { aff ->
-                if (aff.testDelayMillis < 0L &&
+                if (aff.testDelayMillis < 0L && guid != selected &&
                     !isAutoManagedProfile(decodeServerConfig(guid))
                 ) {
                     removeServer(guid)
@@ -502,7 +505,7 @@ object MmkvManager {
         } else {
             serverAffStorage.allKeys()?.forEach { key ->
                 decodeServerAffiliationInfo(key)?.let { aff ->
-                    if (aff.testDelayMillis < 0L &&
+                    if (aff.testDelayMillis < 0L && key != selected &&
                         !isAutoManagedProfile(decodeServerConfig(key))
                     ) {
                         removeServer(key)

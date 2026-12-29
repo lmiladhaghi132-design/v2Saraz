@@ -19,25 +19,29 @@ fun MainDialogs(
     showRemoveConfirm: String?,
     onDismissRemove: () -> Unit,
     onConfirmRemove: (String) -> Unit,
+    deleteScope: String? = null,
 ) {
+    val scopeSuffix = deleteScope?.let {
+        "\n\n" + it + "\n" + stringResource(R.string.xray_selected_server_kept)
+    }.orEmpty()
     SubscriptionRoutingPromptHost()
     if (showDelAllConfirm) {
         DeleteConfirmDialog(
-            message = stringResource(R.string.confirm_delete_visible_profiles),
+            message = stringResource(R.string.confirm_delete_visible_profiles) + scopeSuffix,
             onConfirm = onConfirmDelAll,
             onDismiss = onDismissDelAll
         )
     }
     if (showDelDuplicateConfirm) {
         DeleteConfirmDialog(
-            message = stringResource(R.string.confirm_delete_duplicate_profiles),
+            message = stringResource(R.string.confirm_delete_duplicate_profiles) + scopeSuffix,
             onConfirm = onConfirmDelDuplicate,
             onDismiss = onDismissDelDuplicate
         )
     }
     if (showDelInvalidConfirm) {
         DeleteConfirmDialog(
-            message = stringResource(R.string.confirm_delete_invalid_profiles),
+            message = stringResource(R.string.confirm_delete_invalid_profiles) + scopeSuffix,
             onConfirm = onConfirmDelInvalid,
             onDismiss = onDismissDelInvalid
         )

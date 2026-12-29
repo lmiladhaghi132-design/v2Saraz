@@ -1,5 +1,11 @@
 package com.v2ray.ang.ui.glass
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,6 +29,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -254,7 +262,7 @@ private fun SheetSurface(entry: GlassSheetEntry) {
                 Modifier
                     .fillMaxWidth()
                     .padding(bottom = SheetCorner)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
             ) {
                 // Only the handle area drags the sheet, so inner scrolling keeps working.
                 Box(
@@ -363,6 +371,23 @@ private fun SheetScrollFadeBox(
                         ),
                     ),
             )
+        }
+    }
+}
+
+/**
+ * The height rule for sheets with fixed content: wrap it, cap it at [SHEET_MAX_HEIGHT_FRACTION] of the usable
+ * window (status bar, navigation bar and keyboard excluded) and scroll the rest. Not for lazy lists.
+ */
+@Composable
+fun SheetBoundedScroll(content: @Composable () -> Unit) {
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val usable = windowHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - 20.dp
+    val scrollState = rememberScrollState()
+    SheetScrollFadeBox(scrollState) {
+        Box(Modifier.heightIn(max = usable.coerceAtLeast(0.dp) * SHEET_MAX_HEIGHT_FRACTION).verticalScroll(scrollState)) {
+            content()
         }
     }
 }

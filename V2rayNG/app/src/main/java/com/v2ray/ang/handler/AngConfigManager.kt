@@ -757,9 +757,11 @@ object AngConfigManager {
      */
     fun removeInvalidServer(subId: String) {
         val serverList = MmkvManager.decodeServerList(subId)
+        // Automatic cleanup keeps the selected server too: one failed test must not drop it.
+        val selected = MmkvManager.getSelectServer()
         val invalidServers = serverList.filter {
             val aff = MmkvManager.decodeServerAffiliationInfo(it)
-            aff != null && aff.testDelayMillis < 0L
+            it != selected && aff != null && aff.testDelayMillis < 0L
         }
         MmkvManager.removeServers(invalidServers, subId)
         refreshSmartPolicyGroupFor(subId)

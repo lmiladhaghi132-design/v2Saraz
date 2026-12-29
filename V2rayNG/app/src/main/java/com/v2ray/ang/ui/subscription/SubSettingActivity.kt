@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.subscription
 
+import com.v2ray.ang.ui.glass.SheetBoundedScroll
 import com.v2ray.ang.ui.glass.GlassSheet
 import android.content.Intent
 import android.graphics.Bitmap
@@ -337,67 +338,69 @@ fun SubSettingScreen(
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() }
         ) {
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
-                GlassSheetTitle(text = stringResource(R.string.title_sub_update))
-                SettingsGroup {
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.title_sub_update),
-                        checked = updateSubscription,
-                        onCheckedChange = { updateSubscription = it }
-                    )
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.title_pref_auto_test_after_update_subscription),
-                        summary = stringResource(R.string.summary_pref_auto_test_after_update_subscription),
-                        checked = autoTestAfterUpdateSubscription,
-                        onCheckedChange = { autoTestAfterUpdateSubscription = it }
-                    )
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.title_pref_auto_remove_invalid_after_test),
-                        summary = stringResource(R.string.summary_pref_auto_remove_invalid_after_test),
-                        checked = autoRemoveInvalidAfterTest,
-                        enabled = autoTestAfterUpdateSubscription,
-                        onCheckedChange = { autoRemoveInvalidAfterTest = it }
-                    )
-                    SettingsSwitchItem(
-                        title = stringResource(R.string.title_pref_auto_sort_after_test),
-                        summary = stringResource(R.string.summary_pref_auto_sort_after_test),
-                        checked = autoSortAfterTest,
-                        enabled = autoTestAfterUpdateSubscription,
-                        onCheckedChange = { autoSortAfterTest = it }
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, end = 8.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(
-                        onClick = { showUpdateDialog = false },
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = stringResource(android.R.string.cancel),
-                            color = pal.muted,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+            SheetBoundedScroll {
+                Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 24.dp)) {
+                    GlassSheetTitle(text = stringResource(R.string.title_sub_update))
+                    SettingsGroup {
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_sub_update),
+                            checked = updateSubscription,
+                            onCheckedChange = { updateSubscription = it }
+                        )
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_pref_auto_test_after_update_subscription),
+                            summary = stringResource(R.string.summary_pref_auto_test_after_update_subscription),
+                            checked = autoTestAfterUpdateSubscription,
+                            onCheckedChange = { autoTestAfterUpdateSubscription = it }
+                        )
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_pref_auto_remove_invalid_after_test),
+                            summary = stringResource(R.string.summary_pref_auto_remove_invalid_after_test),
+                            checked = autoRemoveInvalidAfterTest,
+                            enabled = autoTestAfterUpdateSubscription,
+                            onCheckedChange = { autoRemoveInvalidAfterTest = it }
+                        )
+                        SettingsSwitchItem(
+                            title = stringResource(R.string.title_pref_auto_sort_after_test),
+                            summary = stringResource(R.string.summary_pref_auto_sort_after_test),
+                            checked = autoSortAfterTest,
+                            enabled = autoTestAfterUpdateSubscription,
+                            onCheckedChange = { autoSortAfterTest = it }
                         )
                     }
-                    TextButton(
-                        onClick = {
-                            showUpdateDialog = false
-                            onSubUpdate()
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Text(
-                            text = stringResource(android.R.string.ok),
-                            color = pal.navSelected,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        TextButton(
+                            onClick = { showUpdateDialog = false },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = stringResource(android.R.string.cancel),
+                                color = pal.muted,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                showUpdateDialog = false
+                                onSubUpdate()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = stringResource(android.R.string.ok),
+                                color = pal.navSelected,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

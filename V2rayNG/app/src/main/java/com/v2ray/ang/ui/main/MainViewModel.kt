@@ -692,15 +692,14 @@ class MainViewModel(
         }
     }
 
-    private fun exportAllAsync() {
+    fun exportAllAsync(groupId: String = uiState.value.selectedGroupId) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
-                    val groupId = uiState.value.selectedGroupId
                     val list = if (groupId.isEmpty() && keywordFilter.isEmpty()) {
                         dataSource.getServerGuidList("")
                     } else {
-                        currentServers().map { it.guid }
+                        mutableServersForGroup(groupId).value.map { it.guid }
                     }
                     val ret = dataSource.shareNonCustomConfigsToClipboard(list)
                     if (ret > 0) {
@@ -718,17 +717,18 @@ class MainViewModel(
         }
     }
 
-    private fun removeAllServerAsync() {
+    fun removeAllServerAsync(groupId: String = uiState.value.selectedGroupId) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
                     val count =
-                        if (uiState.value.selectedGroupId.isEmpty() && keywordFilter.isEmpty()) {
+                        if (groupId.isEmpty() && keywordFilter.isEmpty()) {
                             dataSource.removeAllServer()
                         } else {
-                            val guids = currentServers()
+                            val guids = mutableServersForGroup(groupId).value
                                 .filter { !AutoGroupManager.isAutoManaged(it.profile) }
                                 .map { it.guid }
+                                .filter { it != dataSource.getSelectServer() }
                             val subIds = guids.mapNotNull { MmkvManager.decodeServerConfig(it)?.subscriptionId }.toSet()
                             guids.forEach { dataSource.removeServer(it) }
                             subIds.forEach { AngConfigManager.refreshSmartPolicyGroupFor(it) }
@@ -749,13 +749,15 @@ class MainViewModel(
         }
     }
 
-    private fun removeDuplicateServerAsync() {
+    fun removeDuplicateServerAsync(groupId: String = uiState.value.selectedGroupId) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
                     val seen = HashSet<ProfileItem>()
                     val duplicates = ArrayList<String>()
-                    currentServers().forEach { server ->
+                    // The selected server goes first, so it is the copy that survives.
+                    val selected = dataSource.getSelectServer()
+                    mutableServersForGroup(groupId).value.sortedByDescending { it.guid == selected }.forEach { server ->
                         val profile = server.profile
                         if (!AutoGroupManager.isAutoManaged(profile) &&
                             !profile.configType.isComplexType()
@@ -779,11 +781,11 @@ class MainViewModel(
         }
     }
 
-    private fun removeInvalidServerAsync() {
+    fun removeInvalidServerAsync(groupId: String = uiState.value.selectedGroupId) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
-                    val count = removeInvalidServerInternal()
+                    val count = removeInvalidServerInternal(groupId)
                     viewModelScope.launch(ioDispatcher) {
                         cacheMutex.withLock { groupDataCache.clear() }
                         setupGroupTab(forceRefresh = true)
@@ -799,11 +801,10 @@ class MainViewModel(
         }
     }
 
-    private fun removeInvalidServerInternal(): Int {
-        val visibleServersOnly =
-            uiState.value.selectedGroupId.isNotEmpty() || keywordFilter.isNotBlank()
+    private fun removeInvalidServerInternal(groupId: String): Int {
+        val visibleServersOnly = groupId.isNotEmpty() || keywordFilter.isNotBlank()
         return if (visibleServersOnly) {
-            currentServers()
+            mutableServersForGroup(groupId).value
                 .filter { !AutoGroupManager.isAutoManaged(it.profile) }
                 .sumOf { server ->
                     dataSource.removeInvalidServerByGuid(server.guid)
@@ -1211,8 +1212,9 @@ class MainViewModel(
         val groupIndex =
             _uiState.value.groups.indexOfFirst { it.id == groupId }.takeIf { it >= 0 } ?: return
         viewModelScope.launch(ioDispatcher) {
+            // Position in the list as shown (search filter + pin order), not in storage order.
             val position =
-                loadGroup(groupId).indexOfFirst { it.guid == selected }.takeIf { it >= 0 }
+                applyPinOrder(applyKeywordFilter(loadGroup(groupId))).indexOfFirst { it.guid == selected }.takeIf { it >= 0 }
                     ?: return@launch
             _uiState.update {
                 it.copy(locateTarget = LocateTarget(groupId, groupIndex, position))

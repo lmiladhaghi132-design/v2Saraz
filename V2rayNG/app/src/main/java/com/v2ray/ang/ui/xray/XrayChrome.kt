@@ -462,7 +462,6 @@ fun XrayCombinedHeader(
     onPickSubscription: () -> Unit,
     onUpdate: () -> Unit,
     onAdd: () -> Unit,
-    onMore: () -> Unit,
     searchLabel: String = "Search",
     title: String = "v2Saraz",
     modifier: Modifier = Modifier,
@@ -481,7 +480,7 @@ fun XrayCombinedHeader(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Decide from the actual width left after the rail, insets and parent padding have been applied.
         // The pill keeps a minimum usable width; if four controls no longer fit, they move into this menu.
-        val requiredActionWidth = buttonSize * 4 + gap * 3 +
+        val requiredActionWidth = buttonSize * 3 + gap * 2 +
             GlassTokens.HEADER_COMPACT_MIN_PILL_DP.dp +
             GlassTokens.HEADER_COMPACT_START_PADDING_DP.dp + GlassTokens.HEADER_COMPACT_END_PADDING_DP.dp
         val narrowActions = compact && maxWidth < requiredActionWidth
@@ -601,15 +600,6 @@ fun XrayCombinedHeader(
                                         Icon(Icons.Outlined.Add, null, tint = pal.ink, modifier = Modifier.size(20.dp))
                                     },
                                 )
-                                PrismalGlassMenuItem(
-                                    text = stringResource(R.string.xray_more_options),
-                                    onClick = { overflowExpanded = false; onMore() },
-                                    textStyle = menuTextStyle,
-                                    textColor = pal.ink,
-                                    leadingIcon = {
-                                        Icon(Icons.Outlined.MoreVert, null, tint = pal.ink, modifier = Modifier.size(20.dp))
-                                    },
-                                )
                             }
                         } else
                         DropdownMenu(
@@ -632,11 +622,6 @@ fun XrayCombinedHeader(
                                 leadingIcon = { Icon(Icons.Outlined.Add, null) },
                                 onClick = { overflowExpanded = false; onAdd() },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.xray_more_options)) },
-                                leadingIcon = { Icon(Icons.Outlined.MoreVert, null) },
-                                onClick = { overflowExpanded = false; onMore() },
-                            )
                         }
                     }
                 } else {
@@ -655,11 +640,6 @@ fun XrayCombinedHeader(
                     )
                     GlassCircleButton(
                         Icons.Outlined.Add, "Add", onAdd, glass,
-                        tier = tier, dark = dark, size = buttonSize,
-                        modifier = Modifier.headerActionExit(progress, rtl, reduced),
-                    )
-                    GlassCircleButton(
-                        Icons.Outlined.MoreVert, "More", onMore, glass,
                         tier = tier, dark = dark, size = buttonSize,
                         modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
