@@ -219,6 +219,17 @@ class MainRepository(
             )
         }
         result += MmkvManager.decodeSubscriptions()
+        // The Default group (manually imported / created configs) is not a subscription
+        // row in storage; surface it as a group card whenever it holds servers, so those
+        // configs are visible in the Happ-style list instead of only under "All".
+        if (result.none { it.guid == AppConfig.DEFAULT_SUBSCRIPTION_ID } &&
+            MmkvManager.decodeServerList(AppConfig.DEFAULT_SUBSCRIPTION_ID).isNotEmpty()
+        ) {
+            result += SubscriptionCache(
+                guid = AppConfig.DEFAULT_SUBSCRIPTION_ID,
+                subscription = SubscriptionItem().apply { remarks = "Default" }
+            )
+        }
         return result
     }
 

@@ -49,8 +49,15 @@ internal fun xrayIsWideLandscape(widthDp: Float, heightDp: Float): Boolean =
 internal fun xrayUsesTwoPane(mode: XrayLayoutMode, widthDp: Float): Boolean =
     mode != XrayLayoutMode.Normal && widthDp >= TWO_PANE_MIN_WIDTH_DP
 
+/**
+ * Items before the first server row inside the scrolling list/grid.
+ * Normal: the hero is FIXED above the list (Happ-style), so only the group header is in the list.
+ * Two-pane: hero is pinned in the side pane, again only the group header.
+ * Compact/Landscape single-pane: the window is too short to pin the hero without crushing the
+ * list, so the hero stays as item 0 in the list, followed by the group header.
+ */
 internal fun xrayHeaderItemCount(mode: XrayLayoutMode, widthDp: Float): Int =
-    if (xrayUsesTwoPane(mode, widthDp)) 1 else 2
+    if (xrayUsesTwoPane(mode, widthDp) || mode == XrayLayoutMode.Normal) 1 else 2
 
 /** Current mode from [LocalWindowInfo] container size (the window, not the display). */
 @Composable

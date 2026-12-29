@@ -22,12 +22,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,10 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoStatusUi
 import com.v2ray.ang.ui.compose.isPersianLocale
-import kotlinx.coroutines.delay
 
 /**
  * Live Auto status, provided by MainScreen only while the VPN is running. The Auto row in the
@@ -76,7 +70,8 @@ private fun healthColor(health: String): Color = when (health) {
  *
  * - Not connected through Auto: title + plain-language tagline (as before).
  * - Connected through Auto: current server, latency, health, jitter/loss/healthy chips,
- *   a progress bar while it is switching, notices (switch banner, weak network).
+ *   a progress bar while it is switching. Switch/unavailable/weak-network messages
+ *   are not shown here; they collect in the Auto log of the details sheet.
  * - [expanded] (tap while connected): standby, failovers, last switch + reason, live-control note.
  */
 @Composable
@@ -151,18 +146,6 @@ internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolea
         else -> t("Checking servers…", "در حال بررسی سرورها…")
     }
 
-    // Recent-switch banner: shown for a few seconds after a switch, then folds away.
-    val now = System.currentTimeMillis()
-    var showSwitch by remember(live.lastSwitchWallMs) {
-        mutableStateOf(live.lastSwitchWallMs > 0 && now - live.lastSwitchWallMs < SWITCH_BANNER_MS)
-    }
-    LaunchedEffect(live.lastSwitchWallMs) {
-        if (showSwitch) {
-            delay((SWITCH_BANNER_MS - (System.currentTimeMillis() - live.lastSwitchWallMs)).coerceAtLeast(0L))
-            showSwitch = false
-        }
-    }
-
     val summary = buildString {
         append(t("Auto", "خودکار")).append(": ")
         append(live.current ?: t("selecting", "در حال انتخاب"))
@@ -210,25 +193,6 @@ internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolea
             )
             Spacer(Modifier.height(4.dp))
             Text(statusText, fontSize = 11.sp, color = Color.White.copy(alpha = 0.85f))
-        }
-
-        if (live.networkDegraded) {
-            Notice(
-                t("Your network is weak - Auto keeps the current server while it recovers.",
-                    "شبکهٔ شما ضعیف است - Auto تا بهبود شبکه سرور فعلی را نگه می‌دارد."),
-                Color(0xFFFFE066),
-            )
-        }
-
-        if (showSwitch) {
-            val failover = live.lastSwitchKind == "FAILOVER"
-            Notice(
-                if (failover)
-                    t("${live.lastSwitchFrom ?: "?"} became unavailable. Switched to ${live.lastSwitchTo ?: "?"}.",
-                        "${live.lastSwitchFrom ?: "?"} در دسترس نبود. به ${live.lastSwitchTo ?: "?"} تغییر کرد.")
-                else t("Switched to ${live.lastSwitchTo ?: "?"}.", "به ${live.lastSwitchTo ?: "?"} تغییر کرد."),
-                if (failover) Color(0xFFFFB86B) else Color(0xFF7CF2B0),
-            )
         }
 
         if (expanded) {
@@ -283,19 +247,6 @@ private fun StatChip(text: String) {
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.18f))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
-}
-
-@Composable
-private fun Notice(text: String, accent: Color) {
-    Spacer(Modifier.height(8.dp))
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.22f)).padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
-        Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 11.sp, color = Color.White, modifier = Modifier.weight(1f))
-    }
 }
 
 @Composable

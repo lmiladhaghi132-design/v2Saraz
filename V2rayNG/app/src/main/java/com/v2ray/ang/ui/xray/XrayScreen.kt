@@ -58,8 +58,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,6 +83,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import android.widget.Toast
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
@@ -116,7 +128,6 @@ import com.v2ray.ang.ui.main.MainDialogs
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.MoreActionsSheet
 import com.v2ray.ang.ui.main.ShareMethodDialog
-import com.v2ray.ang.ui.main.navigateToPageOptimized
 import com.v2ray.ang.ui.settings.EmbeddedSettings
 import com.v2ray.ang.ui.settings.SettingsScreen
 import com.v2ray.ang.ui.settings.SettingsViewModel
@@ -149,7 +160,9 @@ private val ScrollPositionMapSaver: Saver<SnapshotStateMap<String, Pair<Int, Int
 )
 
 /**
- * Xray tab, rebuilt (Stage 2B): header, filter row, hero connection card, "Servers" header, server list.
+ * Xray tab, rebuilt (Stage 2B): header, hero connection card, subscription group card, server list.
+ * Normal layout has no separate Current-Sub filter pill: group switching lives on the group card
+ * below the hero (tap its name for the picker); Landscape/Compact keep it in the combined header.
  * Same contract as the old MainScreen (same ViewModel, same MainAction handling by the Activity).
  *
  * Glass: the content box carries [liquidGlassSource]; the header buttons and the nav bar are LATER
@@ -197,6 +210,10 @@ fun XrayScreen(
     var showImportMenu by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
+    var menuGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
+    var renameGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
+    var focusGroupId by remember { mutableStateOf<String?>(null) }
+    var focusGroupRequest by remember { mutableIntStateOf(0) }
     var showDelAllConfirm by remember { mutableStateOf(false) }
     var showDelDuplicateConfirm by remember { mutableStateOf(false) }
     var showDelInvalidConfirm by remember { mutableStateOf(false) }
@@ -239,75 +256,25 @@ fun XrayScreen(
         onAction = onAction,
     )
 
-    // ---- pager / group selection / locate: same logic as the old MainScreen ----
-    val initialSelectedIndex = remember(groups, uiState.selectedGroupId) {
-        groups.indexOfFirst { it.id == uiState.selectedGroupId }.takeIf { it >= 0 } ?: 0
-    }
-    val pagerState = rememberPagerState(initialPage = initialSelectedIndex, pageCount = { groups.size.coerceAtLeast(1) })
+    // ---- sectioned server list state (Happ-like: all groups in one list, no pager) ----
     val lazyListStates = remember { mutableStateMapOf<String, LazyListState>() }
     val lazyGridStates = remember { mutableStateMapOf<String, LazyGridState>() }
-    // Per-group: hero card's connect button scrolled off-screen (drives the mini connect bar).
-    val heroOffByGroup = remember { mutableStateMapOf<String, Boolean>() }
+    var heroOffScreen by remember { mutableStateOf(false) }
+    var listScrolled by remember { mutableStateOf(false) }
     val lazyListPositions = rememberSaveable(saver = ScrollPositionMapSaver) { mutableStateMapOf<String, Pair<Int, Int>>() }
     val lazyGridPositions = rememberSaveable(saver = ScrollPositionMapSaver) { mutableStateMapOf<String, Pair<Int, Int>>() }
-    var locateInProgress by remember { mutableStateOf(false) }
-    LaunchedEffect(groups) {
-        // During Activity recreation the ViewModel may briefly expose an empty loading snapshot.
-        // Do not discard restored per-group scroll coordinates until the real group list arrives.
-        if (groups.isEmpty()) return@LaunchedEffect
-        val valid = groups.map { it.id }.toSet()
-        lazyListStates.keys.retainAll(valid)
-        lazyGridStates.keys.retainAll(valid)
-        lazyListPositions.keys.retainAll(valid)
-        lazyGridPositions.keys.retainAll(valid)
-        heroOffByGroup.keys.retainAll(valid)
-    }
-    val latestDouble = rememberUpdatedState(effectiveDoubleColumn)
-    val latestLayoutMode = rememberUpdatedState(layoutMode)
-    val latestWindowWidthDp = rememberUpdatedState(windowWidthDp.value)
-    LaunchedEffect(groups, uiState.selectedGroupId) {
-        if (groups.isEmpty()) return@LaunchedEffect
-        val idx = groups.indexOfFirst { it.id == uiState.selectedGroupId }.takeIf { it >= 0 } ?: 0
-        if (!pagerState.isScrollInProgress && pagerState.settledPage != idx) pagerState.scrollToPage(idx)
-    }
-    val latestGroups = rememberUpdatedState(groups)
-    val latestLocate = rememberUpdatedState(locateInProgress)
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.distinctUntilChanged().collect { page ->
-            val current = latestGroups.value
-            if (!latestLocate.value && page in current.indices) onAction(MainAction.SelectGroup(current[page].id))
+    // Last-update time per group for the group-card subtitle; re-read after an update finishes.
+    val lastUpdatedByGroup = remember(groups, isLoading) {
+        groups.associate { group ->
+            group.id to (MmkvManager.decodeSubscription(group.id)?.lastUpdated ?: -1L)
         }
     }
-    LaunchedEffect(uiState.locateTarget) {
-        val target = uiState.locateTarget ?: return@LaunchedEffect
-        if (target.groupIndex !in 0 until pagerState.pageCount) {
-            mainViewModel.onAction(MainAction.LocateHandled(target)); return@LaunchedEffect
-        }
-        locateInProgress = true
-        try {
-            if (pagerState.settledPage != target.groupIndex) {
-                pagerState.navigateToPageOptimized(target.groupIndex, animateAdjacentPage = false)
-            }
-            onAction(MainAction.SelectGroup(target.groupId))
-            repeat(10) {
-                val twoPane = xrayUsesTwoPane(latestLayoutMode.value, latestWindowWidthDp.value)
-                val ready = if (!twoPane && latestDouble.value) lazyGridStates[target.groupId] != null
-                    else lazyListStates[target.groupId] != null
-                if (ready) return@repeat
-                delay(16.milliseconds)
-            }
-            // Normal keeps hero + Servers header in the list; two-pane keeps only the Servers header.
-            val index = target.itemPosition + xrayHeaderItemCount(latestLayoutMode.value, latestWindowWidthDp.value)
-            if (!xrayUsesTwoPane(latestLayoutMode.value, latestWindowWidthDp.value) && latestDouble.value) {
-                lazyGridStates[target.groupId]?.let { it.scrollToItem(index, -it.layoutInfo.viewportSize.height / 3) }
-            } else {
-                lazyListStates[target.groupId]?.let { it.scrollToItem(index, -it.layoutInfo.viewportSize.height / 3) }
-            }
-        } finally {
-            delay(32.milliseconds)
-            locateInProgress = false
-            mainViewModel.onAction(MainAction.LocateHandled(target))
-        }
+    // Subscription URL per group, for the header's domain line.
+    val subscriptionUrlByGroup = remember(groups, isLoading) {
+        groups.mapNotNull { group ->
+            MmkvManager.decodeSubscription(group.id)?.url
+                ?.takeIf { it.isNotBlank() }?.let { group.id to it }
+        }.toMap()
     }
 
     // ---- dialogs (unchanged) ----
@@ -381,7 +348,7 @@ fun XrayScreen(
             maxHeight = maxSheetHeight, actions = awg, onDismiss = { showAwgAdd = false },
         )
     }
-    val currentGroup = groups.getOrNull(pagerState.currentPage.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))
+    val currentGroup = groups.firstOrNull { it.id == uiState.selectedGroupId } ?: groups.firstOrNull()
     if (showGroupSheet) {
         GroupSelectorSheet(
             groups = groups, selectedGroupId = currentGroup?.id, persian = persian,
@@ -389,15 +356,195 @@ fun XrayScreen(
             serverFlowFor = { id -> mainViewModel.serversForGroup(id) },
             subscriptionInfoByGroup = uiState.subscriptionInfoByGroup,
             onSelect = { id ->
-                val index = groups.indexOfFirst { it.id == id }
-                if (index >= 0) scope.launch { pagerState.navigateToPageOptimized(index, animateAdjacentPage = true) }
+                onAction(MainAction.SelectGroup(id))
+                focusGroupId = id
+                focusGroupRequest++
             },
             onReorder = { ids -> mainViewModel.reorderGroups(ids) },
             onDismiss = { showGroupSheet = false },
         )
     }
 
-    uiState.autoStatus?.takeIf { showXrayDetails && uiState.isRunning }?.let { live ->
+    // Happ-like group menu (three dots on a group card), in the requested order:
+    // Update subscription, Sort by ping, Ping, Rename, Copy subscription link.
+    // Default / All have no subscription link: sub-only rows are hidden there.
+    val clipboardManager = LocalClipboardManager.current
+    val toastContext = LocalContext.current
+    menuGroup?.let { group ->
+        val isRealSubscription = group.id.isNotEmpty() &&
+            group.id != AppConfig.DEFAULT_SUBSCRIPTION_ID
+        val subscriptionLink = if (isRealSubscription) mainViewModel.subscriptionUrl(group.id) else null
+        GlassSheet(onDismissRequest = { menuGroup = null },
+            shape = sheetShape, containerColor = sheetColor, tonalElevation = 0.dp,
+            dragHandle = { GlassSheetHandle() }) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    text = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
+                        if (persian) "پیش‌فرض" else "Default"
+                    } else group.remarks.takeIf { it.isNotEmpty() }
+                        ?: if (persian) "اشتراک" else "Subscription",
+                    color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+                val menuRows = buildList<Triple<Int, String, () -> Unit>> {
+                    if (isRealSubscription) {
+                        add(
+                            Triple(
+                                R.drawable.ic_lg_sync_standard_24dp,
+                                if (persian) "به‌روزرسانی اشتراک" else "Update subscription",
+                            ) { mainViewModel.updateSubscription(group.id) },
+                        )
+                    }
+                    if (group.id.isNotEmpty()) {
+                        add(
+                            Triple(
+                                R.drawable.ic_lg_sort_standard_24dp,
+                                if (persian) "مرتب‌سازی بر اساس پینگ" else "Sort by ping",
+                            ) { mainViewModel.sortGroupByPing(group.id) },
+                        )
+                    }
+                    add(
+                        Triple(
+                            R.drawable.ic_lg_speed_24dp,
+                            if (uiState.isTesting) {
+                                if (persian) "توقف تست" else "Stop test"
+                            } else if (persian) "پینگ" else "Ping",
+                        ) {
+                            if (uiState.isTesting) onAction(MainAction.CancelTesting)
+                            else mainViewModel.testGroupServers(group.id)
+                        },
+                    )
+                    if (isRealSubscription) {
+                        add(
+                            Triple(
+                                R.drawable.ic_lg_edit_standard_24dp,
+                                if (persian) "تغییر نام" else "Rename",
+                            ) { renameGroup = group },
+                        )
+                    }
+                    if (subscriptionLink != null) {
+                        add(
+                            Triple(
+                                R.drawable.ic_lg_content_copy_standard_24dp,
+                                if (persian) "کپی لینک اشتراک" else "Copy subscription link",
+                            ) {
+                                clipboardManager.setText(AnnotatedString(subscriptionLink))
+                                Toast.makeText(
+                                    toastContext,
+                                    if (persian) "لینک اشتراک کپی شد" else "Subscription link copied",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                    }
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(pal.card)
+                        .border(1.dp, pal.hairline, RoundedCornerShape(24.dp)),
+                ) {
+                    menuRows.forEachIndexed { index, (iconRes, label, action) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button) { menuGroup = null; action() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(pal.trackOff),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painterResource(iconRes), contentDescription = null,
+                                    tint = pal.ink, modifier = Modifier.size(21.dp),
+                                )
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Text(label, color = pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (index < menuRows.lastIndex) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp)
+                                    .height(1.dp).background(pal.hairline),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Rename a subscription group; persisted by the ViewModel in its SubscriptionItem.
+    renameGroup?.let { group ->
+        var nameText by remember(group.id) { mutableStateOf(group.remarks) }
+        GlassSheet(onDismissRequest = { renameGroup = null },
+            shape = sheetShape, containerColor = sheetColor, tonalElevation = 0.dp,
+            dragHandle = { GlassSheetHandle() }) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    text = if (persian) "تغییر نام اشتراک" else "Rename subscription",
+                    color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    singleLine = true,
+                    label = { Text(if (persian) "نام" else "Name") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = pal.ink, unfocusedTextColor = pal.ink,
+                        focusedBorderColor = pal.navSelected, unfocusedBorderColor = pal.hairline,
+                        focusedLabelColor = pal.navSelected, unfocusedLabelColor = pal.muted,
+                        cursorColor = pal.navSelected,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (persian) "لغو" else "Cancel",
+                        color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) { renameGroup = null }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = if (persian) "ذخیره" else "Save",
+                        color = if (nameText.isBlank()) pal.muted.copy(alpha = 0.4f)
+                        else pal.navSelected,
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button, enabled = nameText.isNotBlank()) {
+                                mainViewModel.renameGroup(group.id, nameText)
+                                renameGroup = null
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Details sheet for any running connection (Auto or a single server): location/ping
+    // and Check IP live here now, plus Auto metrics + Auto log when Auto is running.
+    if (showXrayDetails && uiState.isRunning) {
+        val live = uiState.autoStatus
         GlassSheet(
             onDismissRequest = { showXrayDetails = false },
             shape = sheetShape,
@@ -405,7 +552,19 @@ fun XrayScreen(
             tonalElevation = 0.dp,
             dragHandle = { GlassSheetHandle() },
         ) {
-            XrayDetailsSheetContent(live = live, dark = dark)
+            XrayDetailsSheetContent(
+                live = live,
+                dark = dark,
+                nodeRemarks = live?.current
+                    ?: selectedGuid?.let { MmkvManager.decodeServerConfig(it)?.remarks },
+                pingMs = live?.latencyMs?.toString() ?: heroState.lastPingMs,
+                exitIp = uiState.exitIp,
+                isCheckingIp = uiState.isCheckingIp,
+                onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
+                autoLog = uiState.autoLog,
+                downloadSpeedBps = uiState.downloadSpeedBps,
+                uploadSpeedBps = uiState.uploadSpeedBps,
+            )
         }
     }
 
@@ -474,7 +633,7 @@ fun XrayScreen(
         LocalXrayDimens provides dimens,
     ) {
     Box(Modifier.fillMaxSize()) {
-        // SOURCE: page background + filter row + list. Contains no glass.
+        // SOURCE: page background + list. Contains no glass.
         Box(Modifier.fillMaxSize().imePadding().liquidGlassSource(glass).background(pal.background)) {
             // Content area: moved off the rail (start) and clear of system bars / cutout (end) in rail mode.
             Box(Modifier.fillMaxSize().padding(start = railStart, end = railEnd)) {
@@ -514,62 +673,75 @@ fun XrayScreen(
                         },
                 ) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
-                        // Each time this tab is created, compose only the current pager page first and the
-                        // neighbouring page ~150 ms later. Building both pages in the first frames froze the nav droplet.
-                        var beyondPages by remember { mutableIntStateOf(0) }
-                        LaunchedEffect(Unit) { delay(150); beyondPages = 1 }
                         Spacer(Modifier.height(headerHeight))
                         if (groups.isNotEmpty()) {
-                            // Normal keeps the separate filter row. Landscape/Compact merge it into
-                            // the header, so the list starts immediately below the single 52dp row.
-                            if (layoutMode == XrayLayoutMode.Normal) {
-                                Spacer(Modifier.height(GlassTokens.MIN_TOUCH_DP.dp + 12.dp))
-                            }
-                            HorizontalPager(
-                                state = pagerState, modifier = Modifier.fillMaxSize(), userScrollEnabled = false, // groups change only through the picker sheet, never by swiping
-                                beyondViewportPageCount = beyondPages,
-                                key = { page -> groups.getOrNull(page)?.id ?: "group-page-$page" },
-                            ) { page ->
-                                val group = groups.getOrNull(page) ?: return@HorizontalPager
-                                CompositionLocalProvider(
-                                    LocalAutoLive provides uiState.autoStatus.takeIf { uiState.isRunning },
-                                ) {
-                                    XrayServerPage(
-                                        groupId = group.id, mainViewModel = mainViewModel,
-                                        selectedGuid = selectedGuid, pinnedGuids = uiState.pinnedGuids,
-                                        testingGuids = uiState.testingGuids, doubleColumnDisplay = effectiveDoubleColumn,
-                                        searchQuery = searchQuery, lazyListStates = lazyListStates, lazyGridStates = lazyGridStates,
-                                        lazyListPositions = lazyListPositions, lazyGridPositions = lazyGridPositions,
-                                        dark = dark,
-                                        hero = heroState,
-                                        tier = tier,
-                                        onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
-                                        onDetails = { showXrayDetails = true },
-                                        onSelectServer = { guid -> onAction(MainAction.SelectServer(guid)) },
-                                        onShareServer = { guid, _ -> shareTargetGuid = guid; shareTargetMore = false },
-                                        onInfoServer = { guid, _, result, millis ->
-                                            infoTargetGuid = guid
-                                            infoTargetResult = result
-                                            infoTargetDelay = millis
-                                        },
-                                        onRemoveServer = removeServer,
-                                        onPingServer = { guid -> onAction(MainAction.TestSingleServer(guid)) },
-                                        onPinServer = { guid -> onAction(MainAction.TogglePinServer(guid)) },
-                                        onHeroOffScreen = { id, off -> heroOffByGroup[id] = off },
-                                        // Bottom padding = bar height + margins (+ inset): rows scroll UNDER the glass bar.
-                                        // The floating-button reserve is CONSTANT (not toggled by heroOff):
-                                        // toggling it changed the list's total height as the hero crossed
-                                        // the threshold, which made the Servers page jump on the first
-                                        // scroll down after using scroll-to-top.
-                                        contentPadding = PaddingValues(
-                                            start = dimens.contentHorizontalPadding,
-                                            end = dimens.contentHorizontalPadding,
-                                            top = 2.dp,
-                                            bottom = barClearance +
-                                                if (xrayUsesTwoPane(layoutMode, windowWidthDp.value)) 0.dp else 68.dp,
-                                        ),
-                                    )
-                                }
+                            // Happ-like: one sectioned list with every subscription group card
+                            // under the fixed hero; no pager, no Current-Sub pill.
+                            CompositionLocalProvider(
+                                LocalAutoLive provides uiState.autoStatus.takeIf { uiState.isRunning },
+                            ) {
+                                XraySectionedServerPage(
+                                    groups = groups,
+                                    selectedGroupId = uiState.selectedGroupId,
+                                    mainViewModel = mainViewModel,
+                                    updatingSubscriptions = isLoading,
+                                    isTesting = uiState.isTesting,
+                                    lastUpdatedByGroup = lastUpdatedByGroup,
+                                    subscriptionInfoByGroup = uiState.subscriptionInfoByGroup,
+                                    subscriptionUrlByGroup = subscriptionUrlByGroup,
+                                    onUpdateGroup = { groupId -> mainViewModel.updateSubscription(groupId) },
+                                    onPingGroup = { groupId ->
+                                        if (uiState.isTesting) onAction(MainAction.CancelTesting)
+                                        else mainViewModel.testGroupServers(groupId)
+                                    },
+                                    onGroupMenu = { group -> menuGroup = group },
+                                    focusGroupId = focusGroupId,
+                                    focusGroupRequest = focusGroupRequest,
+                                    locateTarget = uiState.locateTarget,
+                                    onLocateHandled = { target ->
+                                        mainViewModel.onAction(MainAction.LocateHandled(target))
+                                    },
+                                    selectedGuid = selectedGuid, pinnedGuids = uiState.pinnedGuids,
+                                    testingGuids = uiState.testingGuids, doubleColumnDisplay = effectiveDoubleColumn,
+                                    searchQuery = searchQuery, lazyListStates = lazyListStates, lazyGridStates = lazyGridStates,
+                                    lazyListPositions = lazyListPositions, lazyGridPositions = lazyGridPositions,
+                                    dark = dark,
+                                    hero = heroState,
+                                    tier = tier,
+                                    onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
+                                    onDetails = { showXrayDetails = true },
+                                    onSelectServer = { guid, groupId ->
+                                        if (groupId != uiState.selectedGroupId) {
+                                            onAction(MainAction.SelectGroup(groupId))
+                                        }
+                                        onAction(MainAction.SelectServer(guid))
+                                    },
+                                    onShareServer = { guid, _ -> shareTargetGuid = guid; shareTargetMore = false },
+                                    onInfoServer = { guid, _, result, millis ->
+                                        infoTargetGuid = guid
+                                        infoTargetResult = result
+                                        infoTargetDelay = millis
+                                    },
+                                    onRemoveServer = removeServer,
+                                    onPingServer = { guid, groupId ->
+                                        mainViewModel.testSingleServerRealPing(guid, groupId)
+                                    },
+                                    onPinServer = { guid -> onAction(MainAction.TogglePinServer(guid)) },
+                                    onHeroOffScreen = { off -> heroOffScreen = off },
+                                    onListScrolled = { scrolled -> listScrolled = scrolled },
+                                    // Bottom padding = bar height + margins (+ inset): rows scroll UNDER the glass bar.
+                                    // The floating-button reserve is CONSTANT (not toggled by scroll state):
+                                    // toggling it changed the list's total height mid-scroll, which made
+                                    // the Servers page jump on the first scroll down after scroll-to-top.
+                                    contentPadding = PaddingValues(
+                                        start = dimens.contentHorizontalPadding,
+                                        end = dimens.contentHorizontalPadding,
+                                        top = 2.dp,
+                                        bottom = barClearance +
+                                            if (xrayUsesTwoPane(layoutMode, windowWidthDp.value)) 0.dp else 68.dp,
+                                    ),
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
                     }
@@ -634,25 +806,10 @@ fun XrayScreen(
             }
         }
 
-        // LATER siblings of the source: the subscription controls and header glass buttons.
-        AnimatedVisibility(
-            visible = tabs.current == XrayTab.Xray && groups.isNotEmpty() && layoutMode == XrayLayoutMode.Normal,
-            enter = fadeIn(tween(210, delayMillis = 90)),
-            exit = fadeOut(tween(90)),
-            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = headerHeight)
-                .align(Alignment.TopCenter),
-        ) {
-            XrayFilterRow(
-                glass = glass,
-                tier = tier,
-                dark = dark,
-                subscriptionName = if (showingAll) (if (persian) "همه" else "All") else subName,
-                showingAll = showingAll,
-                updating = isLoading,
-                onPickSubscription = { showGroupSheet = true },
-                onUpdate = { onAction(MainAction.UpdateSubscriptions) },
-            )
-        }
+        // LATER siblings of the source: the header glass buttons. (Normal layout used to have a
+        // separate Current-Sub filter pill here; it is removed -- the subscription group card under
+        // the hero now carries the group name, refresh and picker. Landscape/Compact keep the
+        // subscription controls merged into the combined header below.)
         AnimatedVisibility(
             visible = tabs.current == XrayTab.Xray && layoutMode != XrayLayoutMode.Normal,
             enter = fadeIn(tween(210, delayMillis = 90)),
@@ -732,25 +889,30 @@ fun XrayScreen(
                 showMore = false, showAdd = false, loading = settingsLoading,
             )
         }
-        // Floating Connect button: appears above the bottom nav at the end side (right in LTR,
-        // left in RTL) once the hero card's connect button is scrolled off-screen, so
-        // Connect/Disconnect/Cancel stays thumb-reachable in a long list. Hidden again when
-        // the hero returns (no duplication). Sheets are separate windows and always cover it.
+        // Floating buttons above the bottom nav at the end side (right in LTR, left in RTL).
+        // Normal layout: the hero (orb + status + connect) is FIXED above the list, so a floating
+        // Connect would only duplicate it -- only scroll-to-top appears, once the list is scrolled
+        // away from the top. Compact/Landscape single-pane still scrolls the hero away, so there
+        // the mini Connect bar joins scroll-to-top once the hero is off-screen.
+        // Sheets are separate windows and always cover both.
         val miniBarVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
-            groups.isNotEmpty() && currentGroup != null && heroOffByGroup[currentGroup.id] == true
+            groups.isNotEmpty() && heroOffScreen
+        val scrollTopVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
+            groups.isNotEmpty() && currentGroup != null &&
+            (miniBarVisible || listScrolled)
         // Scroll-to-top job: cancelled the moment the user drags the list, so a
         // still-running animateScrollToItem never fights the finger and jumps.
         var scrollTopJob by remember { mutableStateOf<Job?>(null) }
         LaunchedEffect(currentGroup?.id, effectiveDoubleColumn) {
             val groupId = currentGroup?.id ?: return@LaunchedEffect
-            val interactions = if (effectiveDoubleColumn) lazyGridStates[groupId]?.interactionSource
-                else lazyListStates[groupId]?.interactionSource
+            val interactions = if (effectiveDoubleColumn) lazyGridStates[SECTIONED_LIST_KEY]?.interactionSource
+                else lazyListStates[SECTIONED_LIST_KEY]?.interactionSource
             interactions?.interactions?.collect { interaction ->
                 if (interaction is DragInteraction.Start) scrollTopJob?.cancel()
             }
         }
         AnimatedVisibility(
-            visible = miniBarVisible,
+            visible = scrollTopVisible,
             enter = if (reducedMotion) fadeIn(tween(120)) else slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { it } + fadeIn(tween(240)),
             exit = if (reducedMotion) fadeOut(tween(120)) else slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200)),
             // Mirror the bottom nav container exactly (same side margin + max width,
@@ -781,8 +943,8 @@ fun XrayScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Scroll-to-top: same trigger as the floating Connect (hero off-screen
-                // in a long list), so it hides again at the top. Same Prismal glass circle
+                // Scroll-to-top: shows once the list is scrolled away from the top (and with the
+                // mini Connect bar in Compact/Landscape), hides again at the top. Same Prismal glass circle
                 // as the header buttons (backdrop blur/refraction, no shadow); flat solid
                 // card + hairline fallback on API 24 / reduce effects. Reduced motion
                 // jumps instead of animating.
@@ -792,30 +954,31 @@ fun XrayScreen(
                         scrollTopJob?.cancel()
                         scrollTopJob = scope.launch {
                         // Never animateScrollToItem: it ESTIMATES distance from
-                        // average item size, but item 0 is the huge hero card
-                        // (~5x a row), so it overshoots and the page jumps /
-                        // rows overlap as the hero enters. Hero partly visible:
-                        // exact-pixel animateScrollBy. Far away: instant
-                        // scrollToItem(0) -- no estimation, no jump, and the
-                        // floating buttons hide via the hero-off state.
+                        // average item size, so it can overshoot and the page jumps /
+                        // rows overlap (the old hero-in-list layout made this much worse).
+                        // Top item partly visible: exact-pixel animateScrollBy. Far away:
+                        // instant scrollToItem(0) -- no estimation, no jump, and the
+                        // floating buttons hide via the scrolled/hero-off state.
+                        // Item 0 is the group header (Normal/two-pane, hero fixed outside
+                        // the list) or the hero itself (Compact/Landscape single-pane).
                         if (effectiveDoubleColumn) {
-                            val state = lazyGridStates[groupId] ?: return@launch
-                            val hero = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                            val state = lazyGridStates[SECTIONED_LIST_KEY] ?: return@launch
+                            val topItem = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
                             when {
                                 reducedMotion -> state.scrollToItem(0)
-                                hero != null -> state.animateScrollBy(
-                                    (hero.offset.y - state.layoutInfo.viewportStartOffset).toFloat(),
+                                topItem != null -> state.animateScrollBy(
+                                    (topItem.offset.y - state.layoutInfo.viewportStartOffset).toFloat(),
                                     tween(320, easing = LinearOutSlowInEasing),
                                 )
                                 else -> state.scrollToItem(0)
                             }
                         } else {
-                            val state = lazyListStates[groupId] ?: return@launch
-                            val hero = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
+                            val state = lazyListStates[SECTIONED_LIST_KEY] ?: return@launch
+                            val topItem = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
                             when {
                                 reducedMotion -> state.scrollToItem(0)
-                                hero != null -> state.animateScrollBy(
-                                    (hero.offset - state.layoutInfo.viewportStartOffset).toFloat(),
+                                topItem != null -> state.animateScrollBy(
+                                    (topItem.offset - state.layoutInfo.viewportStartOffset).toFloat(),
                                     tween(320, easing = LinearOutSlowInEasing),
                                 )
                                 else -> state.scrollToItem(0)
@@ -853,10 +1016,14 @@ fun XrayScreen(
                         )
                     }
                 }
-                XrayMiniConnectBar(
-                    hero = heroState, mainViewModel = mainViewModel,
-                    glass = glass, tier = tier, dark = dark,
-                )
+                // Mini Connect only where the hero can actually scroll away
+                // (Compact/Landscape single-pane); in Normal the fixed hero is the connect button.
+                if (miniBarVisible) {
+                    XrayMiniConnectBar(
+                        hero = heroState, mainViewModel = mainViewModel,
+                        glass = glass, tier = tier, dark = dark,
+                    )
+                }
             }
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.

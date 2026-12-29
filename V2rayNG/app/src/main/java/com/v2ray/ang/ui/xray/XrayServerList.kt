@@ -1,22 +1,28 @@
 package com.v2ray.ang.ui.xray
 
 import android.content.res.Configuration
-
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -24,46 +30,154 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.v2ray.ang.AppConfig
+import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
+import com.v2ray.ang.dto.GroupMapItem
+import com.v2ray.ang.dto.LocateTarget
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.handler.AngConfigManager
-import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
-import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.glass.GlassTier
+import com.v2ray.ang.ui.glass.glassPalette
+import com.v2ray.ang.ui.main.MainViewModel
+import com.v2ray.ang.ui.main.SubscriptionInfoUi
 import com.v2ray.ang.ui.main.getProtocolDescription
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val KEY_HERO = "xray-hero"
-private const val KEY_SERVERS_HEADER = "xray-servers-header"
+private const val KEY_HIDE_ALL = "xray-hide-everything"
 
-/** One pager page: hero connection card, "Servers" header, then the rows. Same data flow as the old GroupPagerPage. */
+/** Key of the single sectioned list/grid state in the screen's state maps (scroll-to-top). */
+internal const val SECTIONED_LIST_KEY = "__sectioned__"
+
+/** Happ-like group card geometry, in this app's own tokens (no Happ assets). */
+private val GroupCardCorner = 18.dp
+private val GroupCardGap = 10.dp
+
+private val ExpandedMapSaver: Saver<SnapshotStateMap<String, Boolean>, Any> = mapSaver(
+    save = { expanded -> expanded.toMap() },
+    restore = { restored ->
+        mutableStateMapOf<String, Boolean>().apply {
+            restored.forEach { (groupId, value) -> (value as? Boolean)?.let { put(groupId, it) } }
+        }
+    },
+)
+
+/** One flattened item of the sectioned list; headers and rows of a group form one container. */
+private sealed interface SectionItem {
+    val itemKey: String
+
+    data object Hero : SectionItem {
+        override val itemKey: String = KEY_HERO
+    }
+
+    data object HideEverything : SectionItem {
+        override val itemKey: String = KEY_HIDE_ALL
+    }
+
+    data class Header(
+        val group: GroupMapItem,
+        val expanded: Boolean,
+        val serverCount: Int,
+        val hasRows: Boolean,
+    ) : SectionItem {
+        override val itemKey: String = "group-header-${group.id}"
+    }
+
+    data class ServerRow(
+        val group: GroupMapItem,
+        val server: ServersCache,
+        val indexInGroup: Int,
+        val isLastInGroup: Boolean,
+    ) : SectionItem {
+        override val itemKey: String = "server-${group.id}-${server.guid}"
+    }
+}
+
+/**
+ * Happ-like Xray server page: the hero stays fixed (Normal) or pinned beside the list
+ * (two-pane) and ONE sectioned list scrolls below it, holding every subscription as a
+ * collapsible group card (header + rows in one container, hairlines between rows).
+ * The virtual "All" group (id "") is excluded while real subscriptions exist.
+ * Compact/Landscape single-pane keeps the hero as the first list item.
+ *
+ * Each group expands/collapses independently (saved in page state); searching forces
+ * every matching group open and hides empty ones. "Hide everything" sits end-aligned
+ * above the list while any group is open. Swipe actions and drag-reorder (clamped
+ * inside its own group, Auto pinned at its top) work as before.
+ */
 @Composable
-internal fun XrayServerPage(
-    groupId: String,
+internal fun XraySectionedServerPage(
+    groups: List<GroupMapItem>,
+    selectedGroupId: String,
     mainViewModel: MainViewModel,
+    updatingSubscriptions: Boolean = false,
+    isTesting: Boolean = false,
+    lastUpdatedByGroup: Map<String, Long> = emptyMap(),
+    subscriptionInfoByGroup: Map<String, SubscriptionInfoUi> = emptyMap(),
+    subscriptionUrlByGroup: Map<String, String> = emptyMap(),
+    onUpdateGroup: (String) -> Unit = {},
+    onPingGroup: (String) -> Unit = {},
+    onGroupMenu: (GroupMapItem) -> Unit = {},
+    /** Ask to expand + scroll to this group (subscription picker); [focusGroupRequest] increments per ask. */
+    focusGroupId: String? = null,
+    focusGroupRequest: Int = 0,
+    locateTarget: LocateTarget? = null,
+    onLocateHandled: (LocateTarget) -> Unit = {},
     selectedGuid: String?,
     pinnedGuids: Set<String>,
     testingGuids: Set<String>,
@@ -78,52 +192,217 @@ internal fun XrayServerPage(
     tier: GlassTier,
     onCheckIp: () -> Unit,
     onDetails: () -> Unit,
-    onSelectServer: (String) -> Unit,
+    onSelectServer: (String, String) -> Unit,
     onShareServer: (String, ProfileItem) -> Unit,
     onInfoServer: (String, ProfileItem, String, Long) -> Unit,
     onRemoveServer: (String) -> Unit,
-    onPingServer: (String) -> Unit,
+    onPingServer: (String, String) -> Unit,
     onPinServer: (String) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    /** Reports (groupId, heroOffScreen) so the screen can show the floating mini connect bar. */
-    onHeroOffScreen: (String, Boolean) -> Unit = { _, _ -> },
+    onHeroOffScreen: (Boolean) -> Unit = {},
+    onListScrolled: (Boolean) -> Unit = {},
 ) {
-    val serverFlow = remember(groupId) { mainViewModel.serversForGroup(groupId) }
-    val servers by serverFlow.collectAsStateWithLifecycle()
-    val canReorder = groupId.isNotEmpty() && searchQuery.isEmpty()
-    val serverCount = remember(servers) { servers.count { !AutoGroupManager.isAutoManaged(it.profile) } }
     val persian = isPersianLocale()
     val layoutMode = LocalXrayLayoutMode.current
     val dimens = LocalXrayDimens.current
     val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val twoPane = xrayUsesTwoPane(layoutMode, windowWidthDp.value)
+    val heroFixed = layoutMode == XrayLayoutMode.Normal && !twoPane
+    val searching = searchQuery.isNotEmpty()
+
+    // Real subscriptions only; the virtual "All" group shows only when nothing else exists.
+    val shownGroups = remember(groups) {
+        val real = groups.filter { it.id.isNotEmpty() }
+        if (real.isNotEmpty()) real else groups
+    }
+
+    // Collect every group's flow (the ViewModel preloads them all) into one snapshot map.
+    val serversByGroup = remember { mutableStateMapOf<String, List<ServersCache>>() }
+    shownGroups.forEach { group ->
+        key(group.id) {
+            LaunchedEffect(group.id) {
+                mainViewModel.serversForGroup(group.id).collect { servers ->
+                    serversByGroup[group.id] = servers
+                }
+            }
+        }
+    }
+
+    // Independent expand/collapse per group, persisted in page state. Default: the
+    // selected group (or a lone group) open, the rest closed, Happ-style.
+    val expandedByGroup = rememberSaveable(saver = ExpandedMapSaver) {
+        mutableStateMapOf<String, Boolean>()
+    }
+    fun isExpanded(group: GroupMapItem): Boolean =
+        expandedByGroup[group.id] ?: (group.id == selectedGroupId || shownGroups.size == 1)
+
+    val anyExpanded = shownGroups.any { isExpanded(it) }
 
     // Only one row may keep its swipe actions open. Null = none (also set when the list scrolls).
-    var openSwipeGuid by rememberSaveable(groupId) { mutableStateOf<String?>(null) }
+    var openSwipeGuid by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val includeHeroInList = !twoPane && !doubleColumnDisplay && !heroFixed
+    val flatItems: List<SectionItem> = buildList {
+        if (includeHeroInList) add(SectionItem.Hero)
+        // Always present in this path: the row reserves its height in every state,
+        // so opening a group never shifts the cards below it.
+        if (includeHeroInList) add(SectionItem.HideEverything)
+        shownGroups.forEach { group ->
+            val servers = serversByGroup[group.id].orEmpty()
+            if (searching && servers.isEmpty()) return@forEach
+            val expanded = searching || isExpanded(group)
+            val count = servers.count { !AutoGroupManager.isAutoManaged(it.profile) }
+            add(SectionItem.Header(group, expanded, count, hasRows = expanded && servers.isNotEmpty()))
+            if (expanded) {
+                servers.forEachIndexed { index, server ->
+                    add(SectionItem.ServerRow(group, server, index, isLastInGroup = index == servers.lastIndex))
+                }
+            }
+        }
+    }
+    val latestFlatItems = rememberUpdatedState(flatItems)
+
+    // Single list/grid state for the whole sectioned page (scroll-to-top reads the same maps).
+    val listState = remember {
+        lazyListStates.getOrPut(SECTIONED_LIST_KEY) {
+            val position = lazyListPositions[SECTIONED_LIST_KEY] ?: (0 to 0)
+            LazyListState(position.first, position.second)
+        }
+    }
+    val gridState = remember {
+        lazyGridStates.getOrPut(SECTIONED_LIST_KEY) {
+            val position = lazyGridPositions[SECTIONED_LIST_KEY] ?: (0 to 0)
+            LazyGridState(position.first, position.second)
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { lazyListPositions[SECTIONED_LIST_KEY] = it }
+    }
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { lazyGridPositions[SECTIONED_LIST_KEY] = it }
+    }
+
+    // Hero-off (mini connect bar) + scrolled-away (scroll-to-top) reporting.
+    val listDensity = LocalDensity.current
+    LaunchedEffect(listState, gridState, twoPane, doubleColumnDisplay, heroFixed, listDensity) {
+        if (twoPane || doubleColumnDisplay || heroFixed) {
+            onHeroOffScreen(false)
+        } else {
+            snapshotFlow {
+                val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
+                if (heroItem == null) null else heroItem.offset + heroItem.size
+            }.collect { remaining ->
+                onHeroOffScreen(
+                    when {
+                        remaining == null -> listState.firstVisibleItemIndex > 0
+                        remaining <= 0 -> true
+                        remaining > with(listDensity) { 24.dp.roundToPx() } -> false
+                        else -> false
+                    },
+                )
+            }
+        }
+    }
+    LaunchedEffect(listState, gridState, doubleColumnDisplay) {
+        if (doubleColumnDisplay) {
+            snapshotFlow { gridState.firstVisibleItemIndex > 3 }
+                .distinctUntilChanged()
+                .collect { onListScrolled(it) }
+        } else {
+            snapshotFlow { listState.firstVisibleItemIndex > 3 }
+                .distinctUntilChanged()
+                .collect { onListScrolled(it) }
+        }
+    }
+    LaunchedEffect(listState.isScrollInProgress, gridState.isScrollInProgress) {
+        if (listState.isScrollInProgress || gridState.isScrollInProgress) openSwipeGuid = null
+    }
+
+    // Subscription picker: expand that group and scroll its header into view.
+    LaunchedEffect(focusGroupRequest) {
+        val groupId = focusGroupId ?: return@LaunchedEffect
+        if (focusGroupRequest == 0) return@LaunchedEffect
+        expandedByGroup[groupId] = true
+        repeat(20) {
+            val index = latestFlatItems.value.indexOfFirst {
+                it is SectionItem.Header && it.group.id == groupId
+            }
+            if (index >= 0) {
+                if (doubleColumnDisplay) gridState.scrollToItem(index) else listState.scrollToItem(index)
+                return@LaunchedEffect
+            }
+            delay(16.milliseconds)
+        }
+    }
+
+    // Locate selected server: expand its group, then scroll the row into view.
+    LaunchedEffect(locateTarget) {
+        val target = locateTarget ?: return@LaunchedEffect
+        try {
+            expandedByGroup[target.groupId] = true
+            repeat(30) {
+                val items = latestFlatItems.value
+                val rowIndex = items.indexOfFirst {
+                    it is SectionItem.ServerRow && it.group.id == target.groupId &&
+                        it.indexInGroup == target.itemPosition
+                }
+                val headerIndex = items.indexOfFirst {
+                    it is SectionItem.Header && it.group.id == target.groupId
+                }
+                val index = if (rowIndex >= 0) rowIndex else headerIndex
+                if (index >= 0 && (rowIndex >= 0 || it == 29)) {
+                    if (doubleColumnDisplay) {
+                        gridState.scrollToItem(index, -gridState.layoutInfo.viewportSize.height / 3)
+                    } else {
+                        listState.scrollToItem(index, -listState.layoutInfo.viewportSize.height / 3)
+                    }
+                    return@LaunchedEffect
+                }
+                delay(16.milliseconds)
+            }
+        } finally {
+            onLocateHandled(target)
+        }
+    }
+
+    // Drag reorder, clamped inside the dragged row's own group; Auto stays pinned at its top.
+    val canReorder = !searching
+    val onMove: (Int, Int) -> Unit = { from, to ->
+        val items = latestFlatItems.value
+        val fromItem = items.getOrNull(from) as? SectionItem.ServerRow
+        if (fromItem != null && !AutoGroupManager.isAutoManaged(fromItem.server.profile)) {
+            val groupRows = items.withIndex().filter {
+                it.value is SectionItem.ServerRow &&
+                    (it.value as SectionItem.ServerRow).group.id == fromItem.group.id
+            }
+            if (groupRows.isNotEmpty()) {
+                val firstRowFlat = groupRows.first().index
+                val lastRowFlat = groupRows.last().index
+                val autoPinned = (groupRows.first().value as SectionItem.ServerRow).let {
+                    AutoGroupManager.isAutoManaged(it.server.profile)
+                }
+                val minFlat = firstRowFlat + if (autoPinned) 1 else 0
+                val targetFlat = to.coerceIn(minFlat, lastRowFlat)
+                val toServer = targetFlat - firstRowFlat
+                if (toServer != fromItem.indexInGroup) {
+                    mainViewModel.moveServer(fromItem.group.id, fromItem.indexInGroup, toServer)
+                }
+            }
+        }
+    }
 
     @Composable
-    fun ServerRowFor(
-        serverCache: ServersCache,
-        compactCell: Boolean,
-        unifiedIndex: Int = -1,
-        // Compact styling and swipe are separate concerns: two-pane landscape rows
-        // are compact but must still swipe; portrait grid cells stay swipe-less.
-        swipeEnabled: Boolean = !compactCell,
-    ) {
+    fun ServerRowFor(item: SectionItem.ServerRow, compactCell: Boolean, unified: Boolean) {
+        val groupId = item.group.id
+        val serverCache = item.server
         val profile = serverCache.profile
-        val subRemarks = remember(groupId, profile.subscriptionId) {
-            if (groupId.isEmpty()) {
-                MmkvManager.decodeSubscription(profile.subscriptionId)?.remarks?.firstOrNull()?.toString() ?: ""
-            } else ""
-        }
-        // Subtitle under the name is the protocol (e.g. "VLESS / TCP / Reality",
-        // "Shadowsocks"), not the address. One exception, kept on purpose:
-        // subscription info rows are dummy loopback entries (127.0.0.1:1), not real
-        // configs, so they keep their description / masked address ("127.0.*** : 1")
-        // instead of a misleading protocol. Only a config with no real protocol
-        // falls back to a neutral label.
+        // Protocol subtitle, with the subscription-info dummy-row exception (as before).
         val subtitle = remember(profile, persian) {
             val isSubscriptionInfoRow = profile.server == "127.0.0.1" && profile.serverPort == "1"
             if (isSubscriptionInfoRow) {
@@ -137,6 +416,7 @@ internal fun XrayServerPage(
             }
         }
         val isAuto = remember(profile) { AutoGroupManager.isAutoManaged(profile) }
+        val servers = serversByGroup[groupId].orEmpty()
         XrayServerRow(
             remarks = profile.remarks,
             subtitle = subtitle,
@@ -146,16 +426,16 @@ internal fun XrayServerPage(
             isPinned = serverCache.guid in pinnedGuids,
             isTesting = serverCache.guid in testingGuids,
             isAutoGroup = isAuto,
-            subscriptionRemarks = subRemarks,
+            subscriptionRemarks = "",
             dark = dark,
-            onClick = { onSelectServer(serverCache.guid) },
+            onClick = { onSelectServer(serverCache.guid, groupId) },
             onShare = { onShareServer(serverCache.guid, profile) },
             onRemove = { onRemoveServer(serverCache.guid) },
             onInfo = { onInfoServer(serverCache.guid, profile, serverCache.testDelayString, serverCache.testDelayMillis) },
-            onPing = { onPingServer(serverCache.guid) },
+            onPing = { onPingServer(serverCache.guid, groupId) },
             onPin = { onPinServer(serverCache.guid) },
             compactCell = compactCell,
-            swipeEnabled = swipeEnabled,
+            swipeEnabled = !compactCell || twoPane,
             narrow = layoutMode == XrayLayoutMode.Compact && !twoPane && windowWidthDp < dimens.heroNarrowWindowWidth,
             hideFlag = windowWidthDp < dimens.heroVeryNarrowWindowWidth,
             swipeKey = serverCache.guid,
@@ -164,276 +444,523 @@ internal fun XrayServerPage(
             autoTitle = if (persian) "خودکار" else "Auto",
             autoSubtitle = if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
             else "Automatically selects the best available connection",
-            // Single-column lists are one unified surface; grid cells stay cards.
-            unified = unifiedIndex >= 0,
-            isFirstInList = unifiedIndex == 0,
-            isLastInList = unifiedIndex >= 0 && unifiedIndex == servers.lastIndex,
-            nextIsSelected = unifiedIndex >= 0 &&
-                servers.getOrNull(unifiedIndex + 1)?.guid == selectedGuid,
-            nextIsSwiping = unifiedIndex >= 0 &&
-                servers.getOrNull(unifiedIndex + 1)?.guid == openSwipeGuid,
+            unified = unified,
+            // The group header provides the container's top corners; only the
+            // group's last row rounds the bottom.
+            isFirstInList = false,
+            isLastInList = item.isLastInGroup,
+            nextIsSelected = servers.getOrNull(item.indexInGroup + 1)?.guid == selectedGuid,
+            nextIsSwiping = servers.getOrNull(item.indexInGroup + 1)?.guid == openSwipeGuid,
+            happStyle = unified,
+            unifiedCorner = GroupCardCorner,
         )
     }
 
-    val headerItems = xrayHeaderItemCount(layoutMode, windowWidthDp.value)
-    var previousPresentation by remember(groupId) {
-        mutableStateOf(if (twoPane) "twoPane" else if (doubleColumnDisplay) "grid" else "list")
+    @Composable
+    fun HeaderFor(item: SectionItem.Header, container: Boolean) {
+        val group = item.group
+        XraySubscriptionGroupHeader(
+            groupName = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
+                if (persian) "پیش‌فرض" else "Default"
+            } else group.remarks?.takeIf { it.isNotEmpty() }
+                ?: if (group.id.isEmpty()) {
+                    if (persian) "همه" else "All"
+                } else if (persian) "سرورها" else "Servers",
+            serverCount = item.serverCount,
+            lastUpdatedMillis = lastUpdatedByGroup[group.id] ?: -1L,
+            subscriptionInfo = subscriptionInfoByGroup[group.id],
+            subscriptionUrl = subscriptionUrlByGroup[group.id],
+            expanded = item.expanded,
+            toggleEnabled = !searching,
+            containerTopOnly = container && item.hasRows,
+            persian = persian,
+            dark = dark,
+            onToggleExpanded = { expandedByGroup[group.id] = !isExpanded(group) },
+            // Refresh / ping live in the three-dot menu now (mockup header).
+            onGroupMenu = { onGroupMenu(group) },
+        )
     }
-    val onMove: (Int, Int) -> Unit = { from, to ->
-        // Header items occupy the first indices; never move into or out of them.
-        // Auto is pinned at servers[0] and is not a drop target: dragging a
-        // config over it used to move the config to position 0, then
-        // moveServer re-sorted Auto back to the top and the dragged row
-        // visibly jumped down before the finger lifted. Clamp the target to
-        // just below Auto and ignore moves of Auto itself, so the drag
-        // simply stops at Auto with stable offsets.
-        val autoPinned = servers.firstOrNull()?.let { AutoGroupManager.isAutoManaged(it.profile) } == true
-        val minServerIndex = if (autoPinned) 1 else 0
-        val fromServer = from - headerItems
-        val toServer = (to - headerItems).coerceAtLeast(minServerIndex)
-        if (fromServer >= minServerIndex && toServer != fromServer) {
-            mainViewModel.moveServer(groupId, fromServer, toServer)
-        }
-    }
-    val servedTitle = if (persian) "سرورها" else "Servers"
-    val serverRowGap = LocalXrayDimens.current.serverRowGap
 
-    if (twoPane) {
-        val listState = remember(groupId) {
-            lazyListStates.getOrPut(groupId) {
-                val position = lazyListPositions[groupId] ?: (0 to 0)
-                LazyListState(position.first, position.second)
-            }
-        }
-        LaunchedEffect(groupId, listState) {
-            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-                .distinctUntilChanged()
-                .collect { lazyListPositions[groupId] = it }
-        }
-        LaunchedEffect(previousPresentation, headerItems, servers) {
-            when (previousPresentation) {
-                "list" -> {
-                    val oldIndex = listState.firstVisibleItemIndex
-                    if (oldIndex >= 2) listState.scrollToItem(oldIndex - 1, listState.firstVisibleItemScrollOffset)
-                    else listState.scrollToItem(0)
-                }
-                "grid" -> {
-                    val key = lazyGridStates[groupId]?.layoutInfo?.visibleItemsInfo
-                        ?.firstOrNull { it.key is String && it.key != KEY_HERO && it.key != KEY_SERVERS_HEADER }
-                        ?.key as? String
-                    val serverIndex = servers.indexOfFirst { it.guid == key }
-                    if (serverIndex >= 0) listState.scrollToItem(serverIndex + headerItems)
-                    else listState.scrollToItem(0)
-                }
-            }
-            previousPresentation = "twoPane"
-        }
-        val reorderState = if (canReorder) rememberReorderableLazyListState(listState) { f, t -> onMove(f.index, t.index) } else null
+    /**
+     * Fixed reserved row above the scrolling list: height is ALWAYS reserved so
+     * opening a group never shifts the cards, and the action stays visible
+     * without scrolling back to the top. Text shows only while a group is open.
+     */
+    @Composable
+    fun HideEverythingRow(visible: Boolean = !searching && anyExpanded) {
+        val pal = glassPalette(dark)
         val layoutDirection = LocalLayoutDirection.current
-        LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) openSwipeGuid = null }
-
-        // Compact: the hero card is bounded (scrollable body + pinned connect button), so this pane must NOT
-        // scroll as a whole, otherwise the pinned button would move with it and could sit below the fold.
-        val heroPaneScroll = rememberScrollState()
-        // Two-pane keeps the hero pinned beside the list: the mini bar is never needed here.
-        LaunchedEffect(groupId) { onHeroOffScreen(groupId, false) }
-        Row(
-            modifier = modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
+        Box(
+            Modifier.fillMaxWidth().height(28.dp).padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                bottom = 2.dp,
+            ),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            Column(
+            if (visible) Text(
+                text = if (persian) "پنهان کردن همه" else "Hide everything",
+                color = pal.muted,
+                fontSize = 12.sp,
                 modifier = Modifier
-                    .fillMaxWidth(0.43f)
-                    .widthIn(max = 360.dp)
-                    .fillMaxHeight()
-                    .then(if (layoutMode == XrayLayoutMode.Compact) Modifier else Modifier.verticalScroll(heroPaneScroll))
-                    .padding(
-                        start = contentPadding.calculateStartPadding(layoutDirection),
-                        end = contentPadding.calculateEndPadding(layoutDirection),
-                        top = contentPadding.calculateTopPadding(),
-                        bottom = contentPadding.calculateBottomPadding(),
-                    ),
-            ) {
-                XrayHeroCard(
-                    hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
-                    onCheckIp = onCheckIp, onDetails = onDetails,
-                )
-            }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxHeight().verticalScrollbar(listState),
-                contentPadding = contentPadding,
-                // Unified list: rows touch each other inside one container surface.
-                verticalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                item(key = KEY_SERVERS_HEADER) {
-                    Box(Modifier.padding(bottom = dimens.listGap)) { XrayServersHeader(servedTitle, serverCount, dark) }
-                }
-                itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
-                    if (canReorder && reorderState != null) {
-                        ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
-                            ReorderableListItem(scope = this, isDragging = dragging) {
-                                ServerRowFor(serverCache, compactCell = true, unifiedIndex = index, swipeEnabled = true)
-                            }
-                        }
-                    } else Column { ServerRowFor(serverCache, compactCell = true, unifiedIndex = index) }
-                }
-            }
-        }
-    } else if (doubleColumnDisplay) {
-        val gridState = remember(groupId) {
-            lazyGridStates.getOrPut(groupId) {
-                val position = lazyGridPositions[groupId] ?: (0 to 0)
-                LazyGridState(position.first, position.second)
-            }
-        }
-        LaunchedEffect(groupId, gridState) {
-            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-                .distinctUntilChanged()
-                .collect { lazyGridPositions[groupId] = it }
-        }
-        LaunchedEffect(previousPresentation, servers) {
-            if (previousPresentation == "twoPane") {
-                val key = lazyListStates[groupId]?.layoutInfo?.visibleItemsInfo
-                    ?.firstOrNull { it.key is String && it.key != KEY_SERVERS_HEADER }
-                    ?.key as? String
-                val serverIndex = servers.indexOfFirst { it.guid == key }
-                if (serverIndex >= 0) gridState.scrollToItem(serverIndex + 2)
-                else gridState.scrollToItem(0)
-            }
-            previousPresentation = "grid"
-        }
-        val reorderState = if (canReorder) rememberReorderableLazyGridState(gridState) { f, t -> onMove(f.index, t.index) } else null
-        LaunchedEffect(gridState.isScrollInProgress) { if (gridState.isScrollInProgress) openSwipeGuid = null }
-        // Mini connect bar: report once the hero's connect button has scrolled off the top
-        // (less than ~76dp of the hero remains), not only when the whole card is gone.
-        val gridDensity = LocalDensity.current
-        // Floating buttons only once the hero is FULLY gone (they used to
-        // appear while a strip of hero was still visible, reading as a
-        // glitch/overlap); hide again after 24dp of hero returns.
-        var gridHeroOff by remember(groupId) { mutableStateOf(false) }
-        LaunchedEffect(gridState, gridDensity) {
-            snapshotFlow {
-                val heroItem = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
-                if (heroItem == null) null else heroItem.offset.y + heroItem.size.height
-            }.collect { remaining ->
-                gridHeroOff = when {
-                    remaining == null -> gridState.firstVisibleItemIndex > 0
-                    remaining <= 0 -> true
-                    remaining > with(gridDensity) { 24.dp.roundToPx() } -> false
-                    else -> gridHeroOff
-                }
-            }
-        }
-        LaunchedEffect(groupId, gridHeroOff) { onHeroOffScreen(groupId, gridHeroOff) }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2), state = gridState,
-            modifier = modifier.fillMaxSize().verticalScrollbar(gridState),
-            contentPadding = contentPadding,
-            horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
-            verticalArrangement = Arrangement.spacedBy(dimens.listGap),
-        ) {
-            item(key = KEY_HERO, span = { GridItemSpan(maxLineSpan) }) {
-                XrayHeroCard(
-                    hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
-                    onCheckIp = onCheckIp, onDetails = onDetails,
-                )
-            }
-            item(key = KEY_SERVERS_HEADER, span = { GridItemSpan(maxLineSpan) }) { XrayServersHeader(servedTitle, serverCount, dark) }
-            gridItemsIndexed(
-                items = servers, key = { _, s -> s.guid },
-                span = { _, s -> if (AutoGroupManager.isAutoManaged(s.profile)) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                contentType = { _, s -> if (AutoGroupManager.isAutoManaged(s.profile)) "auto-row" else "server-row" },
-            ) { _, serverCache ->
-                val auto = AutoGroupManager.isAutoManaged(serverCache.profile)
-                val compact = !auto && !isLandscape
-                if (canReorder && reorderState != null) {
-                    ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
-                        ReorderableGridItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, compact) }
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                    ) {
+                        shownGroups.forEach { expandedByGroup[it.id] = false }
                     }
-                } else Box { ServerRowFor(serverCache, compact) }
-            }
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            )
         }
-    } else {
-        val listState = remember(groupId) {
-            lazyListStates.getOrPut(groupId) {
-                val position = lazyListPositions[groupId] ?: (0 to 0)
-                LazyListState(position.first, position.second)
-            }
+    }
+
+    /** The fixed hero above the scrolling list (Normal layout). */
+    @Composable
+    fun FixedHero() {
+        val layoutDirection = LocalLayoutDirection.current
+        Box(
+            Modifier.padding(
+                start = contentPadding.calculateStartPadding(layoutDirection),
+                end = contentPadding.calculateEndPadding(layoutDirection),
+                top = contentPadding.calculateTopPadding(),
+                bottom = dimens.listGap,
+            ),
+        ) {
+            XrayHeroCard(
+                hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
+                onCheckIp = onCheckIp, onDetails = onDetails,
+            )
         }
-        LaunchedEffect(groupId, listState) {
-            snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-                .distinctUntilChanged()
-                .collect { lazyListPositions[groupId] = it }
+    }
+
+    @Composable
+    fun listOnlyContentPadding(): PaddingValues {
+        val layoutDirection = LocalLayoutDirection.current
+        return PaddingValues(
+            start = contentPadding.calculateStartPadding(layoutDirection),
+            end = contentPadding.calculateEndPadding(layoutDirection),
+            top = 0.dp,
+            bottom = contentPadding.calculateBottomPadding(),
+        )
+    }
+
+    // NOTE: no Modifier.animateItem() on rows anywhere (see git history: placement
+    // animation slid rows over each other during scroll / scroll-to-top).
+    @Composable
+    fun SectionedList(listModifier: Modifier, includeHero: Boolean, compactRows: Boolean) {
+        val reorderState = if (canReorder) {
+            rememberReorderableLazyListState(listState) { from, to -> onMove(from.index, to.index) }
+        } else {
+            null
         }
-        LaunchedEffect(previousPresentation, headerItems, servers) {
-            when (previousPresentation) {
-                "twoPane" -> {
-                    val oldIndex = listState.firstVisibleItemIndex
-                    if (oldIndex >= 1) listState.scrollToItem(oldIndex + 1, listState.firstVisibleItemScrollOffset)
-                }
-                "grid" -> {
-                    val key = lazyGridStates[groupId]?.layoutInfo?.visibleItemsInfo
-                        ?.firstOrNull { it.key is String && it.key != KEY_HERO && it.key != KEY_SERVERS_HEADER }
-                        ?.key as? String
-                    val serverIndex = servers.indexOfFirst { it.guid == key }
-                    if (serverIndex >= 0) listState.scrollToItem(serverIndex + headerItems)
-                    else listState.scrollToItem(0)
-                }
-            }
-            previousPresentation = "list"
-        }
-        val reorderState = if (canReorder) rememberReorderableLazyListState(listState) { f, t -> onMove(f.index, t.index) } else null
-        LaunchedEffect(listState.isScrollInProgress) { if (listState.isScrollInProgress) openSwipeGuid = null }
-        // Mini connect bar: report once the hero's connect button has scrolled off the top
-        // (less than ~76dp of the hero remains), not only when the whole card is gone.
-        val listDensity = LocalDensity.current
-        var listHeroOff by remember(groupId) { mutableStateOf(false) }
-        LaunchedEffect(listState, listDensity) {
-            snapshotFlow {
-                val heroItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == KEY_HERO }
-                if (heroItem == null) null else heroItem.offset + heroItem.size
-            }.collect { remaining ->
-                listHeroOff = when {
-                    remaining == null -> listState.firstVisibleItemIndex > 0
-                    remaining <= 0 -> true
-                    remaining > with(listDensity) { 24.dp.roundToPx() } -> false
-                    else -> listHeroOff
-                }
-            }
-        }
-        LaunchedEffect(groupId, listHeroOff) { onHeroOffScreen(groupId, listHeroOff) }
-        // NOTE: no Modifier.animateItem() on rows anywhere in this file.
-        // Its placement animation slid rows over each other (hero overlapping
-        // the Servers list) whenever an item above changed height or the
-        // list re-emitted during scroll / scroll-to-top. No-jump beats fancy.
         LazyColumn(
             state = listState,
-            modifier = modifier.fillMaxSize().verticalScrollbar(listState),
-            contentPadding = contentPadding,
-            // Unified list: rows touch each other inside one container surface;
-            // hero/header keep their spacing via bottom padding below.
+            modifier = listModifier.verticalScrollbar(listState).springOverscroll(
+                canScrollBackward = { listState.canScrollBackward },
+                canScrollForward = { listState.canScrollForward },
+            ),
+            overscrollEffect = null, // springOverscroll replaces the default stretch/glow
+            contentPadding = if (includeHero) contentPadding else listOnlyContentPadding(),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
-            item(key = KEY_HERO) {
-                Box(Modifier.padding(bottom = dimens.listGap)) {
+            itemsIndexed(
+                items = flatItems,
+                key = { _, item -> item.itemKey },
+                contentType = { _, item ->
+                    when (item) {
+                        is SectionItem.ServerRow -> "server-row"
+                        is SectionItem.Header -> "group-header"
+                        else -> "section-chrome"
+                    }
+                },
+            ) { _, item ->
+                when (item) {
+                    is SectionItem.Hero -> Box(Modifier.padding(bottom = dimens.listGap)) {
+                        XrayHeroCard(
+                            hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
+                            onCheckIp = onCheckIp, onDetails = onDetails,
+                        )
+                    }
+                    is SectionItem.HideEverything -> HideEverythingRow()
+                    is SectionItem.Header -> Box(
+                        Modifier.padding(bottom = if (item.hasRows) 0.dp else GroupCardGap),
+                    ) { HeaderFor(item, container = true) }
+                    is SectionItem.ServerRow -> Box(
+                        Modifier.padding(bottom = if (item.isLastInGroup) GroupCardGap else 0.dp),
+                    ) {
+                        if (canReorder && reorderState != null) {
+                            ReorderableItem(
+                                reorderState,
+                                key = item.itemKey,
+                                enabled = !AutoGroupManager.isAutoManaged(item.server.profile),
+                            ) { dragging ->
+                                ReorderableListItem(scope = this, isDragging = dragging) {
+                                    ServerRowFor(item, compactCell = compactRows, unified = true)
+                                }
+                            }
+                        } else {
+                            Column { ServerRowFor(item, compactCell = compactRows, unified = true) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (twoPane) {
+        val heroPaneScroll = rememberScrollState()
+        val layoutDirection = LocalLayoutDirection.current
+        Column(modifier = modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.43f)
+                        .widthIn(max = 360.dp)
+                        .fillMaxHeight()
+                        .then(if (layoutMode == XrayLayoutMode.Compact) Modifier else Modifier.verticalScroll(heroPaneScroll))
+                        .padding(
+                            start = contentPadding.calculateStartPadding(layoutDirection),
+                            end = contentPadding.calculateEndPadding(layoutDirection),
+                            top = contentPadding.calculateTopPadding(),
+                            bottom = contentPadding.calculateBottomPadding(),
+                        ),
+                ) {
                     XrayHeroCard(
                         hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
                         onCheckIp = onCheckIp, onDetails = onDetails,
                     )
                 }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    HideEverythingRow()
+                    SectionedList(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        includeHero = false,
+                        compactRows = false,
+                    )
+                }
             }
-            item(key = KEY_SERVERS_HEADER) {
-                Box(Modifier.padding(bottom = dimens.listGap)) { XrayServersHeader(servedTitle, serverCount, dark) }
-            }
-            itemsIndexed(items = servers, key = { _, s -> s.guid }, contentType = { _, _ -> "server-row" }) { index, serverCache ->
-                if (canReorder && reorderState != null) {
-                    ReorderableItem(reorderState, key = serverCache.guid, enabled = !AutoGroupManager.isAutoManaged(serverCache.profile)) { dragging ->
-                        ReorderableListItem(scope = this, isDragging = dragging) { ServerRowFor(serverCache, false, unifiedIndex = index) }
+        }
+    } else if (doubleColumnDisplay) {
+        val reorderState = if (canReorder) {
+            rememberReorderableLazyGridState(gridState) { from, to -> onMove(from.index, to.index) }
+        } else {
+            null
+        }
+        Column(modifier = modifier.fillMaxSize()) {
+            FixedHero()
+            HideEverythingRow()
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScrollbar(gridState).springOverscroll(
+                    canScrollBackward = { gridState.canScrollBackward },
+                    canScrollForward = { gridState.canScrollForward },
+                ),
+                overscrollEffect = null,
+                contentPadding = listOnlyContentPadding(),
+                horizontalArrangement = Arrangement.spacedBy(dimens.listGap),
+                verticalArrangement = Arrangement.spacedBy(dimens.listGap),
+            ) {
+                gridItemsIndexed(
+                    items = flatItems,
+                    key = { _, item -> item.itemKey },
+                    span = { _, item ->
+                        when (item) {
+                            is SectionItem.ServerRow ->
+                                if (AutoGroupManager.isAutoManaged(item.server.profile)) {
+                                    GridItemSpan(maxLineSpan)
+                                } else {
+                                    GridItemSpan(1)
+                                }
+                            else -> GridItemSpan(maxLineSpan)
+                        }
+                    },
+                    contentType = { _, item ->
+                        when (item) {
+                            is SectionItem.ServerRow -> "server-row"
+                            is SectionItem.Header -> "group-header"
+                            else -> "section-chrome"
+                        }
+                    },
+                ) { _, item ->
+                    when (item) {
+                        is SectionItem.Hero -> Box {
+                            XrayHeroCard(
+                                hero = hero, mainViewModel = mainViewModel, tier = tier, dark = dark,
+                                onCheckIp = onCheckIp, onDetails = onDetails,
+                            )
+                        }
+                        is SectionItem.HideEverything -> HideEverythingRow()
+                        is SectionItem.Header -> HeaderFor(item, container = false)
+                        is SectionItem.ServerRow -> {
+                            val auto = AutoGroupManager.isAutoManaged(item.server.profile)
+                            val compact = !auto && !isLandscape
+                            if (canReorder && reorderState != null) {
+                                ReorderableItem(
+                                    reorderState,
+                                    key = item.itemKey,
+                                    enabled = !auto,
+                                ) { dragging ->
+                                    ReorderableGridItem(scope = this, isDragging = dragging) {
+                                        ServerRowFor(item, compactCell = compact, unified = false)
+                                    }
+                                }
+                            } else {
+                                Box { ServerRowFor(item, compactCell = compact, unified = false) }
+                            }
+                        }
                     }
-                } else Column { ServerRowFor(serverCache, false, unifiedIndex = index) }
+                }
             }
+        }
+    } else if (heroFixed) {
+        Column(modifier = modifier.fillMaxSize()) {
+            FixedHero()
+            HideEverythingRow()
+            SectionedList(Modifier.weight(1f).fillMaxWidth(), includeHero = false, compactRows = false)
+        }
+    } else {
+        Column(modifier = modifier.fillMaxSize()) {
+            SectionedList(Modifier.weight(1f).fillMaxWidth(), includeHero = true, compactRows = false)
+        }
+    }
+}
+
+/** Host part of a subscription URL for the header line ("panel.example.com"). */
+private fun subscriptionDomain(url: String?): String? {
+    val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val host = raw.substringAfter("://", raw)
+        .substringBefore('/').substringBefore('?').substringBefore('#')
+        .substringAfter('@').substringBefore(':')
+    return host.takeIf { it.isNotBlank() }
+}
+
+/** "12.4 GB" / "512 MB" for the usage line. */
+private fun formatUsageBytes(bytes: Long): String {
+    if (bytes < 0L) return "—"
+    val kb = 1024.0
+    val mb = kb * 1024.0
+    val gb = mb * 1024.0
+    val tb = gb * 1024.0
+    return when {
+        bytes < mb.toLong() -> String.format(Locale.US, "%.0f KB", bytes / kb)
+        bytes < gb.toLong() -> String.format(Locale.US, "%.0f MB", bytes / mb)
+        bytes < tb.toLong() -> String.format(Locale.US, "%.1f GB", bytes / gb)
+        else -> String.format(Locale.US, "%.1f TB", bytes / tb)
+    }
+}
+
+/**
+ * Happ-style subscription group card header: name, then "domain • expiry" (or
+ * last-update / server-count fallback), then usage text + progress bar when the
+ * provider sent subscription-userinfo. Only the three-dot menu and the expand
+ * chevron sit at the end; update / ping live inside that menu. Tapping the
+ * header toggles the group; the header is not sticky. Flat palette card in this
+ * app's tokens: it sits inside the screen's liquid-glass source, so it must not
+ * sample glass itself.
+ */
+@Composable
+private fun XraySubscriptionGroupHeader(
+    groupName: String,
+    serverCount: Int,
+    lastUpdatedMillis: Long,
+    subscriptionInfo: SubscriptionInfoUi?,
+    subscriptionUrl: String?,
+    expanded: Boolean,
+    toggleEnabled: Boolean,
+    containerTopOnly: Boolean,
+    persian: Boolean,
+    dark: Boolean,
+    onToggleExpanded: () -> Unit,
+    onGroupMenu: () -> Unit,
+) {
+    val pal = glassPalette(dark)
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val shape = if (containerTopOnly) {
+        RoundedCornerShape(topStart = GroupCardCorner, topEnd = GroupCardCorner)
+    } else {
+        RoundedCornerShape(GroupCardCorner)
+    }
+    // Collapsed: chevron points toward the content (> in LTR, < in RTL); expanded: down.
+    val chevronRotation by animateFloatAsState(
+        targetValue = when {
+            expanded -> 90f
+            isRtl -> 180f
+            else -> 0f
+        },
+        animationSpec = tween(200),
+        label = "groupChevron",
+    )
+    val domain = remember(subscriptionUrl, subscriptionInfo?.url) {
+        subscriptionDomain(subscriptionUrl ?: subscriptionInfo?.url)
+    }
+    val subtitle = remember(domain, subscriptionInfo, lastUpdatedMillis, serverCount, persian) {
+        val expiry = subscriptionInfo?.expireEpochSeconds?.takeIf { it > 0L }?.let { epoch ->
+            val date = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(epoch * 1000L))
+            if (persian) "انقضا $date" else "Expires $date"
+        }
+        when {
+            domain != null && expiry != null -> "$domain • $expiry"
+            expiry != null -> expiry
+            domain != null && lastUpdatedMillis > 0L -> {
+                val updated = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US)
+                    .format(Date(lastUpdatedMillis))
+                "$domain • $updated"
+            }
+            domain != null -> domain
+            lastUpdatedMillis > 0L ->
+                SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(Date(lastUpdatedMillis))
+            persian -> "$serverCount سرور"
+            serverCount == 1 -> "1 server"
+            else -> "$serverCount servers"
+        }
+    }
+    // Usage: used = upload + download (missing sides count as 0), total may be
+    // unlimited (<= 0) in which case only the used text shows, no bar fraction.
+    val usedBytes = subscriptionInfo?.let {
+        val up = it.uploadBytes.coerceAtLeast(0L)
+        val down = it.downloadBytes.coerceAtLeast(0L)
+        if (it.uploadBytes < 0L && it.downloadBytes < 0L) null else up + down
+    }
+    val totalBytes = subscriptionInfo?.totalBytes?.takeIf { it > 0L }
+    val usageFraction = if (usedBytes != null && totalBytes != null) {
+        (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val usageColor = when {
+        usageFraction == null -> pal.navSelected
+        usageFraction >= 0.9f -> pal.danger
+        usageFraction >= 0.65f -> pal.amber
+        else -> pal.navSelected
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = usageFraction ?: 0f,
+        animationSpec = tween(450),
+        label = "groupUsage",
+    )
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(pal.card)
+            .border(1.dp, pal.hairline, shape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = toggleEnabled,
+                    role = Role.Button,
+                    onClickLabel = when {
+                        !toggleEnabled -> if (persian) "در حال جستجو باز است" else "Expanded while searching"
+                        expanded -> if (persian) "جمع کردن سرورها" else "Collapse servers"
+                        else -> if (persian) "باز کردن سرورها" else "Expand servers"
+                    },
+                    onClick = onToggleExpanded,
+                )
+                .semantics {
+                    contentDescription = "$groupName, $subtitle"
+                }
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                Text(
+                    text = groupName,
+                    color = pal.ink,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    color = pal.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (usedBytes != null) {
+                    Spacer(Modifier.height(7.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (totalBytes != null) {
+                                "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
+                            } else if (persian) {
+                                "${formatUsageBytes(usedBytes)} مصرف‌شده"
+                            } else {
+                                "${formatUsageBytes(usedBytes)} used"
+                            },
+                            color = pal.muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                        if (usageFraction != null) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${(usageFraction * 100).toInt()}%",
+                                color = usageColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (usageFraction != null) {
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(pal.ink.copy(alpha = 0.10f)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(animatedFraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(usageColor),
+                            )
+                        }
+                    }
+                }
+            }
+            IconButton(
+                onClick = onGroupMenu,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.MoreHoriz,
+                    contentDescription = if (persian) "گزینه‌های اشتراک" else "Subscription options",
+                    tint = pal.muted,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (toggleEnabled) pal.muted else pal.muted.copy(alpha = 0.4f),
+                modifier = Modifier.size(22.dp).rotate(chevronRotation),
+            )
+        }
+        // Hairline between the header and its first row (one container).
+        if (containerTopOnly) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp)
+                    .height(1.dp)
+                    .background(pal.hairline),
+            )
         }
     }
 }

@@ -80,14 +80,17 @@ internal fun HeroOrbButton(
         label = "orbPress",
     )
 
-    Box(Modifier.size(196.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(190.dp), contentAlignment = Alignment.Center) {
+        // Two quiet halos around the button give it depth.
+        Box(Modifier.size(190.dp).clip(CircleShape).background(tint.copy(alpha = 0.05f)))
+        Box(Modifier.size(170.dp).clip(CircleShape).background(tint.copy(alpha = 0.07f)))
         // Animated rings live in their own composables so idle states run no frame clock.
         if (animate && connected) OrbPulse(tint)
         if (busy) OrbArc(tint, animate)
 
         val core: @Composable () -> Unit = {
             Box(
-                Modifier.size(128.dp).clip(CircleShape)
+                Modifier.size(118.dp).clip(CircleShape)
                     .background(tint.copy(alpha = if (connected) 1f else 0.18f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -106,11 +109,11 @@ internal fun HeroOrbButton(
         if (isPrismalGlassSupported()) {
             PrismalCircleButtonBase(
                 onClick = onClick, glass = glass, modifier = pressScale,
-                enabled = usable, size = 160.dp, content = core,
+                enabled = usable, size = 146.dp, content = core,
             )
         } else {
             Box(
-                pressScale.size(160.dp).clip(CircleShape)
+                pressScale.size(146.dp).clip(CircleShape)
                     .background(pal.ink.copy(alpha = 0.06f))
                     .border(1.dp, pal.hairline, CircleShape)
                     .clickable(
@@ -128,8 +131,8 @@ private fun OrbPulse(tint: Color) {
     val t by rememberInfiniteTransition(label = "orbPulse").animateFloat(
         0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart), label = "p",
     )
-    Canvas(Modifier.size(196.dp)) {
-        val r = 80.dp.toPx() + (size.minDimension / 2 - 80.dp.toPx()) * t
+    Canvas(Modifier.size(190.dp)) {
+        val r = 73.dp.toPx() + (size.minDimension / 2 - 73.dp.toPx()) * t
         drawCircle(tint.copy(alpha = 0.35f * (1f - t)), radius = r, style = Stroke(2.dp.toPx()))
     }
 }
@@ -142,7 +145,7 @@ private fun OrbArc(tint: Color, animate: Boolean) {
         )
         a
     } else 0f
-    Canvas(Modifier.size(174.dp)) {
+    Canvas(Modifier.size(162.dp)) {
         val sw = 4.dp.toPx()
         drawArc(
             tint, startAngle = angle - 90f, sweepAngle = 96f, useCenter = false,

@@ -94,6 +94,11 @@ class MainViewModel(
     private var keywordFilter: String = ""
     private var filterJob: Job? = null
 
+    // Last traffic-counter sample, for deriving instantaneous up/down speed.
+    private var lastTrafficSampleMs: Long = 0L
+    private var lastSampleDownloadBytes: Long = -1L
+    private var lastSampleUploadBytes: Long = -1L
+
     // ---------- Groups & cache ----------
     private val cacheMutex = Mutex()
     private val groupDataCache = mutableMapOf<String, List<ServersCache>>()
@@ -116,6 +121,16 @@ class MainViewModel(
     /** Only a response carrying this token may complete the active Connect Pill test. */
     @Volatile
     private var activeCurrentPingRequestId: Long = 0L
+
+    /**
+     * The single exit-IP lookup (island auto-check and manual Check IP share it).
+     * [ipCheckGeneration] invalidates a lookup that was started for a previous
+     * connection / Auto server so its late result can never overwrite the new one.
+     */
+    private var ipCheckJob: Job? = null
+
+    @Volatile
+    private var ipCheckGeneration: Long = 0L
 
     private val initialPageReady = CompletableDeferred<Unit>()
 
@@ -200,16 +215,92 @@ class MainViewModel(
             }
 
             is MainServiceEvent.UsageUpdate -> {
+                val now = System.currentTimeMillis()
+                var downloadSpeed: Long? = null
+                var uploadSpeed: Long? = null
+                if (lastSampleDownloadBytes < 0L || lastTrafficSampleMs <= 0L) {
+                    // First sample of a session: baseline only, no speed yet.
+                    lastTrafficSampleMs = now
+                    lastSampleDownloadBytes = event.totalDownloadBytes
+                    lastSampleUploadBytes = event.totalUploadBytes
+                    downloadSpeed = 0L
+                    uploadSpeed = 0L
+                } else {
+                    val dtMs = now - lastTrafficSampleMs
+                    if (dtMs >= 500L) {
+                        // Counter reset (service restart) shows as a negative delta: report
+                        // 0 for that window and re-baseline instead of a bogus spike.
+                        downloadSpeed = speedBps(event.totalDownloadBytes - lastSampleDownloadBytes, dtMs)
+                        uploadSpeed = speedBps(event.totalUploadBytes - lastSampleUploadBytes, dtMs)
+                        lastTrafficSampleMs = now
+                        lastSampleDownloadBytes = event.totalDownloadBytes
+                        lastSampleUploadBytes = event.totalUploadBytes
+                    }
+                    // Samples closer than 500 ms keep the old baseline, so the next
+                    // computation covers a longer, less jittery window.
+                }
                 _uiState.update {
                     it.copy(
                         totalDownloadBytes = event.totalDownloadBytes,
-                        totalUploadBytes = event.totalUploadBytes
+                        totalUploadBytes = event.totalUploadBytes,
+                        downloadSpeedBps = downloadSpeed ?: it.downloadSpeedBps,
+                        uploadSpeedBps = uploadSpeed ?: it.uploadSpeedBps
                     )
                 }
             }
 
             is MainServiceEvent.AutoStatusUpdate -> {
-                _uiState.update { it.copy(autoStatus = event.status) }
+                // Detect the switch outside the state update (no side effects in
+                // update{}): a new switch timestamp means Auto moved to another
+                // server, so the exit IP must be re-checked for the island.
+                val prevAuto = uiState.value.autoStatus
+                val nextAuto = event.status
+                val autoSwitched = nextAuto != null && nextAuto.lastSwitchWallMs > 0L &&
+                    nextAuto.lastSwitchWallMs != prevAuto?.lastSwitchWallMs
+                _uiState.update { state ->
+                    val prev = state.autoStatus
+                    val next = event.status
+                    // Null status = Auto not running: clear it, keep the session log.
+                    if (next == null) {
+                        return@update state.copy(autoStatus = null)
+                    }
+                    var log = state.autoLog
+                    // Switch / unavailable notices no longer banner on Home; they are
+                    // collected here for the Auto log section of the details sheet.
+                    if (next.lastSwitchWallMs > 0L &&
+                        next.lastSwitchWallMs != prev?.lastSwitchWallMs &&
+                        log.none { it.wallMs == next.lastSwitchWallMs && it.to == next.lastSwitchTo }
+                    ) {
+                        // Full Auto switch detail goes to logcat only; the island shows a
+                        // short state and the Details log keeps its short entry.
+                        LogUtil.d(
+                            AppConfig.TAG,
+                            "Auto switch kind=${next.lastSwitchKind} from=${next.lastSwitchFrom} " +
+                                "to=${next.lastSwitchTo} reason=${next.lastSwitchReason}"
+                        )
+                        log = log + AutoLogEntry(
+                            wallMs = next.lastSwitchWallMs,
+                            kind = next.lastSwitchKind,
+                            from = next.lastSwitchFrom,
+                            to = next.lastSwitchTo,
+                            reason = next.lastSwitchReason
+                        )
+                    }
+                    if (next.networkDegraded && prev?.networkDegraded != true) {
+                        LogUtil.d(AppConfig.TAG, "Auto network degraded; keeping current server")
+                        log = log + AutoLogEntry(
+                            wallMs = System.currentTimeMillis(),
+                            kind = "DEGRADED"
+                        )
+                    }
+                    state.copy(autoStatus = next, autoLog = log.takeLast(AUTO_LOG_MAX))
+                }
+                if (autoSwitched) {
+                    // New exit server: drop the stale IP and re-check (retrying
+                    // until the new tunnel answers). Flag/country/ms already
+                    // follow live.current / live.latencyMs in the island.
+                    checkCurrentServerIp(forceRestart = true, waitForAutoSettle = true)
+                }
             }
         }
     }
@@ -574,8 +665,12 @@ class MainViewModel(
         launchLoading {
             withContext(ioDispatcher) {
                 try {
+                    // Plain configs (clipboard / QR / file, one or many) always land in the
+                    // Default group, never in whichever subscription is selected. Subscription
+                    // links in the same text are still parsed separately by AngConfigManager
+                    // and create/use their own subscription group.
                     val (count, countSub) = dataSource.importBatchConfig(
-                        configText, uiState.value.selectedGroupId, true
+                        configText, AppConfig.DEFAULT_SUBSCRIPTION_ID, true
                     )
                     when {
                         count > 0 -> {
@@ -596,8 +691,10 @@ class MainViewModel(
         }
     }
 
-    private fun importConfigViaSub() {
-        val subId = uiState.value.selectedGroupId
+    /** Update one subscription (Happ-style group header refresh), without changing the selected group. */
+    fun updateSubscription(groupId: String) = importConfigViaSub(groupId)
+
+    private fun importConfigViaSub(subId: String = uiState.value.selectedGroupId) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
@@ -914,6 +1011,56 @@ class MainViewModel(
         viewModelScope.launch(ioDispatcher) { dataSource.setSubsList(realIds) }
     }
 
+    /**
+     * Sort one group's servers by measured ping, ascending. Auto stays pinned at
+     * the top, pinned configs keep floating below it (existing invariant), and
+     * untested / failed configs (no positive delay) go last in their old order.
+     * The new order is persisted like a drag reorder.
+     */
+    fun sortGroupByPing(groupId: String) {
+        if (groupId.isEmpty()) return // virtual "All" has no own order to persist
+        viewModelScope.launch(ioDispatcher) {
+            val servers = buildServersCache(dataSource.getServerGuidList(groupId))
+            val pinned = uiState.value.pinnedGuids
+            val sorted = servers.sortedWith(
+                compareByDescending<ServersCache> { AutoGroupManager.isAutoManaged(it.profile) }
+                    .thenByDescending { it.guid in pinned }
+                    .thenBy { if (it.testDelayMillis > 0L) 0 else 1 }
+                    .thenBy { if (it.testDelayMillis > 0L) it.testDelayMillis else Long.MAX_VALUE }
+            )
+            dataSource.encodeServerList(sorted.map { it.guid }, groupId)
+            cacheMutex.withLock { groupDataCache[groupId] = sorted }
+            updateGroupUi(groupId, sorted)
+        }
+    }
+
+    /** Rename a real subscription group; persisted in its SubscriptionItem. */
+    fun renameGroup(groupId: String, newName: String) {
+        val name = newName.trim()
+        if (groupId.isEmpty() || groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID || name.isEmpty()) return
+        viewModelScope.launch(ioDispatcher) {
+            val item = MmkvManager.decodeSubscription(groupId) ?: return@launch
+            item.remarks = name
+            MmkvManager.encodeSubscription(groupId, item)
+            _uiState.update { state ->
+                state.copy(
+                    groups = state.groups.map {
+                        if (it.id == groupId) it.copy(remarks = name) else it
+                    },
+                    subscriptionInfoByGroup = state.subscriptionInfoByGroup.mapValues { (id, info) ->
+                        if (id == groupId) info.copy(remarks = name) else info
+                    }
+                )
+            }
+        }
+    }
+
+    /** Subscription link for "Copy subscription link"; null for Default / All / no URL. */
+    fun subscriptionUrl(groupId: String): String? {
+        if (groupId.isEmpty() || groupId == AppConfig.DEFAULT_SUBSCRIPTION_ID) return null
+        return MmkvManager.decodeSubscription(groupId)?.url?.takeIf { it.isNotBlank() }
+    }
+
     // ---------- Testing ----------
     fun cancelAllPing() {
         dataSource.cancelAllPing()
@@ -927,10 +1074,17 @@ class MainViewModel(
         }
     }
 
-    fun testAllRealPing(onlyTcp: Boolean = false) {
+    /** Ping every server of one group (Happ-style group header), without changing the selected group. */
+    fun testGroupServers(groupId: String) = testAllRealPing(onlyTcp = false, groupIdOverride = groupId)
+
+    fun testAllRealPing(onlyTcp: Boolean = false, groupIdOverride: String? = null) {
         dataSource.cancelAllPing()
-        val groupId = uiState.value.selectedGroupId
-        val servers = currentServers()
+        val groupId = groupIdOverride ?: uiState.value.selectedGroupId
+        val servers = if (groupIdOverride != null) {
+            mutableServersForGroup(groupId).value
+        } else {
+            currentServers()
+        }
         dataSource.clearAllTestDelayResults(servers.map { it.guid })
         if (servers.isEmpty()) {
             _uiState.update { it.copy(isTesting = false, testingGuids = emptySet()) }
@@ -958,9 +1112,9 @@ class MainViewModel(
     }
 
     /** Real-delay test for a single config, triggered from its own card. */
-    fun testSingleServerRealPing(guid: String) {
+    fun testSingleServerRealPing(guid: String, groupIdOverride: String? = null) {
         dataSource.cancelAllPing()
-        val groupId = uiState.value.selectedGroupId
+        val groupId = groupIdOverride ?: uiState.value.selectedGroupId
         dataSource.clearAllTestDelayResults(listOf(guid))
         testingGroupId = groupId
         _uiState.update {
@@ -994,23 +1148,81 @@ class MainViewModel(
         dataSource.testCurrentServerRealPing(requestId)
     }
 
-    /** Queries the current proxy exit IP through the running tunnel. */
-    fun checkCurrentServerIp() {
+    /**
+     * Queries the current proxy exit IP through the running tunnel. This is the
+     * one mechanism behind both the island's automatic check on connect and the
+     * manual Check IP in Details.
+     *
+     * It retries with backoff until it succeeds (while still connected): the
+     * first attempt often runs before the tunnel can actually carry traffic,
+     * and the old one-shot version then stored "unknown" and never tried
+     * again, leaving the island stuck on "Checking IP..." while a later manual
+     * check worked. A failed attempt therefore never writes exitIp.
+     *
+     * [forceRestart] is for an Auto server switch: any in-flight lookup belongs
+     * to the old exit server, so it is cancelled, its result invalidated via
+     * the generation token, and the stale IP cleared before re-checking.
+     */
+    fun checkCurrentServerIp(forceRestart: Boolean = false, waitForAutoSettle: Boolean = false) {
         if (!uiState.value.isRunning) return
-        viewModelScope.launch(ioDispatcher) {
-            _uiState.update { it.copy(isCheckingIp = true) }
-            val ipInfo = try {
-                SpeedtestManager.getRemoteIPInfo()
-            } catch (_: Exception) {
-                null
+        if (ipCheckJob?.isActive == true && !forceRestart) return
+        ipCheckJob?.cancel()
+        val generation = ++ipCheckGeneration
+        _uiState.update {
+            it.copy(
+                exitIp = if (forceRestart) "" else it.exitIp,
+                isCheckingIp = true
+            )
+        }
+        ipCheckJob = viewModelScope.launch(ioDispatcher) {
+            if (waitForAutoSettle) {
+                // Auto just switched: querying now could still exit via the OLD
+                // server and store its IP. Wait until Auto leaves its busy
+                // phases (switch proven), capped so a stuck phase cannot
+                // block the check forever; the retry loop below covers the rest.
+                var waitedMs = 0L
+                while (waitedMs < 30_000L && uiState.value.isRunning) {
+                    val auto = uiState.value.autoStatus ?: break
+                    val busy = auto.phase in BusyPhases ||
+                        (auto.current == null && auto.phase in setOf("DISCOVERING", "PROBING", ""))
+                    if (!busy) break
+                    delay(500L.milliseconds)
+                    waitedMs += 500L
+                }
+                if (generation != ipCheckGeneration || !uiState.value.isRunning) return@launch
             }
-            _uiState.update {
-                it.copy(
-                    exitIp = ipInfo ?: dataSource.getString(R.string.connection_test_ip_unknown),
-                    isCheckingIp = false
-                )
+            var backoffMs = 1_000L
+            while (true) {
+                val ipInfo = try {
+                    SpeedtestManager.getRemoteIPInfo()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (generation != ipCheckGeneration) return@launch
+                if (!ipInfo.isNullOrBlank()) {
+                    _uiState.update { state ->
+                        if (generation == ipCheckGeneration && state.isRunning) {
+                            state.copy(exitIp = ipInfo, isCheckingIp = false)
+                        } else {
+                            state
+                        }
+                    }
+                    return@launch
+                }
+                if (!uiState.value.isRunning) return@launch
+                delay(backoffMs.milliseconds)
+                backoffMs = (backoffMs * 2).coerceAtMost(10_000L)
             }
         }
+    }
+
+    /** Stops any exit-IP lookup and invalidates its result (disconnect). */
+    private fun cancelIpCheck() {
+        ipCheckGeneration++
+        ipCheckJob?.cancel()
+        ipCheckJob = null
     }
 
     private fun onTestsFinished() {
@@ -1060,6 +1272,14 @@ class MainViewModel(
         // Pull the freshly persisted totals right when a not-running -> running transition is
         // confirmed, rather than trusting only the ViewModel-construction-time snapshot. Covers
         // the case where the service was already running by the time this confirmation arrives.
+        if (!running) {
+            cancelIpCheck()
+            // Next session's first counter sample is a fresh baseline, not a delta
+            // across the disconnect gap.
+            lastTrafficSampleMs = 0L
+            lastSampleDownloadBytes = -1L
+            lastSampleUploadBytes = -1L
+        }
         val justStartedRunning = running && !uiState.value.isRunning
         val restoredTotals = if (justStartedRunning) dataSource.getPersistedTrafficTotals() else null
         _uiState.update { state ->
@@ -1074,6 +1294,8 @@ class MainViewModel(
                 // next connect (see CoreServiceManager.startTrafficMonitor).
                 totalDownloadBytes = if (!running) 0L else restoredTotals?.first ?: state.totalDownloadBytes,
                 totalUploadBytes = if (!running) 0L else restoredTotals?.second ?: state.totalUploadBytes,
+                downloadSpeedBps = if (!running) 0L else state.downloadSpeedBps,
+                uploadSpeedBps = if (!running) 0L else state.uploadSpeedBps,
                 autoStatus = if (!running) null else state.autoStatus
             )
         }
@@ -1085,6 +1307,7 @@ class MainViewModel(
         selectedGroupLoadJob?.cancel()
         reloadJob?.cancel()
         filterJob?.cancel()
+        cancelIpCheck()
         cancelAllPing()
         dataSource.close()
     }
@@ -1100,6 +1323,13 @@ class MainViewModel(
         }
     }
 }
+
+/** Max Auto log entries kept for the session (oldest drop off). */
+private const val AUTO_LOG_MAX = 50
+
+/** Bytes/sec for a counter delta over [dtMs]; a reset counter (negative delta) reads as 0. */
+private fun speedBps(deltaBytes: Long, dtMs: Long): Long =
+    if (deltaBytes <= 0L || dtMs <= 0L) 0L else deltaBytes * 1000L / dtMs
 
 /** Extracts the latency value from a ping result string such as "Success · 120ms". */
 private fun parseLatencyMs(text: String): String? =

@@ -84,11 +84,14 @@ internal fun FlagTile(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     corner: Dp = FlagTileCorner,
+    /** Rectangular tile (Happ-style 30x22 flag); defaults keep the square tile. */
+    width: Dp = size,
+    height: Dp = size,
     /** Glyph of the neutral tile used when the name carries no flag. */
     fallbackIconRes: Int = R.drawable.ic_lg_language_24dp,
 ) {
     val shape = RoundedCornerShape(corner)
-    val base = modifier.size(size).clip(shape)
+    val base = modifier.size(width, height).clip(shape)
     val res = iso?.let { FlagResources.drawableFor(it.lowercase()) }
     when {
         res != null -> Image(
@@ -101,23 +104,26 @@ internal fun FlagTile(
             contentAlignment = Alignment.Center,
         ) {
             // Fixed in dp (not sp) so the crop stays the same at any system font scale.
-            val fontSize = with(LocalDensity.current) { (size * 1.1f).toSp() }
+            val fontSize = with(LocalDensity.current) { (height * 1.1f).toSp() }
             Text(emoji, fontSize = fontSize, maxLines = 1, softWrap = false,
                 modifier = Modifier.wrapContentSize(unbounded = true))
         }
-        else -> NeutralTile(fallbackIconRes, pal, base, size)
+        else -> NeutralTile(fallbackIconRes, pal, base, size, width = width, height = height, corner = corner)
     }
 }
 
 /** Neutral tile with a glyph (globe for "no flag", sparkle for Auto). */
 @Composable
-internal fun NeutralTile(iconRes: Int, pal: GlassPalette, modifier: Modifier, size: Dp = 40.dp) {
-    val shape = RoundedCornerShape(FlagTileCorner)
+internal fun NeutralTile(
+    iconRes: Int, pal: GlassPalette, modifier: Modifier, size: Dp = 40.dp,
+    width: Dp = size, height: Dp = size, corner: Dp = FlagTileCorner,
+) {
+    val shape = RoundedCornerShape(corner)
     Box(
         modifier.background(pal.trackOff, shape).border(1.dp, pal.hairline, shape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(iconRes), contentDescription = null, tint = pal.ink,
-            modifier = Modifier.size(size * 0.5f))
+            modifier = Modifier.size(if (width == height) size * 0.5f else height * 0.62f))
     }
 }

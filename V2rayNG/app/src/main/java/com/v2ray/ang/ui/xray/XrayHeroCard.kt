@@ -1,6 +1,20 @@
 package com.v2ray.ang.ui.xray
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,7 +41,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -87,7 +100,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.core.auto.runtime.AutoStatusUi
-import com.v2ray.ang.extension.toTrafficString
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.glass.GlassPalette
@@ -103,9 +115,12 @@ import com.v2ray.ang.ui.main.CrossfadeText
 import com.v2ray.ang.ui.main.MainAction
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.PillTextState
-import com.v2ray.ang.ui.main.SWITCH_BANNER_MS
-import kotlinx.coroutines.delay
+import com.v2ray.ang.ui.main.AutoLogEntry
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 // Layout sizes (row heights, gaps, text sizes, route strip height) come from LocalXrayDimens (XrayWindowMode.kt).
 // Every row still has a fixed height, so the card is the same size in every state of one mode.
@@ -207,16 +222,18 @@ internal data class HeroInputs(
  * All values come from [mainViewModel]'s existing state; connect / ping / timer logic is in [hero].
  * Health, jitter, loss and healthy-node counts live in [XrayDetailsSheetContent].
  */
-private fun compactTrafficString(bytes: Long): String {
-    if (bytes <= 0L) return "0 B"
+/** Instantaneous throughput for the connected bar: "0 B/s", "12 KB/s", "1.2 MB/s". */
+private fun formatSpeed(bps: Long): String {
+    if (bps <= 0L) return "0 B/s"
     val kb = 1024.0
     val mb = kb * 1024.0
     val gb = mb * 1024.0
     return when {
-        bytes < 1024L -> "$bytes B"
-        bytes < mb.toLong() -> "${kotlin.math.round(bytes / kb).toLong()} KB"
-        bytes < gb.toLong() -> String.format(Locale.ROOT, "%.1f MB", bytes / mb)
-        else -> String.format(Locale.ROOT, "%.1f GB", bytes / gb)
+        bps < 1024L -> "$bps B/s"
+        bps < 10L * 1024L -> String.format(Locale.ROOT, "%.1f KB/s", bps / kb)
+        bps < mb.toLong() -> "${kotlin.math.round(bps / kb).toLong()} KB/s"
+        bps < gb.toLong() -> String.format(Locale.ROOT, "%.1f MB/s", bps / mb)
+        else -> String.format(Locale.ROOT, "%.1f GB/s", bps / gb)
     }
 }
 
@@ -251,10 +268,9 @@ internal fun XrayHeroCard(
         autoSelected = autoSelected,
         live = if (autoSelected) ui.autoStatus.takeIf { ui.isRunning } else null,
         savedDelayMs = savedDelay,
-        downloadText = if (LocalXrayLayoutMode.current == XrayLayoutMode.Compact)
-            compactTrafficString(ui.totalDownloadBytes) else ui.totalDownloadBytes.toTrafficString(),
-        uploadText = if (LocalXrayLayoutMode.current == XrayLayoutMode.Compact)
-            compactTrafficString(ui.totalUploadBytes) else ui.totalUploadBytes.toTrafficString(),
+        // Live speed, not session totals (totals stay in uiState for other surfaces).
+        downloadText = formatSpeed(ui.downloadSpeedBps),
+        uploadText = formatSpeed(ui.uploadSpeedBps),
         exitIp = ui.exitIp,
         isCheckingIp = ui.isCheckingIp,
     )
@@ -455,6 +471,138 @@ internal fun HeroCardBody(
         Spacer(Modifier.height(d.heroInnerGap))
     }
 
+    if (!boundedHero) {
+        // Open layout: the orb, then ONE compact info bar under it (never more than two
+        // lines). While running the bar is minimal: Connected time on line 1, live
+        // up/down speed + Details on line 2. Location/ping and Check IP live in the
+        // Details sheet. Same card tokens as the subscription group cards below
+        // (pal.card, hairline border, 18dp corner), so it reads as part of the list.
+        val notice = rememberHeroNotice(live, persian, dark, pal)
+        Box(
+            modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Glass source for the button: a soft glow in the state colour.
+            Box(
+                Modifier.matchParentSize().liquidGlassSource(glass).drawBehind {
+                    val radius = size.minDimension * 0.6f
+                    drawCircle(
+                        Brush.radialGradient(
+                            listOf(colors.accent.value.copy(alpha = 0.16f), Color.Transparent),
+                            center = center, radius = radius,
+                        ),
+                        radius = radius,
+                    )
+                },
+            )
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                // Dynamic Island: short status only, centred above the orb in reserved
+                // space (two-line height reserved). Tap while connected opens Details.
+                val ipInfo = remember(i.exitIp) { parseHeroIp(i.exitIp) }
+                val maskedIp = remember(ipInfo) { maskIp(ipInfo.ip) }
+                val islandFlagIso = parsed?.iso ?: ipInfo.countryCode
+                val islandFlagEmoji = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
+                // Exit-IP lookup for the island, ONLY after the tunnel is fully
+                // confirmed: core really running (not the optimistic state) and
+                // verification finished (isConnecting covers the ping/traffic
+                // proof), and Auto not mid-switch (notice == null).
+                // Root cause of the stuck "Checking IP...": this used to key on
+                // `running` = effectiveRunning, which flips optimistically on
+                // tap, before the core is up. The ViewModel then dropped the
+                // request (isRunning still false), and since none of the effect
+                // keys changed again when the core did come up, it never
+                // re-fired. Manual Check IP worked because by then the tunnel
+                // was really carrying traffic. Keying on `tunnelConfirmed`
+                // makes the effect fire exactly when proof exists.
+                val tunnelConfirmed = hero.isRunning && !hero.isConnecting &&
+                    !hero.isDisconnecting && notice == null
+                LaunchedEffect(tunnelConfirmed, i.exitIp, i.isCheckingIp, live?.lastSwitchWallMs) {
+                    if (tunnelConfirmed && i.exitIp.isBlank() && !i.isCheckingIp) {
+                        onCheckIp()
+                    }
+                }
+                // Two-line connected island: line 1 = flag country \u2022 Auto \u2022 ms + timer,
+                // line 2 = masked exit IP fetched once on first connect. When the IP's
+                // geolocation country differs from the server flag country, the IP line
+                // also carries that country's flag + code.
+                val ipMismatch = ipInfo.countryCode != null && parsed?.iso != null &&
+                    !ipInfo.countryCode.equals(parsed.iso, ignoreCase = true)
+                val connectedIsland = IslandContent(
+                    key = "connected",
+                    flagIso = islandFlagIso, flagEmoji = islandFlagEmoji,
+                    primary = buildString {
+                        append(
+                            when {
+                                autoSelected && islandFlagIso != null -> "$islandFlagIso \u2022 Auto"
+                                autoSelected -> "Auto"
+                                islandFlagIso != null -> islandFlagIso
+                                // Cap long server names so ms + timer always fit;
+                                // the pill width cap + ellipsis is only a backstop.
+                                else -> if (serverName.length > 18) {
+                                    serverName.take(17).trimEnd() + "\u2026"
+                                } else {
+                                    serverName
+                                }
+                            },
+                        )
+                        latencyText?.takeIf { it.isNotBlank() }?.let { append("  \u2022  $it ms") }
+                    },
+                    secondary = maskedIp ?: t("Checking IP\u2026", "\u062f\u0631 \u062d\u0627\u0644 \u0628\u0631\u0631\u0633\u06cc IP\u2026"),
+                    dot = pal.navSelected,
+                    showTimer = true,
+                    secondaryFlagIso = if (ipMismatch) ipInfo.countryCode else null,
+                    secondaryFlagEmoji = if (ipMismatch) ipInfo.flag.takeIf { it.isNotBlank() } else null,
+                    secondaryCode = if (ipMismatch) ipInfo.countryCode else null,
+                )
+                val islandContent = when {
+                    hero.isConnecting -> IslandContent(
+                        "connecting", null, null,
+                        t("Connecting", "در حال اتصال"), null, pal.amber, busy = true,
+                    )
+                    hero.isDisconnecting -> IslandContent(
+                        "disconnecting", null, null,
+                        t("Disconnecting", "در حال قطع"), null, pal.amber, busy = true,
+                    )
+                    notice != null -> IslandContent(
+                        "busy-${live?.phase}", null, null,
+                        when (live?.phase) {
+                            "FAILOVER" -> t("Switching server", "تغییر سرور")
+                            "RECONNECTING" -> t("Reconnecting", "اتصال مجدد")
+                            "SELECTING" -> t("Choosing server", "انتخاب سرور")
+                            else -> t("Checking servers", "بررسی سرورها")
+                        },
+                        null, pal.amber, busy = true,
+                    )
+                    running -> connectedIsland
+                    failed -> IslandContent(
+                        "failed", null, null,
+                        t("Connection failed", "اتصال ناموفق"), null, pal.danger,
+                    )
+                    i.isTesting || isPinging || isWarmingUp -> IslandContent(
+                        "testing", null, null,
+                        t("Testing", "در حال تست"), null, pal.amber, busy = true,
+                    )
+                    else -> IslandContent(
+                        "idle", null, null,
+                        t("Not Connected", "متصل نیست"), null, pal.muted,
+                    )
+                }
+                // Tap while connected opens Details (the old Connected card is gone;
+                // live speeds live in that sheet now).
+                DynamicIslandPill(islandContent, hero, pal, reduced) {
+                    if (running) onDetails()
+                }
+                Spacer(Modifier.height(6.dp))
+                HeroOrbButton(
+                    kind = kind, onClick = onConnectClick, glass = glass, dark = dark,
+                    animate = !reduced && started,
+                    contentDescription = toggleDescription, stateText = "$buttonLabel. $stateText",
+                )
+            }
+        }
+        return
+    }
+
     Box(
         modifier.fillMaxWidth().then(
             when {
@@ -578,28 +726,6 @@ internal fun HeroCardBody(
                                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (live != null) {
-                                val source = remember { MutableInteractionSource() }
-                                val indication = rememberGlassIndication(RoundedCornerShape(10.dp), dark, reduced)
-                                Text(
-                                    t("Details", "جزئیات"), color = heroDetailsColor(dark), fontSize = d.heroCaptionSize,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(
-                                            interactionSource = source, indication = indication,
-                                            role = Role.Button, onClick = onDetails,
-                                        )
-                                        // Extra room on the start side only: a wider tap target, text still flush to the edge.
-                                        .then(
-                                            if (d.compactHero) {
-                                                // Short label row: the link fills the whole row height instead of adding padding.
-                                                Modifier.fillMaxHeight().padding(start = 16.dp)
-                                                    .wrapContentHeight(Alignment.CenterVertically)
-                                            } else Modifier.padding(start = 16.dp, top = 6.dp, bottom = 6.dp),
-                                        ),
-                                )
-                            }
                         }
 
                     }
@@ -609,7 +735,7 @@ internal fun HeroCardBody(
                         Modifier.fillMaxWidth().height(d.heroServerRowHeight * fs)
                             .clip(RoundedCornerShape(d.heroServerRowCorner))
                             .then(
-                                if (compactSinglePane && live != null) Modifier.clickable(
+                                if (compactSinglePane && running) Modifier.clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = rememberGlassIndication(RoundedCornerShape(14.dp), dark, reduced),
                                     role = Role.Button,
@@ -654,7 +780,7 @@ internal fun HeroCardBody(
                                 latencyText, ink, muted, pal, reduced, d.heroStatValueSize,
                                 if (narrowHero) Modifier.widthIn(max = d.heroNarrowLatencyMaxWidth) else Modifier,
                             )
-                            if (compactSinglePane && live != null && windowWidthDp >= d.heroVeryNarrowWindowWidth) {
+                            if (compactSinglePane && running && windowWidthDp >= d.heroVeryNarrowWindowWidth) {
                                 // The whole row opens the details; this chevron only shows that it does.
                                 // (Dropped below ~300dp so the server name keeps the room.)
                                 Box(Modifier.width(d.heroDetailsAffordanceWidth), contentAlignment = Alignment.Center) {
@@ -681,9 +807,9 @@ internal fun HeroCardBody(
                     Box(Modifier.fillMaxWidth().then(if (compactMode) Modifier else Modifier.height(d.heroStatsHeight * fs))) {
                         HeroStatsRow(
                             i = i, running = running, noticeActive = notice != null, pal = cardPal, dark = dark,
-                            reduced = reduced || !started, onCheckIp = {
+                            reduced = reduced || !started, onDetails = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCheckIp()
+                                onDetails()
                             },
                             showSubtitles = !compactSinglePane,
                             fullHeight = d.heroStatsHeight * fs,
@@ -822,6 +948,8 @@ private fun HeroHeaderLine(
 private fun HeroTitle(
     hero: XrayHeroState, state: Line1State, baseText: String, color: Color, size: TextUnit,
     modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Start,
+
 ) {
     val text = if (state == Line1State.CONNECTED) {
         stringResource(R.string.connection_pill_connected_elapsed, heroElapsed(hero.elapsedSeconds))
@@ -830,6 +958,7 @@ private fun HeroTitle(
         modifier.fillMaxWidth().semantics {
             if (state == Line1State.CONNECT_FAILED) liveRegion = LiveRegionMode.Polite
         },
+        contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else Alignment.TopStart,
     ) {
         if (LocalXrayLayoutMode.current == XrayLayoutMode.Compact) {
             ShrinkToFitText(
@@ -839,7 +968,8 @@ private fun HeroTitle(
         } else {
             CrossfadeText(
                 state = PillTextState(state, text, color),
-                fontSize = size, fontWeight = FontWeight.Bold, textAlign = TextAlign.Start,
+                fontSize = size, fontWeight = FontWeight.Bold, textAlign = textAlign,
+
                 tabularNums = true,
             )
         }
@@ -849,9 +979,10 @@ private fun HeroTitle(
 // ------------------------------------------------------------------ stats row
 
 /**
- * Normal / Landscape: the original row, untouched. Compact: the three subtitles ("Download", "Upload",
- * "Tap to check") are shown only if ALL of them fit their cell, otherwise all are hidden together, and the
- * row then shrinks to [shortHeight] so no empty gap is left above the connect button.
+ * Compact stats row: live download speed, live upload speed, and the Details entry
+ * (Check IP / location / ping live inside the details sheet now). The three subtitles
+ * are shown only if ALL of them fit their cell, otherwise all are hidden together, and
+ * the row then shrinks to [shortHeight] so no empty gap is left above the connect button.
  */
 @Composable
 private fun HeroStatsRow(
@@ -861,27 +992,21 @@ private fun HeroStatsRow(
     pal: GlassPalette,
     dark: Boolean,
     reduced: Boolean,
-    onCheckIp: () -> Unit,
+    onDetails: () -> Unit,
     modifier: Modifier,
     showSubtitles: Boolean = true,
     fullHeight: Dp = 60.dp,
     shortHeight: Dp = 36.dp,
 ) {
     if (LocalXrayLayoutMode.current != XrayLayoutMode.Compact) {
-        HeroStatsRowBody(i, running, noticeActive, pal, dark, reduced, onCheckIp, modifier, showSubtitles)
+        HeroStatsRowBody(i, running, noticeActive, pal, dark, reduced, onDetails, modifier, showSubtitles)
     } else {
         val dimens = LocalXrayDimens.current
         val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
         val veryNarrow = windowWidthDp < dimens.heroVeryNarrowWindowWidth
         val downloadLabel = stringResource(R.string.connection_pill_stat_download)
         val uploadLabel = stringResource(R.string.connection_pill_stat_upload)
-        val ipInfo = remember(i.exitIp) { parseHeroIp(i.exitIp) }
-        val ipLabel = when {
-            i.isCheckingIp -> stringResource(R.string.connection_pill_ip_address_label)
-            i.exitIp.isNotBlank() && ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.countryCode}"
-            i.exitIp.isNotBlank() -> ""
-            else -> if (veryNarrow) "" else stringResource(R.string.connection_pill_tap_to_check)
-        }
+        val detailsLabel = if (isPersianLocale()) "IP و موقعیت" else "IP & location"
         BoxWithConstraints(modifier) {
             val measurer = rememberTextMeasurer()
             val density = LocalDensity.current
@@ -899,9 +1024,9 @@ private fun HeroStatsRow(
             val fits = showSubtitles &&
                 textWidth(downloadLabel) <= cellWidth(weightTraffic) &&
                 textWidth(uploadLabel) <= cellWidth(weightTraffic) &&
-                textWidth(ipLabel) <= cellWidth(weightIp)
+                textWidth(detailsLabel) <= cellWidth(weightIp)
             HeroStatsRowBody(
-                i, running, noticeActive, pal, dark, reduced, onCheckIp,
+                i, running, noticeActive, pal, dark, reduced, onDetails,
                 Modifier.fillMaxWidth().height(if (fits) fullHeight else shortHeight),
                 fits,
             )
@@ -917,29 +1042,17 @@ private fun HeroStatsRowBody(
     pal: GlassPalette,
     dark: Boolean,
     reduced: Boolean,
-    onCheckIp: () -> Unit,
+    onDetails: () -> Unit,
     modifier: Modifier,
     showSubtitles: Boolean = true,
 ) {
-    val ipInfo = remember(i.exitIp) { parseHeroIp(i.exitIp) }
     val dimens = LocalXrayDimens.current
     val compact = LocalXrayLayoutMode.current == XrayLayoutMode.Compact
     val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val veryNarrow = compact && windowWidthDp < dimens.heroVeryNarrowWindowWidth
-    val checking = i.isCheckingIp
-    val ipShown = i.exitIp.isNotBlank() && !checking
-    val ipValue = when {
-        checking -> stringResource(R.string.connection_pill_checking_ip)
-        veryNarrow -> "IP"
-        i.exitIp.isNotBlank() -> ipInfo.ip
-        else -> stringResource(R.string.connection_pill_check_ip)
-    }
-    val ipLabel = when {
-        checking -> stringResource(R.string.connection_pill_ip_address_label)
-        i.exitIp.isNotBlank() && ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.countryCode}"
-        i.exitIp.isNotBlank() -> ""
-        else -> if (veryNarrow) "" else stringResource(R.string.connection_pill_tap_to_check)
-    }
+    val persian = isPersianLocale()
+    val detailsValue = if (persian) "جزئیات" else "Details"
+    val detailsLabel = if (persian) "IP و موقعیت" else "IP & location"
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         TrafficCell(
             arrow = "↓", value = if (running) i.downloadText else "—",
@@ -953,52 +1066,41 @@ private fun HeroStatsRowBody(
             pal = pal, modifier = Modifier.weight(if (veryNarrow) dimens.heroNarrowTrafficWeight else 1f), showSubtitle = showSubtitles,
         )
         HeroVerticalSeparator(pal)
-        val ipSource = remember { MutableInteractionSource() }
-        val ipShape = RoundedCornerShape(16.dp)
-        val ipIndication = rememberGlassIndication(ipShape, dark, reduced)
+        val detailsSource = remember { MutableInteractionSource() }
+        val detailsShape = RoundedCornerShape(16.dp)
+        val detailsIndication = rememberGlassIndication(detailsShape, dark, reduced)
         Column(
             Modifier.weight(if (veryNarrow) dimens.heroNarrowIpWeight else 1f).fillMaxHeight()
                 .graphicsLayer { alpha = if (running) 1f else 0.55f }
-                .clip(ipShape)
+                .clip(detailsShape)
                 .clickable(
-                    interactionSource = ipSource, indication = ipIndication,
-                    enabled = !checking && running && !noticeActive, role = Role.Button,
-                    onClick = onCheckIp,
+                    interactionSource = detailsSource, indication = detailsIndication,
+                    enabled = running && !noticeActive, role = Role.Button,
+                    onClick = onDetails,
                 )
                 .padding(horizontal = dimens.heroTrafficCellHorizontalPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (checking) {
-                    GlassSpinner(pal.muted, reduced, 14.dp, 2f)
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (compact) {
-                    ShrinkToFitText(
-                        text = ipValue, color = pal.ink,
-                        fontSize = if (!ipShown) dimens.heroIpPromptSize else dimens.heroIpAddressSize,
-                        minFontSize = dimens.heroIpMinValueSize,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    CrossfadeText(
-                        state = PillTextState(ipValue, ipValue, pal.ink),
-                        fontSize = when {
-                            !ipShown -> 18.sp
-                            ipValue.length > 15 -> 12.sp
-                            else -> 15.sp
-                        },
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = if (ipShown) (-0.2).sp else 0.sp,
-                    )
-                }
+            if (compact) {
+                ShrinkToFitText(
+                    text = detailsValue, color = heroDetailsColor(dark),
+                    fontSize = dimens.heroIpPromptSize,
+                    minFontSize = dimens.heroIpMinValueSize,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    detailsValue, color = heroDetailsColor(dark),
+                    fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                )
             }
             if (showSubtitles) {
-                CrossfadeText(
-                    state = PillTextState(ipLabel, ipLabel, if (ipLabel.isNotEmpty()) pal.muted else Color.Transparent),
+                Text(
+                    detailsLabel, color = pal.muted,
                     fontSize = LocalXrayDimens.current.heroSmallSize, fontWeight = FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1171,138 +1273,447 @@ private fun HeroCompactServerName(k: HeroServerKey, pal: GlassPalette, ink: Colo
     }
 }
 
-// ------------------------------------------------------------------ Auto notices (over the stats row)
 
-private enum class NoticeKind { SWITCH, DEGRADED, BUSY }
+// ------------------------------------------------------------------ Dynamic Island pill
 
+/** One short island state. Long Auto detail never lands here (logcat + Details log only). */
 @Immutable
-private class HeroNotice(val kind: NoticeKind, val text: String, val dot: Color)
+private data class IslandContent(
+    val key: String,
+    val flagIso: String?,
+    val flagEmoji: String?,
+    val primary: String,
+    val secondary: String?,
+    val dot: Color,
+    val busy: Boolean = false,
+    val showTimer: Boolean = false,
+    val secondaryFlagIso: String? = null,
+    val secondaryFlagEmoji: String? = null,
+    val secondaryCode: String? = null,
+)
 
 /**
- * The single highest-priority Auto notice, or null: switch/failover banner > weak network > busy progress.
- * The 8-second banner timing is the same as before. Adds NO height: the card draws it over the stats row.
+ * Island display form of the exit IP:
+ * IPv4 "162.35.224.100" -> "162.35.•••.•••" (first two octets only).
+ * IPv6 is shown as the real address capped at 20 characters + "…"
+ * (e.g. "2a01:4f8:c17:1234:…") instead of hiding it behind bullets;
+ * a short IPv6 that fits is shown whole. The full address stays in Details.
+ * Leading LRM keeps the address left-to-right inside an RTL island.
+ */
+private fun maskIp(ip: String): String? {
+    val value = ip.trim()
+    if (value.isBlank()) return null
+    val parts = value.split(".")
+    if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+        return "\u200E${parts[0]}.${parts[1]}.•••.•••"
+    }
+    if (value.contains(':')) {
+        val capped = if (value.length > 20) {
+            value.take(20).trimEnd(':') + "\u2026"
+        } else {
+            value
+        }
+        return "\u200E$capped"
+    }
+    return "•••"
+}
+
+/**
+ * Dynamic Island pill above the orb, centred in a fixed-height reserved slot so
+ * morphing between states never shifts the orb or the list. Width springs via
+ * animateContentSize, content crossfades/scales. Flag sits at the start side in
+ * both RTL and LTR (plain Row order). Tapping cycles the connected variants.
+ */
+@Composable
+private fun DynamicIslandPill(
+    content: IslandContent,
+    hero: XrayHeroState,
+    pal: GlassPalette,
+    reduced: Boolean,
+    onTap: () -> Unit,
+) {
+    // Same design language as the subscription group cards and the hero state
+    // fills: pal.card surface with a subtle state tint (heroFill, 12% over
+    // card), hairline/state border, ink primary text, muted secondary.
+    // Flat in every glass tier, so Reduce effects needs no special case.
+    val fg = pal.ink
+    val idle = content.dot == pal.muted
+    val tint = if (content.dot == pal.navSelected) pal.accent else content.dot
+    val fill by animateColorAsState(
+        if (idle) pal.card else heroFill(pal, tint),
+        tween(if (reduced) 150 else 400, easing = FastOutSlowInEasing), label = "islandFill",
+    )
+    val borderColor by animateColorAsState(
+        if (idle) pal.hairline else content.dot.copy(alpha = 0.35f),
+        tween(if (reduced) 150 else 400, easing = FastOutSlowInEasing), label = "islandBorder",
+    )
+    val islandShape = RoundedCornerShape(26.dp)
+    Box(
+        Modifier.fillMaxWidth().height(58.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier
+                .widthIn(max = 380.dp)
+                .animateContentSize(
+                    animationSpec = if (reduced) tween(150)
+                    else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                )
+                .clip(islandShape)
+                .background(fill)
+                .border(1.dp, borderColor, islandShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = rememberGlassIndication(islandShape, pal.dark, reduced),
+                    role = Role.Button, onClick = onTap,
+                )
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            AnimatedContent(
+                targetState = content,
+                transitionSpec = {
+                    if (reduced) {
+                        fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                    } else {
+                        (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.82f)) togetherWith
+                            (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.88f))
+                    }
+                },
+                label = "dynamicIsland",
+            ) { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (c.flagIso != null || c.flagEmoji != null) {
+                        FlagTile(c.flagIso, c.flagEmoji, pal, size = 26.dp, width = 30.dp, height = 22.dp, corner = 6.dp)
+                        Spacer(Modifier.width(10.dp))
+                    } else {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(c.dot))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                c.primary, color = fg, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 240.dp),
+                            )
+                            if (c.busy) {
+                                Spacer(Modifier.width(2.dp))
+                                IslandBusyDots(heroAmberText(pal), reduced)
+                            }
+                            if (c.showTimer) {
+                                Spacer(Modifier.width(10.dp))
+                                // Timer lives in the island now (was the Connected card).
+                                Text(
+                                    heroElapsed(hero.elapsedSeconds), color = pal.navSelected,
+                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                )
+                            }
+                        }
+                        if (!c.secondary.isNullOrBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    c.secondary, color = pal.muted, fontSize = 12.5.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (c.secondaryFlagIso != null || c.secondaryFlagEmoji != null) {
+                                    Spacer(Modifier.width(7.dp))
+                                    FlagTile(
+                                        c.secondaryFlagIso, c.secondaryFlagEmoji, pal,
+                                        size = 18.dp, width = 20.dp, height = 14.dp, corner = 4.dp,
+                                    )
+                                    c.secondaryCode?.let { code ->
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            code, color = fg.copy(alpha = 0.62f), fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The "..." working state: three dots breathing in sequence. */
+@Composable
+private fun IslandBusyDots(color: Color, reduced: Boolean) {
+    if (reduced) {
+        Text("…", color = color, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        return
+    }
+    val transition = rememberInfiniteTransition(label = "islandDots")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(420, delayMillis = index * 140),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "islandDot$index",
+            )
+            Box(
+                Modifier.padding(start = 3.dp).size(4.dp).clip(CircleShape)
+                    .background(color.copy(alpha = alpha)),
+            )
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Auto busy progress (over the stats row)
+
+@Immutable
+private class HeroNotice(val text: String, val dot: Color)
+
+/**
+ * Busy progress only (selecting / switching / reconnecting). Switch, unavailable and
+ * weak-network messages no longer banner on Home: the ViewModel collects them into the
+ * Auto log in the details sheet. Adds NO height in Compact: drawn over the stats row.
  */
 @Composable
 private fun rememberHeroNotice(live: AutoStatusUi?, fa: Boolean, dark: Boolean, pal: GlassPalette): HeroNotice? {
     fun t(en: String, faText: String) = if (fa) faText else en
-    val switchMs = live?.lastSwitchWallMs ?: 0L
-    var showSwitch by remember(switchMs) {
-        mutableStateOf(switchMs > 0 && System.currentTimeMillis() - switchMs < SWITCH_BANNER_MS)
-    }
-    LaunchedEffect(switchMs) {
-        if (showSwitch) {
-            delay((SWITCH_BANNER_MS - (System.currentTimeMillis() - switchMs)).coerceAtLeast(0L))
-            showSwitch = false
-        }
-    }
     if (live == null) return null
-    if (showSwitch) {
-        val failover = live.lastSwitchKind == "FAILOVER"
-        return HeroNotice(
-            NoticeKind.SWITCH,
-            if (failover)
-                t("${live.lastSwitchFrom ?: "?"} became unavailable. Switched to ${live.lastSwitchTo ?: "?"}.",
-                    "${live.lastSwitchFrom ?: "?"} در دسترس نبود. به ${live.lastSwitchTo ?: "?"} تغییر کرد.")
-            else t("Switched to ${live.lastSwitchTo ?: "?"}.", "به ${live.lastSwitchTo ?: "?"} تغییر کرد."),
-            if (failover) pal.amber else heroDetailsColor(dark),
-        )
-    }
-    if (live.networkDegraded) {
-        return HeroNotice(
-            NoticeKind.DEGRADED,
-            t("Your network is weak - Auto keeps the current server while it recovers.",
-                "شبکهٔ شما ضعیف است - Auto تا بهبود شبکه سرور فعلی را نگه می‌دارد."),
-            pal.amber,
-        )
-    }
     val busy = live.phase in BusyPhases ||
             (live.current == null && live.phase in setOf("DISCOVERING", "PROBING", ""))
-    if (busy) {
-        val text = when (live.phase) {
-            "FAILOVER" -> t("Switching server…", "در حال تغییر سرور…")
-            "RECONNECTING" -> t("Reconnecting…", "در حال اتصال مجدد…")
-            "NETWORK_CHANGED", "REVALIDATE" -> t("Network changed - re-checking servers…", "شبکه تغییر کرد - بررسی دوبارهٔ سرورها…")
-            "SELECTING" -> t("Choosing the best server…", "در حال انتخاب بهترین سرور…")
-            else -> t("Checking servers…", "در حال بررسی سرورها…")
-        }
-        return HeroNotice(NoticeKind.BUSY, text, pal.amber)
+    if (!busy) return null
+    val text = when (live.phase) {
+        "FAILOVER" -> t("Switching server…", "در حال تغییر سرور…")
+        "RECONNECTING" -> t("Reconnecting…", "در حال اتصال مجدد…")
+        "NETWORK_CHANGED", "REVALIDATE" -> t("Network changed - re-checking servers…", "شبکه تغییر کرد - بررسی دوبارهٔ سرورها…")
+        "SELECTING" -> t("Choosing the best server…", "در حال انتخاب بهترین سرور…")
+        else -> t("Checking servers…", "در حال بررسی سرورها…")
     }
-    return null
+    return HeroNotice(text, pal.amber)
 }
 
 @Composable
 private fun HeroNoticeView(n: HeroNotice, pal: GlassPalette, modifier: Modifier) {
-    when (n.kind) {
-        NoticeKind.BUSY -> Column(modifier, verticalArrangement = Arrangement.Center) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                color = n.dot, trackColor = pal.ink.copy(alpha = 0.12f),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(n.text, color = pal.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        else -> Row(
-            modifier.clip(RoundedCornerShape(14.dp)).background(pal.ink.copy(alpha = 0.06f))
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(6.dp).background(n.dot, CircleShape))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                n.text, color = pal.ink, fontSize = 12.sp, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-            )
-        }
+    Column(modifier, verticalArrangement = Arrangement.Center) {
+        LinearProgressIndicator(
+            modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+            color = n.dot, trackColor = pal.ink.copy(alpha = 0.12f),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(n.text, color = pal.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /**
- * Clean technical sheet for Auto's live quality metrics. These values intentionally stay out of
- * the hero card and are shown only after the user taps its Details link.
+ * Details sheet for the running connection: location + ping and Check IP (moved off the
+ * Home bar), Auto's live quality metrics as ONE combined card, and the Auto log
+ * (switch / unavailable / weak-network events, newest first).
  */
 @Composable
-internal fun XrayDetailsSheetContent(live: AutoStatusUi, dark: Boolean) {
+internal fun XrayDetailsSheetContent(
+    live: AutoStatusUi?,
+    dark: Boolean,
+    nodeRemarks: String?,
+    pingMs: String?,
+    exitIp: String,
+    isCheckingIp: Boolean,
+    onCheckIp: () -> Unit,
+    autoLog: List<AutoLogEntry>,
+    downloadSpeedBps: Long = 0L,
+    uploadSpeedBps: Long = 0L,
+) {
     val pal = glassPalette(dark)
     val persian = isPersianLocale()
     fun t(en: String, fa: String) = if (persian) fa else en
-    val health = when (live.health) {
-        "EXCELLENT" -> t("Excellent", "عالی")
-        "GOOD" -> t("Good", "خوب")
-        "FAIR" -> t("Fair", "متوسط")
-        "POOR" -> t("Poor", "ضعیف")
-        "DOWN" -> t("Down", "قطع")
-        else -> t("Checking…", "در حال بررسی…")
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current).get(0) ?: Locale.US
+
+    val parsed = remember(nodeRemarks) { nodeRemarks?.let { parseRemarks(it) } }
+    val locationName = parsed?.iso?.let { countryName(it, locale) }
+        ?: parsed?.title?.takeIf { it.isNotBlank() }
+    val ipInfo = remember(exitIp) { parseHeroIp(exitIp) }
+    val locationValue = buildString {
+        val flag = parsed?.emoji ?: ipInfo.flag.takeIf { it.isNotBlank() }
+        if (!flag.isNullOrBlank()) append(flag).append(" ")
+        append(locationName ?: "—")
+        if (!pingMs.isNullOrBlank()) append("  ·  ").append(pingMs).append(" ms")
     }
-    val jitter = live.jitterMs?.let { "$it ms" } ?: "—"
-    val loss = live.lossPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
-    val healthy = "${live.healthyNodes}/${live.poolSize}"
+    val ipValue = when {
+        isCheckingIp -> t("Checking…", "در حال بررسی…")
+        exitIp.isBlank() -> t("Check IP", "بررسی IP")
+        ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.ip}"
+        else -> ipInfo.ip
+    }
 
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
+        Modifier.fillMaxWidth().heightIn(max = 560.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            t("Auto details", "جزئیات اتصال خودکار"),
+            if (live != null) t("Auto details", "جزئیات اتصال خودکار")
+            else t("Connection details", "جزئیات اتصال"),
             color = pal.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
         )
-        HeroDetailMetric(t("Status", "وضعیت"), health, pal)
-        HeroDetailMetric(t("Jitter", "جیتر"), jitter, pal)
-        HeroDetailMetric(t("Loss", "از دست رفتن بسته‌ها"), loss, pal)
-        HeroDetailMetric(t("Healthy servers", "سرورهای سالم"), healthy, pal)
-        live.standby?.takeIf { it.isNotBlank() }?.let {
-            HeroDetailMetric(t("Standby", "آماده‌به‌کار"), it, pal)
+        HeroDetailMetric(t("Location", "موقعیت"), locationValue, pal)
+        HeroDetailMetric(
+            t("Speed", "سرعت"),
+            "↓ ${formatSpeed(downloadSpeedBps)}   ↑ ${formatSpeed(uploadSpeedBps)}", pal,
+        )
+        HeroDetailMetric(
+            t("IP address", "آدرس IP"), ipValue, pal,
+            onClick = if (isCheckingIp) null else onCheckIp,
+        )
+        live?.let { auto ->
+            val health = when (auto.health) {
+                "EXCELLENT" -> t("Excellent", "عالی")
+                "GOOD" -> t("Good", "خوب")
+                "FAIR" -> t("Fair", "متوسط")
+                "POOR" -> t("Poor", "ضعیف")
+                "DOWN" -> t("Down", "قطع")
+                else -> t("Checking…", "در حال بررسی…")
+            }
+            // Status / Jitter / Loss / Healthy servers: ONE card row, four columns.
+            val shape = RoundedCornerShape(22.dp)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(shape)
+                    .background(pal.card)
+                    .border(1.dp, pal.hairline, shape)
+                    .padding(horizontal = 8.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HeroDetailColumn(t("Status", "وضعیت"), health, pal, Modifier.weight(1.15f))
+                HeroDetailDivider(pal)
+                HeroDetailColumn(
+                    t("Jitter", "جیتر"),
+                    auto.jitterMs?.let { "$it ms" } ?: "—", pal, Modifier.weight(1f),
+                )
+                HeroDetailDivider(pal)
+                HeroDetailColumn(
+                    t("Loss", "افت"),
+                    auto.lossPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—",
+                    pal, Modifier.weight(0.85f),
+                )
+                HeroDetailDivider(pal)
+                HeroDetailColumn(
+                    t("Healthy", "سالم"),
+                    "${auto.healthyNodes}/${auto.poolSize}", pal, Modifier.weight(0.85f),
+                )
+            }
+            auto.standby?.takeIf { it.isNotBlank() }?.let {
+                HeroDetailMetric(t("Standby", "آماده‌به‌کار"), it, pal)
+            }
+        }
+        if (live != null || autoLog.isNotEmpty()) {
+            Text(
+                t("Auto log", "گزارش Auto"),
+                color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (autoLog.isEmpty()) {
+                Text(
+                    t("No Auto events yet.", "هنوز رویدادی ثبت نشده است."),
+                    color = pal.muted, fontSize = 13.sp,
+                )
+            } else {
+                val shape = RoundedCornerShape(22.dp)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(shape)
+                        .background(pal.card)
+                        .border(1.dp, pal.hairline, shape)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                ) {
+                    autoLog.asReversed().forEachIndexed { index, entry ->
+                        if (index > 0) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.hairline))
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                remember(entry.wallMs) {
+                                    SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(entry.wallMs))
+                                },
+                                color = pal.muted, fontSize = 12.sp, maxLines = 1,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    autoLogText(entry, persian),
+                                    color = pal.ink, fontSize = 13.sp,
+                                )
+                                entry.reason?.takeIf { it.isNotBlank() }?.let { reason ->
+                                    Text(reason, color = pal.muted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+private fun autoLogText(entry: AutoLogEntry, persian: Boolean): String {
+    fun t(en: String, fa: String) = if (persian) fa else en
+    return when (entry.kind) {
+        "DEGRADED" -> t(
+            "Your network is weak - Auto keeps the current server while it recovers.",
+            "شبکهٔ شما ضعیف است - Auto تا بهبود شبکه سرور فعلی را نگه می‌دارد.",
+        )
+        "FAILOVER" -> t(
+            "${entry.from ?: "?"} became unavailable. Switched to ${entry.to ?: "?"}.",
+            "${entry.from ?: "?"} در دسترس نبود. به ${entry.to ?: "?"} تغییر کرد.",
+        )
+        else -> t(
+            "Switched to ${entry.to ?: "?"}.",
+            "به ${entry.to ?: "?"} تغییر کرد.",
+        )
+    }
+}
+
 @Composable
-private fun HeroDetailMetric(label: String, value: String, pal: GlassPalette) {
+private fun HeroDetailColumn(label: String, value: String, pal: GlassPalette, modifier: Modifier) {
+    Column(modifier.padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            label, color = pal.muted, fontSize = 11.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            value, color = pal.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun HeroDetailDivider(pal: GlassPalette) {
+    Box(Modifier.width(1.dp).height(36.dp).background(pal.hairline))
+}
+
+@Composable
+private fun HeroDetailMetric(
+    label: String,
+    value: String,
+    pal: GlassPalette,
+    onClick: (() -> Unit)? = null,
+) {
     val shape = RoundedCornerShape(22.dp)
     Row(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(pal.card)
             .border(1.dp, pal.hairline, shape)
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier,
+            )
             .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -1310,5 +1721,12 @@ private fun HeroDetailMetric(label: String, value: String, pal: GlassPalette) {
         Text(label, color = pal.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Text(value, color = pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (onClick != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (LocalLayoutDirection.current == LayoutDirection.Rtl) "\u2039" else "\u203A",
+                color = pal.muted, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+        }
     }
 }

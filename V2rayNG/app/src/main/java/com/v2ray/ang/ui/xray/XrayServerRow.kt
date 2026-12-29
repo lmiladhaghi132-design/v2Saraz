@@ -277,6 +277,10 @@ fun XrayServerRow(
     nextIsSwiping: Boolean = false,
     /** Long-press action (e.g. tunnel details); null = plain click only. */
     onLongClick: (() -> Unit)? = null,
+    /** Happ-style sectioned-list row: rectangular flag, larger title, faint chevron, 54dp. */
+    happStyle: Boolean = false,
+    /** Corner radius of the unified container this row belongs to. */
+    unifiedCorner: androidx.compose.ui.unit.Dp = 22.dp,
 ) {
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
@@ -285,7 +289,7 @@ fun XrayServerRow(
     val scope = rememberCoroutineScope()
     val persian = isPersianLocale()
     val dimens = LocalXrayDimens.current
-    val infoTouchSize = if (narrow) 40.dp else if (dimens.serverRowVerticalPadding < 12.dp) 44.dp else 32.dp
+    val infoTouchSize = if (happStyle) 36.dp else if (narrow) 40.dp else if (dimens.serverRowVerticalPadding < 12.dp) 44.dp else 32.dp
     fun t(en: String, fa: String) = if (persian) fa else en
 
     val leftActionsWidth = if (isAutoGroup) 72.dp else 186.dp   // Auto: Share only; else Pin | Test | Share
@@ -324,10 +328,10 @@ fun XrayServerRow(
     // (first row top, last row bottom); middle rows are plain rectangles so the
     // rows read as one surface instead of separate cards.
     val rowShape = if (!unified) RowShape else RoundedCornerShape(
-        topStart = if (isFirstInList) 22.dp else 0.dp,
-        topEnd = if (isFirstInList) 22.dp else 0.dp,
-        bottomStart = if (isLastInList) 22.dp else 0.dp,
-        bottomEnd = if (isLastInList) 22.dp else 0.dp,
+        topStart = if (isFirstInList) unifiedCorner else 0.dp,
+        topEnd = if (isFirstInList) unifiedCorner else 0.dp,
+        bottomStart = if (isLastInList) unifiedCorner else 0.dp,
+        bottomEnd = if (isLastInList) unifiedCorner else 0.dp,
     )
     val indication = rememberGlassIndication(rowShape, dark, reduced)
     val parsed = remember(remarks) { parseRemarks(remarks) }
@@ -466,7 +470,7 @@ fun XrayServerRow(
                             val c = pal.hairline.copy(alpha = pal.hairline.alpha * fade)
                             // One rounded outline; edges that continue into a neighbour row
                             // are pushed outside this row, where the row clip removes them.
-                            val r = 22.dp.toPx()
+                            val r = unifiedCorner.toPx()
                             val top = if (isFirstInList) sw / 2 else -r * 2
                             val bottom = if (isLastInList) size.height - sw / 2 else size.height + r * 2
                             drawRoundRect(
@@ -489,7 +493,7 @@ fun XrayServerRow(
                     Modifier.drawBehind {
                         val grow = selection.value
                         if (grow > 0.01f) {
-                            val barWidth = 3.dp.toPx()
+                            val barWidth = (if (happStyle) 4.dp else 3.dp).toPx()
                             val x = if (isRtl) size.width - barWidth / 2 else barWidth / 2
                             val half = size.height / 2 * grow.coerceAtMost(1f)
                             drawLine(pal.navSelected, Offset(x, size.height / 2 - half), Offset(x, size.height / 2 + half), barWidth)
@@ -516,26 +520,40 @@ fun XrayServerRow(
         ) {
             val flagSize = if (narrow) dimens.serverRowNarrowFlagSize else dimens.serverFlagSize
             Row(
-                Modifier.fillMaxWidth().defaultMinSize(minHeight = RowHeight)
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = if (happStyle) 54.dp else RowHeight)
                     // Only the content shrinks on press, so the shared list surface never shows gaps.
                     .graphicsLayer { scaleX = pressScale.value; scaleY = pressScale.value }
                     .padding(
                         horizontal = if (narrow) dimens.serverRowNarrowHorizontalPadding else 12.dp,
-                        vertical = if (narrow) dimens.serverRowNarrowVerticalPadding else dimens.serverRowVerticalPadding,
+                        vertical = if (happStyle) 7.dp else if (narrow) dimens.serverRowNarrowVerticalPadding else dimens.serverRowVerticalPadding,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (narrow) dimens.serverRowNarrowGap else 12.dp),
             ) {
                 if (isAutoGroup) {
                     val autoTile = if (narrow && hideFlag) dimens.serverRowTinyTileSize else flagSize
-                    NeutralTile(R.drawable.ic_lg_auto_awesome_24dp, pal, Modifier.size(autoTile), size = autoTile)
+                    if (happStyle && !narrow) {
+                        NeutralTile(
+                            R.drawable.ic_lg_auto_awesome_24dp, pal,
+                            Modifier.size(width = 30.dp, height = 22.dp), size = 22.dp,
+                            width = 30.dp, height = 22.dp, corner = 6.dp,
+                        )
+                    } else {
+                        NeutralTile(R.drawable.ic_lg_auto_awesome_24dp, pal, Modifier.size(autoTile), size = autoTile)
+                    }
                     Column(Modifier.weight(1f)) {
-                        Text(autoTitle, color = pal.ink, fontSize = dimens.serverRowTitleSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(autoTitle, color = pal.ink, fontSize = if (happStyle) 15.sp else dimens.serverRowTitleSize, fontWeight = if (happStyle) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
+                        if (!narrow) Text(autoSubtitle, color = pal.muted, fontSize = if (happStyle) 11.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     RadioMark(isSelected, pal)
                 } else {
-                    if (!compactCell && !(narrow && hideFlag)) FlagTile(parsed.iso, parsed.emoji, pal, size = flagSize, fallbackIconRes = fallbackIconRes)
+                    if (!compactCell && !(narrow && hideFlag)) {
+                        if (happStyle && !narrow) {
+                            FlagTile(parsed.iso, parsed.emoji, pal, size = 22.dp, corner = 6.dp, width = 30.dp, height = 22.dp, fallbackIconRes = fallbackIconRes)
+                        } else {
+                            FlagTile(parsed.iso, parsed.emoji, pal, size = flagSize, fallbackIconRes = fallbackIconRes)
+                        }
+                    }
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (isPinned) {
@@ -545,12 +563,12 @@ fun XrayServerRow(
                             if (narrow) {
                                 NarrowServerName(parsed.title, pal.ink, dimens)
                             } else {
-                                Text(parsed.title, color = pal.ink, fontSize = dimens.serverRowTitleSize, fontWeight = FontWeight.SemiBold,
+                                Text(parsed.title, color = pal.ink, fontSize = if (happStyle) 15.sp else dimens.serverRowTitleSize, fontWeight = if (happStyle) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         val sub = if (subscriptionRemarks.isNotEmpty()) "$subtitle \u00B7 $subscriptionRemarks" else subtitle
-                        if (!narrow) Text(sub, color = pal.muted, fontSize = dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!narrow) Text(sub, color = pal.muted, fontSize = if (happStyle) 11.sp else dimens.serverRowSubtitleSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         // Narrow: the ping result moves to the line where the subtitle is hidden, so the name
                         // keeps the width the trailing indicator used to take (it showed only "GB-2-" / "NB-...").
                         if (narrow && trailing == null && !compactCell) {
@@ -564,7 +582,12 @@ fun XrayServerRow(
                             Modifier.size(infoTouchSize).clip(CircleShape).glassClickable(CircleShape, pal.dark, role = Role.Button, onClick = onInfo),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("\u203A", color = pal.muted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "\u203A",
+                                color = if (happStyle) pal.muted.copy(alpha = 0.45f) else pal.muted,
+                                fontSize = if (happStyle) 20.sp else 22.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -590,7 +613,7 @@ fun XrayServerRow(
                 val dividerFadePx = with(density) { 48.dp.toPx() }
                 Box(
                     Modifier.fillMaxWidth()
-                        .padding(start = if (narrow) 52.dp else dimens.serverFlagSize + 24.dp, end = 12.dp)
+                        .padding(start = if (narrow) 52.dp else if (happStyle) 54.dp else dimens.serverFlagSize + 24.dp, end = 12.dp)
                         .height(1.dp)
                         .graphicsLayer {
                             alpha = if (isSelected || nextIsSelected) 0f
