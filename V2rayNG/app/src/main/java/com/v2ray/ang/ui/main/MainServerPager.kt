@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -77,7 +78,6 @@ import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.colorPingRed
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
@@ -432,16 +432,14 @@ fun ServerListItem(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isLight = scheme.surface.luminance() > 0.5f
-    val persian = isPersianLocale()
     // Auto/SMART group rows use a fixed identity ("Auto" + a plain-language
     // tagline) instead of the group's actual remarks/description — matching
     // the design goal that a casual user never needs to read anything
     // technical about this row. Advanced users who want the real strategy
     // detail can still see it via onInfo, unchanged from any other row.
-    val autoGroupTitle = if (persian) "خودکار" else "Auto"
+    val autoGroupTitle = stringResource(R.string.ui_auto)
     val autoGroupSubtitle =
-        if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
-        else "Automatically selects the best available connection"
+        stringResource(R.string.ui_automatically_selects_the_best_available)
     // Live Auto status (provided only while the VPN runs). Read ONLY for the Auto row so that
     // every other row is untouched when the status changes.
     val autoLive = if (isAutoGroup) LocalAutoLive.current else null

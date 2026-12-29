@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.settings
 
+import com.v2ray.ang.R
+import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -66,19 +68,18 @@ private fun Int.localized(fa: Boolean): String {
 }
 
 /** "All" (fa: "همه") for 0 and unknown values, otherwise the number (Persian digits in fa). Used by the sheet chips. */
-fun autoLiveLimitLabel(value: String, fa: Boolean): String {
+@Composable
+fun autoLiveLimitLabel(value: String): String {
     val n = value.trim().toIntOrNull() ?: 0
-    return if (n <= 0) (if (fa) "همه" else "All") else n.localized(fa)
+    return if (n <= 0) stringResource(R.string.ui_live_all) else n.localized(isPersianLocale())
 }
 
 /** Settings row summary, e.g. "همه" / "۲۰ سرور" / "20 servers". */
-fun autoLiveLimitValueText(value: String, fa: Boolean): String {
+@Composable
+fun autoLiveLimitValueText(value: String): String {
     val n = value.trim().toIntOrNull() ?: 0
-    return when {
-        n <= 0 -> autoLiveLimitLabel(value, fa)
-        fa -> "${n.localized(true)} سرور"
-        else -> "$n servers"
-    }
+    return if (n <= 0) autoLiveLimitLabel(value)
+    else stringResource(R.string.ui_live_servers, n.localized(isPersianLocale()))
 }
 
 /**
@@ -135,13 +136,12 @@ fun AutoLiveLimitSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                if (fa) "سرورهای فعال در حالت خودکار" else "Live servers in Auto",
+                stringResource(R.string.ui_live_servers_in_auto),
                 color = pal.ink, fontWeight = FontWeight.Bold,
                 style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
             )
             Text(
-                if (fa) "فقط این تعداد از بهترین سرورها در هسته فعال می‌مانند. بقیه حذف نمی‌شوند و در اتصال‌های بعدی دوباره بررسی می‌شوند."
-                else "Only this many of the best servers stay active in the core. The rest are not deleted and are re-evaluated on later connections.",
+                stringResource(R.string.ui_only_this_many_of_the),
                 color = pal.muted,
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
             )
@@ -157,13 +157,12 @@ fun AutoLiveLimitSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        if (fa) "اشتراک بزرگ" else "Large subscription",
+                        stringResource(R.string.ui_large_subscription),
                         color = pal.ink, fontWeight = FontWeight.Bold,
                         style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        if (fa) "نگه داشتن هر ${pool.localized(true)} سرور فعال، حافظه و زمان راه‌اندازی بیشتری مصرف می‌کند."
-                        else "Keeping all $pool servers active uses more memory and slows connection start-up.",
+                        stringResource(R.string.ui_live_pool_warning, pool.localized(fa)),
                         color = pal.ink.copy(alpha = 0.85f),
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     )
@@ -172,8 +171,7 @@ fun AutoLiveLimitSheet(
 
             if (loadedPool == 0) {
                 Text(
-                    if (fa) "اشتراک فعلی گروه خودکار ندارد؛ این تنظیم روی اشتراک‌های دیگر اعمال می‌شود."
-                    else "The current subscription has no Auto group; this setting applies to your other subscriptions.",
+                    stringResource(R.string.ui_the_current_subscription_has_no),
                     color = pal.muted,
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 )
@@ -194,7 +192,7 @@ fun AutoLiveLimitSheet(
             if (usePrismal && sheetGlass != null) {
                 // The control mirrors itself in RTL, so the smallest value stays on the right in Persian like before.
                 PrismalSegmentedControl(
-                    labels = limits.map { autoLiveLimitLabel(it.toString(), fa) },
+                    labels = limits.map { autoLiveLimitLabel(it.toString()) },
                     selectedIndex = limits.indexOf(currentLimit).coerceAtLeast(0),
                     onSelected = { index ->
                         onSelect(limits[index].toString())
@@ -212,7 +210,7 @@ fun AutoLiveLimitSheet(
                     for (limit in AutoGroupManager.ALLOWED_LIVE_LIMITS.filter { it > 0 } + 0) {
                         // The setting is global, so no chip is disabled by the size of the current subscription alone.
                         LimitChip(
-                            label = autoLiveLimitLabel(limit.toString(), fa),
+                            label = autoLiveLimitLabel(limit.toString()),
                             selected = limit == currentLimit,
                             dark = dark,
                             modifier = Modifier.weight(1f),
@@ -225,7 +223,7 @@ fun AutoLiveLimitSheet(
             }
 
             Text(
-                if (fa) "تغییر در اتصال بعدی اعمال می‌شود." else "The change applies from the next connection.",
+                stringResource(R.string.ui_the_change_applies_from_the),
                 color = pal.muted,
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
             )

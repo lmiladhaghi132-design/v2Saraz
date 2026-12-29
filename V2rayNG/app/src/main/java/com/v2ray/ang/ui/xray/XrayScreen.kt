@@ -104,7 +104,6 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.awg.AwgTabActions
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.QRCodeDialog
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.glass.GlassNavBar
 import com.v2ray.ang.ui.glass.GlassNavRail
 import com.v2ray.ang.ui.glass.glassNavRailEndInset
@@ -189,7 +188,6 @@ fun XrayScreen(
     val selectedGuid = uiState.selectedGuid
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
-    val persian = isPersianLocale()
     val scope = rememberCoroutineScope()
 
     val windowInfo = LocalWindowInfo.current
@@ -283,11 +281,10 @@ fun XrayScreen(
         AlertDialog(
             onDismissRequest = { pendingSwitch = null },
             containerColor = pal.card,
-            title = { Text(if (persian) "تغییر سرور؟" else "Switch server?", color = pal.ink) },
+            title = { Text(stringResource(R.string.xray_switch_server), color = pal.ink) },
             text = {
                 Text(
-                    if (persian) "اتصال فعلی قطع و دوباره به «$name» وصل می‌شود."
-                    else "The connection will restart using \"$name\".",
+                    stringResource(R.string.xray_switch_message, name.toString()),
                     color = pal.muted,
                 )
             },
@@ -296,11 +293,11 @@ fun XrayScreen(
                     pendingSwitch = null
                     if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
                     onAction(MainAction.SelectServer(guid))
-                }) { Text(if (persian) "تغییر" else "Switch", color = pal.ink) }
+                }) { Text(stringResource(R.string.xray_switch), color = pal.ink) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingSwitch = null }) {
-                    Text(if (persian) "لغو" else "Cancel", color = pal.muted)
+                    Text(stringResource(R.string.xray_cancel), color = pal.muted)
                 }
             },
         )
@@ -372,14 +369,13 @@ fun XrayScreen(
     }
     if (showAwgAdd) {
         AwgAddSheet(
-            persian = persian,
             maxHeight = maxSheetHeight, actions = awg, onDismiss = { showAwgAdd = false },
         )
     }
     val currentGroup = groups.firstOrNull { it.id == uiState.selectedGroupId } ?: groups.firstOrNull()
     if (showGroupSheet) {
         GroupSelectorSheet(
-            groups = groups, selectedGroupId = currentGroup?.id, persian = persian,
+            groups = groups, selectedGroupId = currentGroup?.id,
             maxListHeight = (maxSheetHeight - 56.dp).coerceAtLeast(0.dp), sheetShape = sheetShape, sheetContainerColor = sheetColor,
             serverFlowFor = { id -> mainViewModel.serversForGroup(id) },
             subscriptionInfoByGroup = uiState.subscriptionInfoByGroup,
@@ -403,6 +399,7 @@ fun XrayScreen(
     }
     var showSwipeHint by remember { mutableStateOf(!hintPrefs.getBoolean("swipe_hint_seen", false)) }
     val toastContext = LocalContext.current
+    val linkCopiedText = stringResource(R.string.xray_link_copied)
     menuGroup?.let { group ->
         val isRealSubscription = group.id.isNotEmpty() &&
             group.id != AppConfig.DEFAULT_SUBSCRIPTION_ID
@@ -413,9 +410,9 @@ fun XrayScreen(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
                     text = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
-                        if (persian) "پیش‌فرض" else "Default"
+                        stringResource(R.string.xray_default)
                     } else group.remarks.takeIf { it.isNotEmpty() }
-                        ?: if (persian) "اشتراک" else "Subscription",
+                        ?: stringResource(R.string.xray_subscription),
                     color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 10.dp),
@@ -425,7 +422,7 @@ fun XrayScreen(
                         add(
                             Triple(
                                 R.drawable.ic_lg_sync_standard_24dp,
-                                if (persian) "به‌روزرسانی اشتراک" else "Update subscription",
+                                stringResource(R.string.xray_update_subscription),
                             ) { mainViewModel.updateSubscription(group.id) },
                         )
                     }
@@ -433,7 +430,7 @@ fun XrayScreen(
                         add(
                             Triple(
                                 R.drawable.ic_lg_sort_standard_24dp,
-                                if (persian) "مرتب‌سازی بر اساس پینگ" else "Sort by ping",
+                                stringResource(R.string.xray_sort_by_ping),
                             ) { mainViewModel.sortGroupByPing(group.id) },
                         )
                     }
@@ -441,8 +438,8 @@ fun XrayScreen(
                         Triple(
                             R.drawable.ic_lg_speed_24dp,
                             if (uiState.isTesting) {
-                                if (persian) "توقف تست" else "Stop test"
-                            } else if (persian) "پینگ" else "Ping",
+                                stringResource(R.string.xray_stop_test)
+                            } else stringResource(R.string.xray_ping),
                         ) {
                             if (uiState.isTesting) onAction(MainAction.CancelTesting)
                             else mainViewModel.testGroupServers(group.id)
@@ -452,7 +449,7 @@ fun XrayScreen(
                         add(
                             Triple(
                                 R.drawable.ic_lg_edit_standard_24dp,
-                                if (persian) "تغییر نام" else "Rename",
+                                stringResource(R.string.xray_rename),
                             ) { renameGroup = group },
                         )
                     }
@@ -460,12 +457,12 @@ fun XrayScreen(
                         add(
                             Triple(
                                 R.drawable.ic_lg_content_copy_standard_24dp,
-                                if (persian) "کپی لینک اشتراک" else "Copy subscription link",
+                                stringResource(R.string.xray_copy_subscription_link),
                             ) {
                                 clipboardManager.setText(AnnotatedString(subscriptionLink))
                                 Toast.makeText(
                                     toastContext,
-                                    if (persian) "لینک اشتراک کپی شد" else "Subscription link copied",
+                                    linkCopiedText,
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             },
@@ -523,7 +520,7 @@ fun XrayScreen(
             dragHandle = { GlassSheetHandle() }) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
-                    text = if (persian) "تغییر نام اشتراک" else "Rename subscription",
+                    text = stringResource(R.string.xray_rename_subscription),
                     color = pal.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
@@ -531,7 +528,7 @@ fun XrayScreen(
                     value = nameText,
                     onValueChange = { nameText = it },
                     singleLine = true,
-                    label = { Text(if (persian) "نام" else "Name") },
+                    label = { Text(stringResource(R.string.xray_name)) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = pal.ink, unfocusedTextColor = pal.ink,
                         focusedBorderColor = pal.navSelected, unfocusedBorderColor = pal.hairline,
@@ -547,7 +544,7 @@ fun XrayScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (persian) "لغو" else "Cancel",
+                        text = stringResource(R.string.xray_cancel),
                         color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -556,7 +553,7 @@ fun XrayScreen(
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
-                        text = if (persian) "ذخیره" else "Save",
+                        text = stringResource(R.string.xray_save),
                         color = if (nameText.isBlank()) pal.muted.copy(alpha = 0.4f)
                         else pal.navSelected,
                         fontSize = 15.sp, fontWeight = FontWeight.Bold,
@@ -594,7 +591,6 @@ fun XrayScreen(
                 exitIp = uiState.exitIp,
                 isCheckingIp = uiState.isCheckingIp,
                 onCheckIp = { onAction(MainAction.CheckIpCurrentServer) },
-                autoLog = uiState.autoLog,
                 downloadSpeedBps = uiState.downloadSpeedBps,
                 uploadSpeedBps = uiState.uploadSpeedBps,
             )
@@ -608,7 +604,7 @@ fun XrayScreen(
     if (currentGroup != null && currentGroup.id.isNotEmpty()) lastRealId = currentGroup.id
     val shownSub = realGroups.firstOrNull { it.id == lastRealId } ?: realGroups.firstOrNull()
     val subName = shownSub?.remarks?.takeIf { it.isNotEmpty() }
-        ?: if (persian) "انتخاب اشتراک" else "Select subscription"
+        ?: stringResource(R.string.xray_select_subscription)
 
     // ---- tabs: selection, per-tab saved UI state, back stack ----
     val tabs = rememberXrayTabState(if (startOnAwg) XrayTab.Awg else XrayTab.Xray)
@@ -821,7 +817,6 @@ fun XrayScreen(
                             XrayTab.Xray -> Spacer(Modifier.fillMaxSize()) // real content lives in the keep-alive layer above
                             XrayTab.Awg -> XrayAwgPage(
                                 dark = dark,
-                                persian = persian,
                                 searchQuery = awgQuery,
                                 headerHeight = headerHeight,
                                 bottomClearance = barClearance,
@@ -829,7 +824,7 @@ fun XrayScreen(
                             )
                             XrayTab.Menu -> XrayMenuPage(
                                 dark = dark,
-                                title = if (persian) "منو" else "Menu",
+                                title = stringResource(R.string.xray_menu),
                                 bottomClearance = barClearance,
                                 onNavigate = onNavigate,
                             )
@@ -861,7 +856,7 @@ fun XrayScreen(
         ) {
             XrayCombinedHeader(
                 glass = glass, tier = tier, dark = dark,
-                subscriptionName = if (showingAll) (if (persian) "همه" else "All") else subName,
+                subscriptionName = if (showingAll) (stringResource(R.string.xray_all)) else subName,
                 showingAll = showingAll,
                 showSubscription = groups.isNotEmpty(),
                 updating = isLoading,
@@ -874,7 +869,7 @@ fun XrayScreen(
                 onUpdate = { onAction(MainAction.UpdateSubscriptions) },
                 onAdd = { showImportMenu = true },
                 onMore = { showMoreMenu = true },
-                searchLabel = if (persian) "جستجو" else "Search",
+                searchLabel = stringResource(R.string.xray_search),
             )
         }
         AnimatedVisibility(
@@ -891,7 +886,7 @@ fun XrayScreen(
                 onSearchClose = { searchQuery = ""; onAction(MainAction.Search("")); showSearch = false },
                 onAdd = { showImportMenu = true },
                 onMore = { showMoreMenu = true },
-                searchLabel = if (persian) "جستجو" else "Search",
+                searchLabel = stringResource(R.string.xray_search),
             )
         }
         AnimatedVisibility(
@@ -908,7 +903,7 @@ fun XrayScreen(
                 onSearchClose = { awgQuery = ""; showAwgSearch = false },
                 onAdd = { showAwgAdd = true },
                 onMore = {},
-                searchLabel = if (persian) "جستجو" else "Search",
+                searchLabel = stringResource(R.string.xray_search),
                 title = "v2Saraz",
                 titleVersion = "AWG " + AppConfig.AMNEZIAWG_CORE_VERSION,
                 showMore = false,
@@ -927,8 +922,8 @@ fun XrayScreen(
                 onSearchOpen = { showSettingsSearch = true },
                 onSearchClose = { settingsQuery = ""; showSettingsSearch = false },
                 onAdd = {}, onMore = {},
-                searchLabel = if (persian) "جستجو" else "Search",
-                title = if (persian) "تنظیمات" else "Settings",
+                searchLabel = stringResource(R.string.xray_search),
+                title = stringResource(R.string.xray_settings),
                 showMore = false, showAdd = false, loading = settingsLoading,
             )
         }
@@ -997,14 +992,13 @@ fun XrayScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (persian) "برای سنجاق، تست، هم‌رسانی یا حذف، ردیف سرور را به چپ و راست بکشید."
-                    else "Swipe a server left or right to pin, test, share or delete it.",
+                    stringResource(R.string.xray_swipe_a_server_left_or),
                     color = pal.ink, fontSize = 13.sp, modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = {
                     showSwipeHint = false
                     hintPrefs.edit().putBoolean("swipe_hint_seen", true).apply()
-                }) { Text(if (persian) "فهمیدم" else "Got it", color = pal.ink) }
+                }) { Text(stringResource(R.string.xray_got_it), color = pal.ink) }
             }
         }
 

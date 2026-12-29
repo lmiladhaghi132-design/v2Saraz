@@ -54,7 +54,6 @@ import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.FlatFab
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.reorderableDragHandle
@@ -230,7 +229,6 @@ fun ProxyChainScreen(
         }
     }
 
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     Scaffold(
@@ -266,7 +264,7 @@ fun ProxyChainScreen(
         floatingActionButton = {
             FlatFab(
                 painter = painterResource(R.drawable.ic_add_24dp),
-                contentDescription = if (persian) "افزودن عضو" else "Add member",
+                contentDescription = stringResource(R.string.ui_add_member),
                 onClick = {
                     members = members + ""
                     memberKeys = memberKeys + UUID.randomUUID().toString()
@@ -294,7 +292,7 @@ fun ProxyChainScreen(
         ) {
             item(key = "remarks_header") {
                 GlassSectionLabel(
-                    text = if (persian) "\u0645\u0634\u062E\u0635\u0627\u062A \u0632\u0646\u062C\u06CC\u0631\u0647" else "Chain"
+                    text = stringResource(R.string.ui_chain)
                 )
             }
 

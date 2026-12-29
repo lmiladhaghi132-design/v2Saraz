@@ -58,6 +58,9 @@ object AutoRuntime {
         var controller: LiveBalancerController? = null
         var liveOk = false
         var lastPublishKey = ""
+        var switchAtMs = -1L
+        var switchWallMs = 0L
+        var loggedDegraded = false
         var lastPublishAt = 0L
         var lastPersistAt = 0L
         var lastDiagAt = 0L
@@ -381,6 +384,17 @@ object AutoRuntime {
 
         val ev = st.lastSwitch
         val wallNow = System.currentTimeMillis()
+        // Stamp each switch once: recomputing the wall time on every publish shifted it by a few
+        // milliseconds, which the UI read as a new switch (exit-IP re-check on each update).
+        if (ev != null && ev.atMs != s.switchAtMs) {
+            s.switchAtMs = ev.atMs
+            s.switchWallMs = wallNow - (t - ev.atMs)
+            LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: switch kind=${ev.kind.name} from=${label(ev.from)} to=${label(ev.to)} reason=${ev.reason}")
+        }
+        if (st.globalDegraded != s.loggedDegraded) {
+            s.loggedDegraded = st.globalDegraded
+            LogUtil.w(AppConfig.TAG, "Auto[$BUILD]: " + if (st.globalDegraded) "network weak, keeping current server" else "network recovered")
+        }
         val ui = AutoStatusUi(
             phase = st.phase.name,
             current = label(st.currentGuid),
@@ -390,7 +404,7 @@ object AutoRuntime {
             lossPercent = st.lossPercent,
             health = st.health.name,
             failovers = st.failovers,
-            lastSwitchWallMs = ev?.let { wallNow - (t - it.atMs) } ?: 0L,
+            lastSwitchWallMs = if (ev != null) s.switchWallMs else 0L,
             lastSwitchFrom = label(ev?.from),
             lastSwitchTo = label(ev?.to),
             lastSwitchKind = ev?.kind?.name,

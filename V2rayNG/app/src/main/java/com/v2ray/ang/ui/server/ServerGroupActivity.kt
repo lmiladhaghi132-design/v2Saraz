@@ -45,7 +45,6 @@ import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.currentGlassPalette
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 
 class ServerGroupActivity : BaseComponentActivity() {
@@ -252,7 +251,6 @@ fun ServerGroupScreen(
     val selectedType = typeEntries.indexOf(typeValue).coerceAtLeast(0).toString()
     val supportsObservatory = BalancerStrategyType.from(selectedType).supportsObservatory
     val scrollState = rememberScrollState()
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     Scaffold(
@@ -300,7 +298,7 @@ fun ServerGroupScreen(
                 .verticalScrollbar(scrollState)
                 .padding(bottom = 36.dp)
         ) {
-            GlassSectionLabel(text = if (persian) "مشخصات گروه" else "Group")
+            GlassSectionLabel(text = stringResource(R.string.ui_group))
             FormTextField(stringResource(R.string.server_lab_remarks), remarks, { remarks = it })
             FormDropdownField(
                 label = stringResource(R.string.title_policy_group_type),
@@ -309,7 +307,7 @@ fun ServerGroupScreen(
                 onValueChange = { typeValue = it }
             )
 
-            GlassSectionLabel(text = if (persian) "انتخاب کانفیگ‌ها" else "Members")
+            GlassSectionLabel(text = stringResource(R.string.ui_members))
             FormDropdownField(
                 label = stringResource(R.string.title_policy_group_subscription_id),
                 value = subValue,
@@ -319,7 +317,7 @@ fun ServerGroupScreen(
             FormTextField(stringResource(R.string.title_policy_group_subscription_filter), filter, { filter = it })
 
             if (supportsObservatory) {
-                GlassSectionLabel(text = if (persian) "تست و جایگزین" else "Testing")
+                GlassSectionLabel(text = stringResource(R.string.ui_testing))
                 FormSwitchRow(
                     title = stringResource(R.string.title_policy_group_test_outbounds),
                     checked = testOutbounds,

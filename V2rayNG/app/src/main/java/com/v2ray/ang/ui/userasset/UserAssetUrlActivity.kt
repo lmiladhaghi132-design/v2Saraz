@@ -33,7 +33,6 @@ import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import java.io.File
@@ -148,7 +147,6 @@ fun UserAssetUrlScreen(
     var url by remember { mutableStateOf(initialUrl) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     Scaffold(
@@ -191,7 +189,7 @@ fun UserAssetUrlScreen(
                 .padding(bottom = 8.dp)
         ) {
             GlassSectionLabel(
-                text = if (persian) "\u0645\u0646\u0628\u0639 \u0641\u0627\u06CC\u0644" else "Source"
+                text = stringResource(R.string.ui_source_2)
             )
             FormTextField(
                 label = stringResource(R.string.sub_setting_remarks),

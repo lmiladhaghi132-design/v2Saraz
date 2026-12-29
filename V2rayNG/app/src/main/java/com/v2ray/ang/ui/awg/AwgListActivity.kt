@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.awg
 
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.net.VpnService
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +44,6 @@ import com.v2ray.ang.ui.compose.GlassSheetTitle
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassSwitchColors
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.rowSelectedFill
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.glassClickable
@@ -169,8 +169,6 @@ private fun AwgListScreen(
     onImportClipboard: () -> Unit,
     onEnsureVpnPermission: (onGranted: () -> Unit) -> Unit,
 ) {
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     val pal = currentGlassPalette()
     val tunnels by AwgTunnelManager.tunnels.collectAsState(initial = AwgTunnelManager.list())
     var addMenuOpen by remember { mutableStateOf(false) }
@@ -183,7 +181,7 @@ private fun AwgListScreen(
         floatingActionButton = {
             FlatFab(
                 painter = painterResource(R.drawable.ic_add_24dp),
-                contentDescription = t("Add tunnel", "افزودن تونل"),
+                contentDescription = stringResource(R.string.ui_add_tunnel),
                 onClick = { addMenuOpen = true }
             )
         }
@@ -197,7 +195,7 @@ private fun AwgListScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = t("No tunnels yet — tap + to add one", "هنوز تونلی وجود ندارد — برای افزودن + را بزنید"),
+                    text = stringResource(R.string.ui_no_tunnels_yet_tap_to),
                     color = pal.muted,
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
@@ -222,28 +220,28 @@ private fun AwgListScreen(
 
     if (addMenuOpen) {
         GlassSheet(onDismissRequest = { addMenuOpen = false }) {
-            GlassSheetBody(title = t("Add tunnel", "افزودن تونل")) {
+            GlassSheetBody(title = stringResource(R.string.ui_add_tunnel)) {
                 GlassSheetGroup {
                     GlassSheetItem(
-                        title = t("Import from file (.conf)", "وارد کردن از فایل (.conf)"),
+                        title = stringResource(R.string.ui_import_from_file_conf),
                         icon = painterResource(R.drawable.ic_lg_folder_open_24dp),
                         onClick = { addMenuOpen = false; onImportFile() }
                     )
                     GlassDivider()
                     GlassSheetItem(
-                        title = t("Paste from clipboard", "چسباندن از کلیپ‌بورد"),
+                        title = stringResource(R.string.ui_paste_from_clipboard),
                         icon = painterResource(R.drawable.ic_lg_content_paste_24dp),
                         onClick = { addMenuOpen = false; onImportClipboard() }
                     )
                     GlassDivider()
                     GlassSheetItem(
-                        title = t("New tunnel", "تونل جدید"),
+                        title = stringResource(R.string.ui_new_tunnel),
                         icon = painterResource(R.drawable.ic_lg_add_circle_outline_24dp),
                         onClick = { addMenuOpen = false; onAdd() }
                     )
                     GlassDivider()
                     GlassSheetItem(
-                        title = t("Scan QR code", "اسکن کد QR"),
+                        title = stringResource(R.string.ui_scan_qr_code),
                         icon = painterResource(R.drawable.ic_lg_qr_code_scanner_24dp),
                         onClick = { addMenuOpen = false; onImportQr() }
                     )
@@ -261,7 +259,6 @@ private fun AwgTunnelRow(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val persian = isPersianLocale()
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
     val state by AwgTunnelManager.stateFlow(profile).collectAsState()
@@ -286,7 +283,7 @@ private fun AwgTunnelRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = profile.name.ifBlank { if (persian) "(بدون نام)" else "(unnamed)" },
+                text = profile.name.ifBlank { stringResource(R.string.ui_unnamed) },
                 color = pal.ink,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,

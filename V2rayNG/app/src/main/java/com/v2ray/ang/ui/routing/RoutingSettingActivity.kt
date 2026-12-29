@@ -82,7 +82,6 @@ import com.v2ray.ang.ui.compose.SelectListDialog
 import com.v2ray.ang.ui.compose.SettingsListItem
 import com.v2ray.ang.ui.settings.SettingsFilter
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.JsonUtil
 import com.v2ray.ang.util.LogUtil
@@ -227,7 +226,6 @@ fun RoutingSettingScreen(
         PREF_SELECTED_PREDEFINED_RULESET,
         DEFAULT_PREDEFINED_RULESET_INDEX
     )
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -303,7 +301,7 @@ fun RoutingSettingScreen(
             if (!filter.active) {
                 item(key = "domain_strategy") {
                     GlassSectionLabel(
-                        text = if (persian) "\u0631\u0627\u0647\u0628\u0631\u062F \u062F\u0627\u0645\u0646\u0647" else "Domain strategy"
+                        text = stringResource(R.string.ui_domain_strategy)
                     )
                     SettingsListItem(
                         title = stringResource(R.string.routing_settings_domain_strategy),
@@ -350,7 +348,7 @@ fun RoutingSettingScreen(
             if (filter.active && filteredRulesets.isEmpty()) {
                 item(key = "no_search_results") {
                     Text(
-                        text = if (persian) "\u0645\u0648\u0631\u062F\u06CC \u0628\u0627 \u0627\u06CC\u0646 \u0639\u0628\u0627\u0631\u062A \u067E\u06CC\u062F\u0627 \u0646\u0634\u062F" else "No matching rule",
+                        text = stringResource(R.string.ui_no_matching_rule),
                         fontSize = 15.sp,
                         color = pal.muted,
                         textAlign = TextAlign.Center,
@@ -372,7 +370,7 @@ fun RoutingSettingScreen(
             dragHandle = { GlassSheetHandle() }
         ) {
             GlassSheetBody(
-                title = if (persian) "\u0645\u062F\u06CC\u0631\u06CC\u062A \u0642\u0648\u0627\u0646\u06CC\u0646" else "Manage rules"
+                title = stringResource(R.string.ui_manage_rules)
             ) {
                 GlassSheetGroup {
                     GlassSheetItem(
@@ -444,7 +442,6 @@ private fun RoutingRulesetItem(
     val isEnabled = ruleset.enabled ?: false
     val dark = LocalDarkTheme.current
     val pal = glassPalette(dark)
-    val persian = isPersianLocale()
     // A disabled rule still occupies a slot in the ordered chain, so it must stay
     // readable rather than being hidden. Dimming the text and draining the accent
     // strip communicates "inactive" without making the row hard to scan.
@@ -489,7 +486,7 @@ private fun RoutingRulesetItem(
                         Spacer(Modifier.width(6.dp))
                         Icon(
                             painter = painterResource(R.drawable.ic_lock_24dp),
-                            contentDescription = if (persian) "قفل‌شده" else "Locked",
+                            contentDescription = stringResource(R.string.ui_locked),
                             modifier = Modifier.size(14.dp),
                             tint = pal.muted
                         )

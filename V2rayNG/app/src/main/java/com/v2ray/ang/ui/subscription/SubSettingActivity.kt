@@ -79,7 +79,6 @@ import com.v2ray.ang.ui.compose.QRCodeDialog
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.settings.SettingsFilter
 import com.v2ray.ang.util.QRCodeDecoder
@@ -167,8 +166,6 @@ fun SubSettingScreen(
         val toIndex = subscriptions.indexOfFirst { it.guid == to.key }
         viewModel.move(fromIndex, toIndex)
     }
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     val pal = currentGlassPalette()
 
     Scaffold(
@@ -263,7 +260,7 @@ fun SubSettingScreen(
             if (filter.active && filteredSubscriptions.isEmpty()) {
                 item(key = "no_search_results") {
                     Text(
-                        text = if (isPersianLocale()) "موردی با این عبارت پیدا نشد" else "No matching subscription",
+                        text = stringResource(R.string.ui_no_matching_subscription),
                         fontSize = 15.sp,
                         color = pal.muted,
                         textAlign = TextAlign.Center,
@@ -421,8 +418,6 @@ private fun SubscriptionCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     val pal = currentGlassPalette()
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
@@ -482,7 +477,7 @@ private fun SubscriptionCard(
             if (url.isNotEmpty()) {
                 SubActionChip(
                     painter = painterResource(R.drawable.ic_share_24dp),
-                    label = t("Share", "اشتراک‌گذاری"),
+                    label = stringResource(R.string.ui_share),
                     iconTint = pal.muted,
                     onClick = onShare,
                     modifier = Modifier.weight(1f)
@@ -490,14 +485,14 @@ private fun SubscriptionCard(
             }
             SubActionChip(
                 painter = painterResource(R.drawable.ic_edit_24dp),
-                label = t("Edit", "ویرایش"),
+                label = stringResource(R.string.ui_edit),
                 iconTint = pal.muted,
                 onClick = onEdit,
                 modifier = Modifier.weight(1f)
             )
             SubActionChip(
                 painter = painterResource(R.drawable.ic_delete_24dp),
-                label = t("Delete", "حذف"),
+                label = stringResource(R.string.ui_delete),
                 iconTint = pal.danger,
                 onClick = onDelete,
                 modifier = Modifier.weight(1f)

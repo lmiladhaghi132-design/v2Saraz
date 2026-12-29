@@ -62,8 +62,7 @@ fun CollapsiblePreferenceGroupHeader(
     modifier: Modifier = Modifier
 ) {
     val dark = LocalDarkTheme.current
-    val fa = isPersianLocale()
-    val stateText = if (fa) { if (expanded) "باز" else "بسته" } else { if (expanded) "Expanded" else "Collapsed" }
+    val stateText = stringResource(if (expanded) R.string.ui_expanded else R.string.ui_collapsed)
     Row(
         modifier = modifier
             .fillMaxWidth()

@@ -64,7 +64,6 @@ import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.ThemeManager
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.glass.glassPalette
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTokens
 import com.v2ray.ang.ui.xray.LocalXrayDimens
@@ -125,34 +124,28 @@ fun SettingsScreen(
         }
     }
     val shownStage = if (filter.active) 3 else stage
-    val persian = isPersianLocale()
     val layoutMode = rememberXrayLayoutMode()
     val dimens = remember(layoutMode) { xrayDimensFor(layoutMode) }
     val settingsWindowSize = LocalWindowInfo.current.containerSize
     val windowWidthDp = with(LocalDensity.current) { settingsWindowSize.width.toDp() }
     val windowHeightDp = with(LocalDensity.current) { settingsWindowSize.height.toDp() }
     val capSettingsWidth = xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value)
-    val smartGroupEnabledTitle = if (persian) "خودکار" else "Auto"
+    val smartGroupEnabledTitle = stringResource(R.string.ui_auto)
     val smartGroupEnabledSummary =
-        if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
-        else "Automatically selects the best available connection"
-    val smartStrategyTitle = if (persian) "نوع استفاده در حالت خودکار" else "Auto profile"
+        stringResource(R.string.ui_automatically_selects_the_best_available)
+    val smartStrategyTitle = stringResource(R.string.ui_auto_profile)
     val smartStrategySummary =
-        if (persian) "اولویت: متعادل، بازی، استریم یا دانلود"
-        else "Priority: balanced, gaming, streaming or download"
-    val autoEngineEnabledTitle = if (persian) "خروجی ثابت (فقط هنگام خرابی عوض شود)" else "Stable exit (switch only on failure)"
+        stringResource(R.string.ui_priority_balanced_gaming_streaming_or)
+    val autoEngineEnabledTitle = stringResource(R.string.ui_stable_exit_switch_only_on)
     val autoEngineEnabledSummary =
-        if (persian) "فقط هنگام خرابی سرور عوض شود، نه برای پینگ بهتر"
-        else "Switch servers only on failure, not for a better ping"
-    val autoLiveLimitTitle = if (persian) "سرورهای فعال در حالت خودکار" else "Live servers in Auto"
+        stringResource(R.string.ui_switch_servers_only_on_failure)
+    val autoLiveLimitTitle = stringResource(R.string.ui_live_servers_in_auto)
     val autoLiveLimitSummary =
-        if (persian) "محدود کردن تعداد سرورهای فعال برای کاهش مصرف حافظه در اشتراک‌های بزرگ"
-        else "Limit how many servers stay active, to save memory with large subscriptions"
-    val appearanceTitle = if (persian) "ظاهر" else "Appearance"
-    val reduceEffectsTitle = if (persian) "کاهش جلوه‌ها" else "Reduce effects"
+        stringResource(R.string.ui_limit_how_many_servers_stay)
+    val appearanceTitle = stringResource(R.string.ui_appearance)
+    val reduceEffectsTitle = stringResource(R.string.ui_reduce_effects)
     val reduceEffectsSummary =
-        if (persian) "سطوح تخت و نیمه‌شفاف، بدون محو یا افکت شیشه‌ای"
-        else "Flat translucent surfaces, no blur or glass shaders"
+        stringResource(R.string.ui_flat_translucent_surfaces_no_blur)
     val hasSearchResults = settingsSearchHasResults(filter) ||
             (filter.active && filter.matches(appearanceTitle)) ||
             (filter.active && filter.matches(reduceEffectsTitle, reduceEffectsSummary)) ||
@@ -284,10 +277,10 @@ fun SettingsScreen(
     val modeEntries = stringArrayResource(R.array.mode_entries).toList()
     val modeValues = stringArrayResource(R.array.mode_value).toList()
     val smartStrategyEntries = listOf(
-        if (persian) "متعادل" else "Balanced",
-        if (persian) "بازی" else "Gaming",
-        if (persian) "استریم" else "Streaming",
-        if (persian) "دانلود" else "Download"
+        stringResource(R.string.ui_balanced),
+        stringResource(R.string.ui_gaming),
+        stringResource(R.string.ui_streaming),
+        stringResource(R.string.ui_download)
     )
     val smartStrategyValues = listOf("balanced", "gaming", "streaming", "download")
 
@@ -422,7 +415,7 @@ fun SettingsScreen(
 
             if (!filter.active) {
                 CollapsiblePreferenceGroupHeader(
-                    title = if (persian) "خودکار" else "Auto",
+                    title = stringResource(R.string.ui_auto),
                     expanded = autoSettingsExpanded,
                     onExpandedChange = { autoSettingsExpansionTouched = true; autoSettingsExpanded = it }
                 )
@@ -460,7 +453,7 @@ fun SettingsScreen(
                         if (!filter.active || filter.matches(autoLiveLimitTitle, autoLiveLimitSummary)) {
                             SettingsMenuItem(
                                 title = autoLiveLimitTitle,
-                                subtitle = autoLiveLimitValueText(autoLiveLimit, persian),
+                                subtitle = autoLiveLimitValueText(autoLiveLimit),
                                 onClick = { autoLiveLimitSheetOpen = true }
                             )
                         }
@@ -1023,7 +1016,7 @@ fun SettingsScreen(
 
             if (filter.active && !hasSearchResults) {
                 Text(
-                    text = if (persian) "موردی با این عبارت پیدا نشد" else "No matching setting",
+                    text = stringResource(R.string.ui_no_matching_setting),
                     fontSize = 15.sp,
                     color = glassPalette(LocalDarkTheme.current).muted,
                     textAlign = TextAlign.Center,

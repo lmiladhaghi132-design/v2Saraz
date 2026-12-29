@@ -76,7 +76,6 @@ import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.glass.glassPalette
 import androidx.compose.ui.semantics.Role
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
@@ -285,7 +284,6 @@ fun UserAssetScreen(
     var showAddMenu by remember { mutableStateOf(false) }
     var deleteTargetGuid by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     Scaffold(
@@ -327,7 +325,7 @@ fun UserAssetScreen(
         ) {
             item(key = "geo_source_$trigger") {
                 GlassSectionLabel(
-                    text = if (persian) "\u0645\u0646\u0628\u0639 \u0641\u0627\u06CC\u0644\u200C\u0647\u0627" else "Source"
+                    text = stringResource(R.string.ui_source)
                 )
                 GeoSourceCard(
                     title = stringResource(R.string.asset_geo_files_sources),

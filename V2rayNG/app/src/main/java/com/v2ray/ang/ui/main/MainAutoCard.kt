@@ -1,5 +1,7 @@
 package com.v2ray.ang.ui.main
 
+import com.v2ray.ang.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -37,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.v2ray.ang.core.auto.runtime.AutoStatusUi
-import com.v2ray.ang.ui.compose.isPersianLocale
 
 /**
  * Live Auto status, provided by MainScreen only while the VPN is running. The Auto row in the
@@ -85,7 +86,6 @@ fun RowScope.AutoGroupContent(
     iconRes: Int,
     iconDescription: String?,
 ) {
-    val fa = isPersianLocale()
     val connected = isSelected && live != null
 
     Column(
@@ -111,7 +111,7 @@ fun RowScope.AutoGroupContent(
                     )
                     if (connected && live != null) {
                         Spacer(Modifier.width(8.dp))
-                        HealthPill(live.health, healthLabel(live.health, fa))
+                        HealthPill(live.health, healthLabel(live.health))
                     }
                 }
                 if (!connected) {
@@ -129,28 +129,27 @@ fun RowScope.AutoGroupContent(
         }
 
         if (connected && live != null) {
-            AutoLiveBody(live, expanded, compact, fa)
+            AutoLiveBody(live, expanded, compact)
         }
     }
 }
 
 @Composable
-internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolean, fa: Boolean) {
-    fun t(en: String, faText: String) = if (fa) faText else en
+internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolean) {
     val busy = live.phase in BusyPhases || (live.current == null && live.phase in setOf("DISCOVERING", "PROBING", ""))
     val statusText = when (live.phase) {
-        "FAILOVER" -> t("Switching server…", "در حال تغییر سرور…")
-        "RECONNECTING" -> t("Reconnecting…", "در حال اتصال مجدد…")
-        "NETWORK_CHANGED", "REVALIDATE" -> t("Network changed - re-checking servers…", "شبکه تغییر کرد - بررسی دوبارهٔ سرورها…")
-        "SELECTING" -> t("Choosing the best server…", "در حال انتخاب بهترین سرور…")
-        else -> t("Checking servers…", "در حال بررسی سرورها…")
+        "FAILOVER" -> stringResource(R.string.ui_switching_server)
+        "RECONNECTING" -> stringResource(R.string.ui_reconnecting)
+        "NETWORK_CHANGED", "REVALIDATE" -> stringResource(R.string.ui_network_changed_re_checking_servers)
+        "SELECTING" -> stringResource(R.string.ui_choosing_the_best_server)
+        else -> stringResource(R.string.ui_checking_servers)
     }
 
     val summary = buildString {
-        append(t("Auto", "خودکار")).append(": ")
-        append(live.current ?: t("selecting", "در حال انتخاب"))
+        append(stringResource(R.string.ui_auto)).append(": ")
+        append(live.current ?: stringResource(R.string.ui_selecting))
         live.latencyMs?.let { append(", $it ms") }
-        append(", ").append(healthLabel(live.health, fa))
+        append(", ").append(healthLabel(live.health))
     }
 
     Column(Modifier.padding(top = 10.dp).semantics(mergeDescendants = true) { contentDescription = summary }) {
@@ -158,11 +157,11 @@ internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolea
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    t("Current server", "سرور فعلی"), fontSize = 10.sp,
+                    stringResource(R.string.ui_current_server), fontSize = 10.sp,
                     color = Color.White.copy(alpha = 0.7f), maxLines = 1,
                 )
                 Text(
-                    live.current ?: t("Selecting…", "در حال انتخاب…"),
+                    live.current ?: stringResource(R.string.ui_selecting_2),
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -180,9 +179,9 @@ internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolea
         Spacer(Modifier.height(8.dp))
         // Chips: the technical detail, quietly
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatChip(t("Jitter", "جیتر") + " " + (live.jitterMs?.let { "$it ms" } ?: "—"))
-            StatChip(t("Loss", "افت") + " " + (live.lossPercent?.let { "%.1f%%".format(it) } ?: "—"))
-            if (!compact) StatChip("${live.healthyNodes}/${live.poolSize} " + t("healthy", "سالم"))
+            StatChip(stringResource(R.string.ui_jitter) + " " + (live.jitterMs?.let { "$it ms" } ?: "—"))
+            StatChip(stringResource(R.string.ui_loss) + " " + (live.lossPercent?.let { "%.1f%%".format(it) } ?: "—"))
+            if (!compact) StatChip("${live.healthyNodes}/${live.poolSize} " + stringResource(R.string.ui_healthy))
         }
 
         if (busy) {
@@ -200,29 +199,29 @@ internal fun AutoLiveBody(live: AutoStatusUi, expanded: Boolean, compact: Boolea
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.2f)))
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                DetailLine(t("Standby", "آماده‌به‌کار"), live.standby ?: "—")
-                if (compact) DetailLine(t("Healthy servers", "سرورهای سالم"), "${live.healthyNodes}/${live.poolSize}")
-                DetailLine(t("Failovers", "جابه‌جایی اضطراری"), live.failovers.toString())
-                agoText(live.lastSwitchWallMs, fa)?.let { DetailLine(t("Last switch", "آخرین تغییر"), it) }
+                DetailLine(stringResource(R.string.ui_standby), live.standby ?: "—")
+                if (compact) DetailLine(stringResource(R.string.ui_healthy_servers), "${live.healthyNodes}/${live.poolSize}")
+                DetailLine(stringResource(R.string.ui_failovers), live.failovers.toString())
+                agoText(live.lastSwitchWallMs)?.let { DetailLine(stringResource(R.string.ui_last_switch), it) }
                 if (!live.lastSwitchReason.isNullOrBlank()) {
-                    DetailLine(t("Reason", "دلیل"), live.lastSwitchReason)
+                    DetailLine(stringResource(R.string.ui_reason), live.lastSwitchReason)
                 }
                 if (live.stableExit) {
                     Text(
-                        t("Stable exit: the server changes only when it fails.", "خروجی ثابت: سرور فقط هنگام خرابی عوض می‌شود."),
+                        stringResource(R.string.ui_stable_exit_the_server_changes),
                         fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f),
                     )
                 }
                 Text(
-                    if (live.liveControl) t("Switching keeps existing connections alive.", "تغییر سرور اتصال‌های فعلی را قطع نمی‌کند.")
-                    else t("Switching restarts the core (existing connections reset).", "تغییر سرور هسته را ری‌استارت می‌کند (اتصال‌های فعلی قطع می‌شوند)."),
+                    if (live.liveControl) stringResource(R.string.ui_switching_keeps_existing_connections_alive)
+                    else stringResource(R.string.ui_switching_restarts_the_core_existing),
                     fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f),
                 )
             }
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            if (expanded) t("Hide details", "بستن جزئیات") else t("Details", "جزئیات"),
+            if (expanded) stringResource(R.string.ui_hide_details) else stringResource(R.string.ui_details),
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.75f),
         )
     }
@@ -281,21 +280,23 @@ private fun AutoRadioDot(isSelected: Boolean) {
     }
 }
 
-private fun healthLabel(health: String, fa: Boolean): String = when (health) {
-    "EXCELLENT" -> if (fa) "عالی" else "Excellent"
-    "GOOD" -> if (fa) "خوب" else "Good"
-    "FAIR" -> if (fa) "متوسط" else "Fair"
-    "POOR" -> if (fa) "ضعیف" else "Poor"
-    "DOWN" -> if (fa) "قطع" else "Down"
-    else -> if (fa) "در حال بررسی…" else "Checking…"
+@Composable
+private fun healthLabel(health: String): String = when (health) {
+    "EXCELLENT" -> stringResource(R.string.ui_excellent)
+    "GOOD" -> stringResource(R.string.ui_good)
+    "FAIR" -> stringResource(R.string.ui_fair)
+    "POOR" -> stringResource(R.string.ui_poor)
+    "DOWN" -> stringResource(R.string.ui_down)
+    else -> stringResource(R.string.ui_checking)
 }
 
-private fun agoText(wallMs: Long, fa: Boolean): String? {
+@Composable
+private fun agoText(wallMs: Long): String? {
     if (wallMs <= 0) return null
     val s = ((System.currentTimeMillis() - wallMs) / 1000).coerceAtLeast(0)
     return when {
-        s < 60 -> if (fa) "$s ثانیه پیش" else "${s}s ago"
-        s < 3600 -> if (fa) "${s / 60} دقیقه پیش" else "${s / 60} min ago"
-        else -> if (fa) "${s / 3600} ساعت پیش" else "${s / 3600} h ago"
+        s < 60 -> stringResource(R.string.ui_ago_seconds, (s).toString())
+        s < 3600 -> stringResource(R.string.ui_ago_minutes, (s / 60).toString())
+        else -> stringResource(R.string.ui_ago_hours, (s / 3600).toString())
     }
 }

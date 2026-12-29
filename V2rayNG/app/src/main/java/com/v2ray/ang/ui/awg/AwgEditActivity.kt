@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.awg
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -38,7 +39,6 @@ import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.currentGlassPalette
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.util.Utils
 
 class AwgEditActivity : HelperBaseComponentActivity() {
@@ -105,8 +105,6 @@ private fun AwgEditScreen(
     onShare: (AwgTunnelProfile) -> Unit,
     onPasteFromClipboard: () -> AwgTunnelProfile?,
 ) {
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     val pal = currentGlassPalette()
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var privateKey by rememberSaveable { mutableStateOf(initial?.privateKey.orEmpty()) }
@@ -237,19 +235,19 @@ private fun AwgEditScreen(
         containerColor = pal.background,
         topBar = {
             AppTopBar(
-                title = if (initial == null) t("New tunnel", "تونل جدید") else t("Edit tunnel", "ویرایش تونل"),
+                title = if (initial == null) stringResource(R.string.ui_new_tunnel) else stringResource(R.string.ui_edit_tunnel),
                 onBackClick = onBack,
                 actions = {
                     GlassIconButton(
                         painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
-                        contentDescription = t("Paste from clipboard", "چسباندن از کلیپ‌بورد"),
+                        contentDescription = stringResource(R.string.ui_paste_from_clipboard),
                         onClick = { onPasteFromClipboard()?.let { applyParsed(it) } },
                         modifier = Modifier.padding(end = if (onDelete != null) 4.dp else 8.dp)
                     )
                     if (onDelete != null) {
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_delete_24dp),
-                            contentDescription = t("Delete", "حذف"),
+                            contentDescription = stringResource(R.string.ui_delete),
                             onClick = onDelete,
                             tint = pal.danger,
                             modifier = Modifier.padding(end = 8.dp)
@@ -263,25 +261,25 @@ private fun AwgEditScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            item { SectionHeader(t("Interface", "رابط")) }
-            item { FormTextField(t("Name", "نام"), name, { name = it }) }
-            item { FormTextField(t("Private key", "کلید خصوصی"), privateKey, { privateKey = it }) }
+            item { SectionHeader(stringResource(R.string.ui_interface)) }
+            item { FormTextField(stringResource(R.string.ui_name), name, { name = it }) }
+            item { FormTextField(stringResource(R.string.ui_private_key), privateKey, { privateKey = it }) }
             item { FormTextField("Address (CIDR, comma-separated)", address, { address = it }, placeholder = "10.0.0.2/32") }
             item { FormTextField("DNS", dns, { dns = it }, placeholder = "1.1.1.1") }
             item { FormTextField("MTU", mtu, { mtu = it }, keyboardType = KeyboardType.Number) }
 
-            item { SectionHeader(t("Peer", "همتا")) }
-            item { FormTextField(t("Peer public key", "کلید عمومی همتا"), peerPublicKey, { peerPublicKey = it }) }
-            item { FormTextField(t("Pre-shared key (optional)", "کلید اشتراکی (اختیاری)"), preSharedKey, { preSharedKey = it }) }
-            item { FormTextField(t("Endpoint host", "میزبان نقطه پایانی"), endpoint, { endpoint = it }) }
-            item { FormTextField(t("Endpoint port", "پورت نقطه پایانی"), endpointPort, { endpointPort = it }, keyboardType = KeyboardType.Number) }
+            item { SectionHeader(stringResource(R.string.ui_peer)) }
+            item { FormTextField(stringResource(R.string.ui_peer_public_key), peerPublicKey, { peerPublicKey = it }) }
+            item { FormTextField(stringResource(R.string.ui_pre_shared_key_optional), preSharedKey, { preSharedKey = it }) }
+            item { FormTextField(stringResource(R.string.ui_endpoint_host), endpoint, { endpoint = it }) }
+            item { FormTextField(stringResource(R.string.ui_endpoint_port), endpointPort, { endpointPort = it }, keyboardType = KeyboardType.Number) }
             item { FormTextField("Allowed IPs", allowedIPs, { allowedIPs = it }) }
             item { FormTextField("Persistent keepalive (s)", keepalive, { keepalive = it }, keyboardType = KeyboardType.Number) }
 
-            item { SectionHeader(t("AmneziaWG obfuscation", "مبهم‌سازی AmneziaWG")) }
+            item { SectionHeader(stringResource(R.string.ui_amneziawg_obfuscation)) }
             item {
                 FormSwitchRow(
-                    t("Enable WireGuard obfuscation", "فعال‌سازی مبهم‌سازی WireGuard"),
+                    stringResource(R.string.ui_enable_wireguard_obfuscation),
                     amneziaEnabled,
                     { enabled ->
                         amneziaEnabled = enabled
@@ -338,13 +336,13 @@ private fun AwgEditScreen(
                         onClick = { onShare(buildProfile()) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(t("Copy .conf", "کپی .conf"), color = pal.muted, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_copy_conf), color = pal.muted, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(
                         onClick = { onSave(buildProfile()) },
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(t("Save", "ذخیره"), color = pal.navSelected, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.ui_save), color = pal.navSelected, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

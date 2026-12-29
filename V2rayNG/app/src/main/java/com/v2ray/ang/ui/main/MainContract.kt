@@ -15,19 +15,6 @@ data class SubscriptionInfoUi(
 )
 
 /**
- * One Auto event for the Auto log in the details sheet (session-only, capped in the
- * ViewModel). [kind] is the switch kind from the runtime ("FAILOVER" for an unavailable
- * server) or "DEGRADED" for a weak-network notice; the sheet renders the localized text.
- */
-data class AutoLogEntry(
-    val wallMs: Long,
-    val kind: String?,
-    val from: String? = null,
-    val to: String? = null,
-    val reason: String? = null
-)
-
-/**
  * Main UI state
  */
 data class MainUiState(
@@ -64,9 +51,7 @@ data class MainUiState(
     val downloadSpeedBps: Long = 0L,
     val uploadSpeedBps: Long = 0L,
     /** Live status of the Auto system (null when not running). */
-    val autoStatus: com.v2ray.ang.core.auto.runtime.AutoStatusUi? = null,
-    /** Auto switch / unavailable / weak-network events, oldest first (session-only). */
-    val autoLog: List<AutoLogEntry> = emptyList()
+    val autoStatus: com.v2ray.ang.core.auto.runtime.AutoStatusUi? = null
 )
 
 /**

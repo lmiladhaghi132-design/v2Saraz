@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.glass.glassClickable
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.heightIn
@@ -346,18 +345,16 @@ fun ConfigInfoSheet(
     onEdit: () -> Unit = {}
 ) {
     val profile = data.profile
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     // Same descriptor as the row subtitle, so casing matches everywhere:
     // "VLESS / TCP / Reality", "Shadowsocks" (not SHADOWSOCKS / tcp / reality).
     val protocol = remember(profile) { getProtocolDescription(profile) }
     DetailsSheet(
         title = profile.remarks,
         rows = listOf(
-            t("Address", "آدرس") to (profile.server?.takeIf { it.isNotBlank() } ?: "\u2014"),
-            t("Port", "پورت") to (profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014"),
-            t("Protocol", "پروتکل") to protocol.ifBlank { "\u2014" },
-            t("Latency", "تأخیر") to data.testResult.trim().ifEmpty { "\u2014" },
+            stringResource(R.string.ui_address) to (profile.server?.takeIf { it.isNotBlank() } ?: "\u2014"),
+            stringResource(R.string.ui_port) to (profile.serverPort?.takeIf { it.isNotBlank() } ?: "\u2014"),
+            stringResource(R.string.ui_protocol) to protocol.ifBlank { "\u2014" },
+            stringResource(R.string.ui_latency) to data.testResult.trim().ifEmpty { "\u2014" },
         ),
         onDismiss = onDismiss, sheetState = sheetState, onEdit = onEdit,
     )

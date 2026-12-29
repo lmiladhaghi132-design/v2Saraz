@@ -95,7 +95,6 @@ import com.v2ray.ang.ui.glass.isPrismalGlassSupported
 import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.glass.rememberGlassInteraction
 import com.v2ray.ang.ui.glass.rememberReducedMotion
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.styropyr0.prismal.components.PrismalGlassMenu
 import com.styropyr0.prismal.components.PrismalGlassMenuItem
 import com.styropyr0.prismal.components.prismalMenuAnchor
@@ -472,8 +471,6 @@ fun XrayCombinedHeader(
     val dimens = LocalXrayDimens.current
     val mode = LocalXrayLayoutMode.current
     val compact = mode == XrayLayoutMode.Compact
-    val persian = isPersianLocale()
-    fun menuText(en: String, fa: String) = if (persian) fa else en
     val buttonSize = if (compact) GlassTokens.HEADER_COMPACT_BUTTON_DP.dp else dimens.headerButtonSize
     val gap = if (compact) GlassTokens.HEADER_COMPACT_GAP_DP.dp else 4.dp
     val shape = RoundedCornerShape(50)
@@ -560,7 +557,7 @@ fun XrayCombinedHeader(
                     Box(Modifier.headerActionExit(progress, rtl, reduced).then(searchAnchor)
                         .prismalMenuAnchor { overflowAnchor = it }) {
                         GlassCircleButton(
-                            Icons.Outlined.MoreVert, menuText("More actions", "گزینه‌های بیشتر"), { overflowExpanded = true }, glass,
+                            Icons.Outlined.MoreVert, stringResource(R.string.xray_more_actions), { overflowExpanded = true }, glass,
                             tier = tier, dark = dark, size = buttonSize,
                         )
                         if (isPrismalGlassSupported()) {
@@ -577,7 +574,7 @@ fun XrayCombinedHeader(
                                 else Color.White.copy(alpha = 0.58f),
                             ) {
                                 PrismalGlassMenuItem(
-                                    text = menuText("Refresh subscription", "به‌روزرسانی اشتراک"),
+                                    text = stringResource(R.string.xray_refresh_subscription),
                                     onClick = { overflowExpanded = false; onUpdate() },
                                     enabled = !updating,
                                     textStyle = menuTextStyle,
@@ -596,7 +593,7 @@ fun XrayCombinedHeader(
                                     },
                                 )
                                 PrismalGlassMenuItem(
-                                    text = menuText("Add", "افزودن"),
+                                    text = stringResource(R.string.xray_add),
                                     onClick = { overflowExpanded = false; onAdd() },
                                     textStyle = menuTextStyle,
                                     textColor = pal.ink,
@@ -605,7 +602,7 @@ fun XrayCombinedHeader(
                                     },
                                 )
                                 PrismalGlassMenuItem(
-                                    text = menuText("More options", "گزینه‌های بیشتر"),
+                                    text = stringResource(R.string.xray_more_options),
                                     onClick = { overflowExpanded = false; onMore() },
                                     textStyle = menuTextStyle,
                                     textColor = pal.ink,
@@ -620,7 +617,7 @@ fun XrayCombinedHeader(
                             onDismissRequest = { overflowExpanded = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text(menuText("Refresh subscription", "به‌روزرسانی اشتراک")) },
+                                text = { Text(stringResource(R.string.xray_refresh_subscription)) },
                                 leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
                                 enabled = !updating,
                                 onClick = { overflowExpanded = false; onUpdate() },
@@ -631,12 +628,12 @@ fun XrayCombinedHeader(
                                 onClick = { overflowExpanded = false; onSearchOpen() },
                             )
                             DropdownMenuItem(
-                                text = { Text(menuText("Add", "افزودن")) },
+                                text = { Text(stringResource(R.string.xray_add)) },
                                 leadingIcon = { Icon(Icons.Outlined.Add, null) },
                                 onClick = { overflowExpanded = false; onAdd() },
                             )
                             DropdownMenuItem(
-                                text = { Text(menuText("More options", "گزینه‌های بیشتر")) },
+                                text = { Text(stringResource(R.string.xray_more_options)) },
                                 leadingIcon = { Icon(Icons.Outlined.MoreVert, null) },
                                 onClick = { overflowExpanded = false; onMore() },
                             )

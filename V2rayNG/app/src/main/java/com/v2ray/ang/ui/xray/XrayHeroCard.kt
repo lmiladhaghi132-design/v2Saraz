@@ -101,7 +101,6 @@ import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.core.auto.runtime.AutoStatusUi
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.glass.GlassPalette
 import com.v2ray.ang.ui.glass.GlassSpinner
 import com.v2ray.ang.ui.glass.GlassTier
@@ -115,9 +114,6 @@ import com.v2ray.ang.ui.main.CrossfadeText
 import com.v2ray.ang.ui.main.MainAction
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.PillTextState
-import com.v2ray.ang.ui.main.AutoLogEntry
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -292,7 +288,6 @@ internal fun HeroCardBody(
     onCancelTesting: () -> Unit = {},
 ) {
     val pal = glassPalette(dark)
-    val persian = isPersianLocale()
     val reduced = rememberReducedMotion()
     val haptic = LocalHapticFeedback.current
     val glass = rememberLiquidGlassState()
@@ -315,7 +310,6 @@ internal fun HeroCardBody(
     val compactCardHeight = minOf(d.heroCompactPreferredCardHeight, boundedMaxHeight)
     val heroScrollState = rememberScrollState()
     val fs = LocalDensity.current.fontScale.coerceIn(1f, d.heroFontScaleMax)
-    fun t(en: String, fa: String) = if (persian) fa else en
 
     val running = hero.effectiveRunning
     val failed = hero.connectFailed && !running
@@ -374,7 +368,7 @@ internal fun HeroCardBody(
         Line1State.SUCCESS -> stringResource(R.string.connection_pill_ping_success, latencyMs ?: "")
         Line1State.FAILED -> stringResource(R.string.connection_pill_ping_failed)
         Line1State.CONNECT_FAILED -> stringResource(R.string.hero_connect_failed_title)
-        Line1State.CONNECTED -> t("Connected", "متصل") // HeroTitle shows the ticking version
+        Line1State.CONNECTED -> stringResource(R.string.xray_connected) // HeroTitle shows the ticking version
         Line1State.IDLE -> stringResource(R.string.connection_not_connected)
     }
     val line2Text = when {
@@ -404,7 +398,7 @@ internal fun HeroCardBody(
         showAutoTile -> "Auto"
         else -> parsed?.iso?.let { countryName(it, locale) }
             ?: parsed?.title?.takeIf { it.isNotBlank() }
-            ?: if (live != null) t("Selecting…", "در حال انتخاب…") else "—"
+            ?: if (live != null) stringResource(R.string.xray_selecting) else "—"
     }
     val latencyText: String? = when {
         live != null -> live.latencyMs?.toString()
@@ -477,7 +471,7 @@ internal fun HeroCardBody(
         // up/down speed + Details on line 2. Location/ping and Check IP live in the
         // Details sheet. Same card tokens as the subscription group cards below
         // (pal.card, hairline border, 18dp corner), so it reads as part of the list.
-        val notice = rememberHeroNotice(live, persian, dark, pal)
+        val notice = rememberHeroNotice(live, dark, pal)
         Box(
             modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
@@ -547,7 +541,7 @@ internal fun HeroCardBody(
                         )
                         latencyText?.takeIf { it.isNotBlank() }?.let { append("  \u2022  $it ms") }
                     },
-                    secondary = maskedIp ?: t("Checking IP\u2026", "\u062f\u0631 \u062d\u0627\u0644 \u0628\u0631\u0631\u0633\u06cc IP\u2026"),
+                    secondary = maskedIp ?: stringResource(R.string.xray_checking_ip),
                     dot = pal.navSelected,
                     showTimer = true,
                     secondaryFlagIso = if (ipMismatch) ipInfo.countryCode else null,
@@ -557,34 +551,34 @@ internal fun HeroCardBody(
                 val islandContent = when {
                     hero.isConnecting -> IslandContent(
                         "connecting", null, null,
-                        t("Connecting", "در حال اتصال"), null, pal.amber, busy = true,
+                        stringResource(R.string.xray_connecting_short), null, pal.amber, busy = true,
                     )
                     hero.isDisconnecting -> IslandContent(
                         "disconnecting", null, null,
-                        t("Disconnecting", "در حال قطع"), null, pal.amber, busy = true,
+                        stringResource(R.string.xray_disconnecting_short), null, pal.amber, busy = true,
                     )
                     notice != null -> IslandContent(
                         "busy-${live?.phase}", null, null,
                         when (live?.phase) {
-                            "FAILOVER" -> t("Switching server", "تغییر سرور")
-                            "RECONNECTING" -> t("Reconnecting", "اتصال مجدد")
-                            "SELECTING" -> t("Choosing server", "انتخاب سرور")
-                            else -> t("Checking servers", "بررسی سرورها")
+                            "FAILOVER" -> stringResource(R.string.xray_switching_server)
+                            "RECONNECTING" -> stringResource(R.string.xray_reconnecting)
+                            "SELECTING" -> stringResource(R.string.xray_choosing_server)
+                            else -> stringResource(R.string.xray_checking_servers)
                         },
                         null, pal.amber, busy = true,
                     )
                     running -> connectedIsland
                     failed -> IslandContent(
                         "failed", null, null,
-                        t("Connection failed", "اتصال ناموفق"), null, pal.danger,
+                        stringResource(R.string.xray_connection_failed), null, pal.danger,
                     )
                     i.isTesting || isPinging || isWarmingUp -> IslandContent(
                         "testing", null, null,
-                        t("Testing", "در حال تست"), null, pal.amber, busy = true,
+                        stringResource(R.string.xray_testing), null, pal.amber, busy = true,
                     )
                     else -> IslandContent(
                         "idle", null, null,
-                        t("Not Connected", "متصل نیست"), null, pal.muted,
+                        stringResource(R.string.xray_not_connected_title), null, pal.muted,
                     )
                 }
                 // Tap while connected opens Details (the old Connected card is gone;
@@ -694,9 +688,9 @@ internal fun HeroCardBody(
                         // label row
                         val connected = hero.isRunning && running && !hero.isConnecting
                         val labelText = when {
-                            autoSelected && live != null -> t("Auto  ·  Current server", "خودکار  ·  سرور فعلی")
+                            autoSelected && live != null -> stringResource(R.string.xray_auto_current_server)
                             autoSelected -> stringResource(R.string.hero_auto_best)
-                            connected -> t("Current server", "سرور فعلی")
+                            connected -> stringResource(R.string.xray_current_server)
                             else -> stringResource(R.string.hero_selected_server)
                         }
                         Row(
@@ -715,7 +709,7 @@ internal fun HeroCardBody(
                                 FitOrHideText(
                                     candidates = listOfNotNull(
                                         labelText,
-                                        if (autoSelected) t("Auto", "خودکار") else null,
+                                        if (autoSelected) stringResource(R.string.xray_auto) else null,
                                     ),
                                     color = muted, fontSize = d.heroCaptionSize,
                                     modifier = Modifier.weight(1f),
@@ -795,7 +789,7 @@ internal fun HeroCardBody(
                     Spacer(Modifier.height(d.heroInnerGap * fs))
 
                     // stats row, with the Auto notice crossfading OVER it (same box, no extra height)
-                    val notice = rememberHeroNotice(live, persian, dark, pal)
+                    val notice = rememberHeroNotice(live, dark, pal)
                     val lastNotice = remember { arrayOfNulls<HeroNotice>(1) }
                     if (notice != null) lastNotice[0] = notice
                     val noticeAlpha = animateFloatAsState(
@@ -1006,7 +1000,7 @@ private fun HeroStatsRow(
         val veryNarrow = windowWidthDp < dimens.heroVeryNarrowWindowWidth
         val downloadLabel = stringResource(R.string.connection_pill_stat_download)
         val uploadLabel = stringResource(R.string.connection_pill_stat_upload)
-        val detailsLabel = if (isPersianLocale()) "IP و موقعیت" else "IP & location"
+        val detailsLabel = stringResource(R.string.xray_ip_location)
         BoxWithConstraints(modifier) {
             val measurer = rememberTextMeasurer()
             val density = LocalDensity.current
@@ -1050,9 +1044,8 @@ private fun HeroStatsRowBody(
     val compact = LocalXrayLayoutMode.current == XrayLayoutMode.Compact
     val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
     val veryNarrow = compact && windowWidthDp < dimens.heroVeryNarrowWindowWidth
-    val persian = isPersianLocale()
-    val detailsValue = if (persian) "جزئیات" else "Details"
-    val detailsLabel = if (persian) "IP و موقعیت" else "IP & location"
+    val detailsValue = stringResource(R.string.xray_details)
+    val detailsLabel = stringResource(R.string.xray_ip_location)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         TrafficCell(
             arrow = "↓", value = if (running) i.downloadText else "—",
@@ -1276,7 +1269,7 @@ private fun HeroCompactServerName(k: HeroServerKey, pal: GlassPalette, ink: Colo
 
 // ------------------------------------------------------------------ Dynamic Island pill
 
-/** One short island state. Long Auto detail never lands here (logcat + Details log only). */
+/** One short island state. Long Auto detail never lands here (logcat only). */
 @Immutable
 private data class IslandContent(
     val key: String,
@@ -1357,7 +1350,7 @@ private fun DynamicIslandPill(
                 .widthIn(max = 380.dp)
                 .animateContentSize(
                     animationSpec = if (reduced) tween(150)
-                    else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                    else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                 )
                 .clip(islandShape)
                 .background(fill)
@@ -1374,6 +1367,8 @@ private fun DynamicIslandPill(
         ) {
             AnimatedContent(
                 targetState = content,
+                // Animate only when the island changes state; new ping/IP text updates in place.
+                contentKey = { it.key },
                 transitionSpec = {
                     if (reduced) {
                         fadeIn(tween(120)) togetherWith fadeOut(tween(120))
@@ -1474,22 +1469,20 @@ private class HeroNotice(val text: String, val dot: Color)
 
 /**
  * Busy progress only (selecting / switching / reconnecting). Switch, unavailable and
- * weak-network messages no longer banner on Home: the ViewModel collects them into the
- * Auto log in the details sheet. Adds NO height in Compact: drawn over the stats row.
+ * weak-network messages no longer banner on Home: AutoRuntime writes them to logcat. Adds NO height in Compact: drawn over the stats row.
  */
 @Composable
-private fun rememberHeroNotice(live: AutoStatusUi?, fa: Boolean, dark: Boolean, pal: GlassPalette): HeroNotice? {
-    fun t(en: String, faText: String) = if (fa) faText else en
+private fun rememberHeroNotice(live: AutoStatusUi?, dark: Boolean, pal: GlassPalette): HeroNotice? {
     if (live == null) return null
     val busy = live.phase in BusyPhases ||
             (live.current == null && live.phase in setOf("DISCOVERING", "PROBING", ""))
     if (!busy) return null
     val text = when (live.phase) {
-        "FAILOVER" -> t("Switching server…", "در حال تغییر سرور…")
-        "RECONNECTING" -> t("Reconnecting…", "در حال اتصال مجدد…")
-        "NETWORK_CHANGED", "REVALIDATE" -> t("Network changed - re-checking servers…", "شبکه تغییر کرد - بررسی دوبارهٔ سرورها…")
-        "SELECTING" -> t("Choosing the best server…", "در حال انتخاب بهترین سرور…")
-        else -> t("Checking servers…", "در حال بررسی سرورها…")
+        "FAILOVER" -> stringResource(R.string.xray_switching_server_progress)
+        "RECONNECTING" -> stringResource(R.string.xray_reconnecting_progress)
+        "NETWORK_CHANGED", "REVALIDATE" -> stringResource(R.string.xray_network_changed_re_checking_servers)
+        "SELECTING" -> stringResource(R.string.xray_choosing_the_best_server)
+        else -> stringResource(R.string.xray_checking_servers_progress)
     }
     return HeroNotice(text, pal.amber)
 }
@@ -1520,13 +1513,10 @@ internal fun XrayDetailsSheetContent(
     exitIp: String,
     isCheckingIp: Boolean,
     onCheckIp: () -> Unit,
-    autoLog: List<AutoLogEntry>,
     downloadSpeedBps: Long = 0L,
     uploadSpeedBps: Long = 0L,
 ) {
     val pal = glassPalette(dark)
-    val persian = isPersianLocale()
-    fun t(en: String, fa: String) = if (persian) fa else en
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current).get(0) ?: Locale.US
 
     val parsed = remember(nodeRemarks) { nodeRemarks?.let { parseRemarks(it) } }
@@ -1540,8 +1530,8 @@ internal fun XrayDetailsSheetContent(
         if (!pingMs.isNullOrBlank()) append("  ·  ").append(pingMs).append(" ms")
     }
     val ipValue = when {
-        isCheckingIp -> t("Checking…", "در حال بررسی…")
-        exitIp.isBlank() -> t("Check IP", "بررسی IP")
+        isCheckingIp -> stringResource(R.string.xray_checking)
+        exitIp.isBlank() -> stringResource(R.string.xray_check_ip)
         ipInfo.countryCode != null -> "${ipInfo.flag} ${ipInfo.ip}"
         else -> ipInfo.ip
     }
@@ -1553,27 +1543,27 @@ internal fun XrayDetailsSheetContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(
-            if (live != null) t("Auto details", "جزئیات اتصال خودکار")
-            else t("Connection details", "جزئیات اتصال"),
+            if (live != null) stringResource(R.string.xray_auto_details)
+            else stringResource(R.string.xray_connection_details),
             color = pal.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold,
         )
-        HeroDetailMetric(t("Location", "موقعیت"), locationValue, pal)
+        HeroDetailMetric(stringResource(R.string.xray_location), locationValue, pal)
         HeroDetailMetric(
-            t("Speed", "سرعت"),
+            stringResource(R.string.xray_speed),
             "↓ ${formatSpeed(downloadSpeedBps)}   ↑ ${formatSpeed(uploadSpeedBps)}", pal,
         )
         HeroDetailMetric(
-            t("IP address", "آدرس IP"), ipValue, pal,
+            stringResource(R.string.xray_ip_address), ipValue, pal,
             onClick = if (isCheckingIp) null else onCheckIp,
         )
         live?.let { auto ->
             val health = when (auto.health) {
-                "EXCELLENT" -> t("Excellent", "عالی")
-                "GOOD" -> t("Good", "خوب")
-                "FAIR" -> t("Fair", "متوسط")
-                "POOR" -> t("Poor", "ضعیف")
-                "DOWN" -> t("Down", "قطع")
-                else -> t("Checking…", "در حال بررسی…")
+                "EXCELLENT" -> stringResource(R.string.xray_excellent)
+                "GOOD" -> stringResource(R.string.xray_good)
+                "FAIR" -> stringResource(R.string.xray_fair)
+                "POOR" -> stringResource(R.string.xray_poor)
+                "DOWN" -> stringResource(R.string.xray_down)
+                else -> stringResource(R.string.xray_checking)
             }
             // Status / Jitter / Loss / Healthy servers: ONE card row, four columns.
             val shape = RoundedCornerShape(22.dp)
@@ -1585,95 +1575,28 @@ internal fun XrayDetailsSheetContent(
                     .padding(horizontal = 8.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HeroDetailColumn(t("Status", "وضعیت"), health, pal, Modifier.weight(1.15f))
+                HeroDetailColumn(stringResource(R.string.xray_status), health, pal, Modifier.weight(1.15f))
                 HeroDetailDivider(pal)
                 HeroDetailColumn(
-                    t("Jitter", "جیتر"),
+                    stringResource(R.string.xray_jitter),
                     auto.jitterMs?.let { "$it ms" } ?: "—", pal, Modifier.weight(1f),
                 )
                 HeroDetailDivider(pal)
                 HeroDetailColumn(
-                    t("Loss", "افت"),
+                    stringResource(R.string.xray_loss),
                     auto.lossPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—",
                     pal, Modifier.weight(0.85f),
                 )
                 HeroDetailDivider(pal)
                 HeroDetailColumn(
-                    t("Healthy", "سالم"),
+                    stringResource(R.string.xray_healthy),
                     "${auto.healthyNodes}/${auto.poolSize}", pal, Modifier.weight(0.85f),
                 )
             }
             auto.standby?.takeIf { it.isNotBlank() }?.let {
-                HeroDetailMetric(t("Standby", "آماده‌به‌کار"), it, pal)
+                HeroDetailMetric(stringResource(R.string.xray_standby), it, pal)
             }
         }
-        if (live != null || autoLog.isNotEmpty()) {
-            Text(
-                t("Auto log", "گزارش Auto"),
-                color = pal.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            if (autoLog.isEmpty()) {
-                Text(
-                    t("No Auto events yet.", "هنوز رویدادی ثبت نشده است."),
-                    color = pal.muted, fontSize = 13.sp,
-                )
-            } else {
-                val shape = RoundedCornerShape(22.dp)
-                Column(
-                    Modifier.fillMaxWidth()
-                        .clip(shape)
-                        .background(pal.card)
-                        .border(1.dp, pal.hairline, shape)
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    autoLog.asReversed().forEachIndexed { index, entry ->
-                        if (index > 0) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.hairline))
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Text(
-                                remember(entry.wallMs) {
-                                    SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(entry.wallMs))
-                                },
-                                color = pal.muted, fontSize = 12.sp, maxLines = 1,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    autoLogText(entry, persian),
-                                    color = pal.ink, fontSize = 13.sp,
-                                )
-                                entry.reason?.takeIf { it.isNotBlank() }?.let { reason ->
-                                    Text(reason, color = pal.muted, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun autoLogText(entry: AutoLogEntry, persian: Boolean): String {
-    fun t(en: String, fa: String) = if (persian) fa else en
-    return when (entry.kind) {
-        "DEGRADED" -> t(
-            "Your network is weak - Auto keeps the current server while it recovers.",
-            "شبکهٔ شما ضعیف است - Auto تا بهبود شبکه سرور فعلی را نگه می‌دارد.",
-        )
-        "FAILOVER" -> t(
-            "${entry.from ?: "?"} became unavailable. Switched to ${entry.to ?: "?"}.",
-            "${entry.from ?: "?"} در دسترس نبود. به ${entry.to ?: "?"} تغییر کرد.",
-        )
-        else -> t(
-            "Switched to ${entry.to ?: "?"}.",
-            "به ${entry.to ?: "?"} تغییر کرد.",
-        )
     }
 }
 

@@ -47,7 +47,6 @@ import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.currentGlassPalette
-import com.v2ray.ang.ui.compose.isPersianLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import com.v2ray.ang.ui.compose.verticalScrollbar
@@ -162,7 +161,6 @@ fun SubEditScreen(
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
     val confirmRemove = MmkvManager.decodeSettingsBool(AppConfig.PREF_CONFIRM_REMOVE, false)
     val scrollState = rememberScrollState()
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     fun buildSubItem(): SubscriptionItem {
@@ -224,7 +222,7 @@ fun SubEditScreen(
                 .verticalScrollbar(scrollState)
                 .padding(bottom = 36.dp)
         ) {
-            GlassSectionLabel(text = if (persian) "مشخصات اشتراک" else "Subscription")
+            GlassSectionLabel(text = stringResource(R.string.ui_subscription))
             FormTextField(stringResource(R.string.sub_setting_remarks), remarks, { remarks = it })
             FormTextField(stringResource(R.string.sub_setting_url), url, { url = it })
             FormSwitchRow(
@@ -233,7 +231,7 @@ fun SubEditScreen(
                 onCheckedChange = { enabled = it }
             )
 
-            GlassSectionLabel(text = if (persian) "به‌روزرسانی خودکار" else "Auto update")
+            GlassSectionLabel(text = stringResource(R.string.ui_auto_update))
             FormSwitchRow(
                 title = stringResource(R.string.sub_auto_update),
                 checked = autoUpdate,
@@ -247,7 +245,7 @@ fun SubEditScreen(
                 keyboardType = KeyboardType.Number
             )
 
-            GlassSectionLabel(text = if (persian) "پیشرفته" else "Advanced")
+            GlassSectionLabel(text = stringResource(R.string.ui_advanced))
             FormTextField(stringResource(R.string.sub_setting_user_agent), userAgent, { userAgent = it })
             FormTextField(stringResource(R.string.sub_setting_request_headers), requestHeaders, { requestHeaders = it })
             FormTextField(stringResource(R.string.sub_setting_filter), filter, { filter = it })

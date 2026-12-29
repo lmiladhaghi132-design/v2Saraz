@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.Crossfade
@@ -77,7 +78,6 @@ import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.glass.rememberGlassIndication
 import com.v2ray.ang.ui.glass.rememberReducedMotion
 import com.v2ray.ang.ui.glass.GlassTokens
-import com.v2ray.ang.ui.compose.isPersianLocale
 import androidx.compose.ui.graphics.Brush
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -320,10 +320,8 @@ fun XrayServerRow(
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
-    val persian = isPersianLocale()
     val dimens = LocalXrayDimens.current
     val infoTouchSize = if (narrow) 40.dp else 48.dp
-    fun t(en: String, fa: String) = if (persian) fa else en
 
     val leftActionsWidth = if (isAutoGroup) 72.dp else 186.dp   // Auto: Share only; else Pin | Test | Share
     val rightActionsWidth = if (isAutoGroup) 0.dp else 72.dp   // Delete (never for Auto)
@@ -391,18 +389,18 @@ fun XrayServerRow(
                     // Auto is permanently pinned and has no single-config test: Share is its only action.
                     if (!isAutoGroup) {
                         SwipeAction(
-                            if (isPinned) t("Unpin", "حذف سنجاق") else t("Pin", "سنجاق"),
+                            if (isPinned) stringResource(R.string.xray_unpin) else stringResource(R.string.xray_pin),
                             R.drawable.ic_lg_push_pin_24dp, pal.ink, Color.Transparent, pal, Modifier.weight(1f),
                             reveal = staggeredReveal(leftProgress, 2, reduced), reduced = reduced, slideFromPx = -slidePx,
                         ) { settleTo(0f); onPin() }
                         SwipeDivider(pal, leftProgress)
-                        SwipeAction(t("Test", "تست"), R.drawable.ic_flash_on_24dp, pal.ink, Color.Transparent, pal,
+                        SwipeAction(stringResource(R.string.xray_test), R.drawable.ic_flash_on_24dp, pal.ink, Color.Transparent, pal,
                             Modifier.weight(1f),
                             reveal = staggeredReveal(leftProgress, 1, reduced), reduced = reduced, slideFromPx = -slidePx,
                         ) { settleTo(0f); onPing() }
                         SwipeDivider(pal, leftProgress)
                     }
-                    SwipeAction(t("Share", "هم‌رسانی"), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
+                    SwipeAction(stringResource(R.string.xray_share), R.drawable.ic_share_24dp, pal.ink, Color.Transparent, pal,
                         Modifier.weight(1f),
                         reveal = staggeredReveal(leftProgress, 0, reduced), reduced = reduced, slideFromPx = -slidePx,
                     ) { settleTo(0f); onShare() }
@@ -410,7 +408,7 @@ fun XrayServerRow(
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxHeight().width(rightActionsWidth)) {
                     // The only tinted action: destructive. The tray behind carries the red; label stays ink (contrast), icon is danger.
-                    SwipeAction(t("Delete", "حذف"), R.drawable.ic_delete_24dp, pal.danger,
+                    SwipeAction(stringResource(R.string.xray_delete), R.drawable.ic_delete_24dp, pal.danger,
                         Color.Transparent, pal, Modifier.weight(1f),
                         reveal = staggeredReveal(rightProgress, 0, reduced), reduced = reduced, slideFromPx = slidePx,
                     ) { settleTo(0f); onRemove() }
@@ -617,7 +615,7 @@ fun XrayServerRow(
                         ) {
                             Icon(
                                 Icons.Outlined.Info,
-                                contentDescription = if (persian) "جزئیات سرور" else "Server details",
+                                contentDescription = stringResource(R.string.xray_server_details),
                                 tint = pal.muted,
                                 modifier = Modifier.size(20.dp),
                             )

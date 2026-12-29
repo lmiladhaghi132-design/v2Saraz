@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
@@ -95,7 +96,6 @@ import com.v2ray.ang.dto.entities.ServersCache
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.glassPalette
@@ -219,7 +219,6 @@ internal fun XraySectionedServerPage(
     onHeroOffScreen: (Boolean) -> Unit = {},
     onListScrolled: (Boolean) -> Unit = {},
 ) {
-    val persian = isPersianLocale()
     val layoutMode = LocalXrayLayoutMode.current
     val dimens = LocalXrayDimens.current
     val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
@@ -513,7 +512,8 @@ internal fun XraySectionedServerPage(
         val serverCache = item.server
         val profile = serverCache.profile
         // Protocol subtitle, with the subscription-info dummy-row exception (as before).
-        val subtitle = remember(profile, persian) {
+        val customLabel = stringResource(R.string.xray_custom)
+        val subtitle = remember(profile, customLabel) {
             val isSubscriptionInfoRow = profile.server == "127.0.0.1" && profile.serverPort == "1"
             if (isSubscriptionInfoRow) {
                 profile.description?.takeIf { it.isNotBlank() }
@@ -521,7 +521,7 @@ internal fun XraySectionedServerPage(
             } else {
                 val protocol = getProtocolDescription(profile)
                 if (protocol.isBlank() || protocol == "Custom") {
-                    if (persian) "سفارشی" else "Custom"
+                    customLabel
                 } else protocol
             }
         }
@@ -551,9 +551,8 @@ internal fun XraySectionedServerPage(
             swipeKey = serverCache.guid,
             openSwipeKey = openSwipeGuid,
             onSwipeOpen = { openSwipeGuid = serverCache.guid },
-            autoTitle = if (persian) "خودکار" else "Auto",
-            autoSubtitle = if (persian) "به‌صورت خودکار بهترین اتصال موجود را انتخاب می‌کند"
-            else "Automatically selects the best available connection",
+            autoTitle = stringResource(R.string.xray_auto),
+            autoSubtitle = stringResource(R.string.xray_automatically_selects_the_best_available),
             unified = unified,
             // The group header provides the container's top corners; only the
             // group's last row rounds the bottom.
@@ -571,11 +570,11 @@ internal fun XraySectionedServerPage(
         val group = item.group
         XraySubscriptionGroupHeader(
             groupName = if (group.id == AppConfig.DEFAULT_SUBSCRIPTION_ID) {
-                if (persian) "پیش‌فرض" else "Default"
+                stringResource(R.string.xray_default)
             } else group.remarks?.takeIf { it.isNotEmpty() }
                 ?: if (group.id.isEmpty()) {
-                    if (persian) "همه" else "All"
-                } else if (persian) "سرورها" else "Servers",
+                    stringResource(R.string.xray_all)
+                } else stringResource(R.string.xray_servers),
             serverCount = item.serverCount,
             lastUpdatedMillis = lastUpdatedByGroup[group.id] ?: -1L,
             subscriptionInfo = subscriptionInfoByGroup[group.id],
@@ -583,7 +582,6 @@ internal fun XraySectionedServerPage(
             expanded = item.expanded,
             toggleEnabled = !searching,
             containerTopOnly = container && item.hasRows,
-            persian = persian,
             dark = dark,
             onToggleExpanded = {
                 val opening = !isExpanded(group)
@@ -650,7 +648,7 @@ internal fun XraySectionedServerPage(
             contentAlignment = Alignment.CenterEnd,
         ) {
             if (visible) Text(
-                text = if (persian) "پنهان کردن همه" else "Hide everything",
+                text = stringResource(R.string.xray_hide_everything),
                 color = pal.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
@@ -1024,7 +1022,6 @@ private fun XraySubscriptionGroupHeader(
     expanded: Boolean,
     toggleEnabled: Boolean,
     containerTopOnly: Boolean,
-    persian: Boolean,
     dark: Boolean,
     onToggleExpanded: () -> Unit,
     onGroupMenu: () -> Unit,
@@ -1049,11 +1046,16 @@ private fun XraySubscriptionGroupHeader(
     val domain = remember(subscriptionUrl, subscriptionInfo?.url) {
         subscriptionDomain(subscriptionUrl ?: subscriptionInfo?.url)
     }
-    val subtitle = remember(domain, subscriptionInfo, lastUpdatedMillis, serverCount, persian) {
-        val expiry = subscriptionInfo?.expireEpochSeconds?.takeIf { it > 0L }?.let { epoch ->
-            val date = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(epoch * 1000L))
-            if (persian) "انقضا $date" else "Expires $date"
-        }
+    val expiryDate = subscriptionInfo?.expireEpochSeconds?.takeIf { it > 0L }?.let { epoch ->
+        SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(epoch * 1000L))
+    }
+    val expiry = expiryDate?.let { stringResource(R.string.xray_expires, it) }
+    val serverCountText = if (serverCount == 1) {
+        stringResource(R.string.xray_server_count_one, serverCount.toString())
+    } else {
+        stringResource(R.string.xray_server_count_other, serverCount.toString())
+    }
+    val subtitle = remember(domain, expiry, lastUpdatedMillis, serverCountText) {
         when {
             domain != null && expiry != null -> "$domain • $expiry"
             expiry != null -> expiry
@@ -1065,9 +1067,7 @@ private fun XraySubscriptionGroupHeader(
             domain != null -> domain
             lastUpdatedMillis > 0L ->
                 SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US).format(Date(lastUpdatedMillis))
-            persian -> "$serverCount سرور"
-            serverCount == 1 -> "1 server"
-            else -> "$serverCount servers"
+            else -> serverCountText
         }
     }
     // Usage: used = upload + download (missing sides count as 0), total may be
@@ -1110,16 +1110,16 @@ private fun XraySubscriptionGroupHeader(
                     enabled = toggleEnabled,
                     role = Role.Button,
                     onClickLabel = when {
-                        !toggleEnabled -> if (persian) "در حال جستجو باز است" else "Expanded while searching"
-                        expanded -> if (persian) "جمع کردن سرورها" else "Collapse servers"
-                        else -> if (persian) "باز کردن سرورها" else "Expand servers"
+                        !toggleEnabled -> stringResource(R.string.xray_expanded_while_searching)
+                        expanded -> stringResource(R.string.xray_collapse_servers)
+                        else -> stringResource(R.string.xray_expand_servers)
                     },
                     onClick = onToggleExpanded,
                 )
                 .semantics {
                     contentDescription = "$groupName, $subtitle"
                 }
-                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 14.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f).padding(end = 4.dp)) {
@@ -1144,10 +1144,8 @@ private fun XraySubscriptionGroupHeader(
                         Text(
                             text = if (totalBytes != null) {
                                 "${formatUsageBytes(usedBytes)} / ${formatUsageBytes(totalBytes)}"
-                            } else if (persian) {
-                                "${formatUsageBytes(usedBytes)} مصرف‌شده"
                             } else {
-                                "${formatUsageBytes(usedBytes)} used"
+                                stringResource(R.string.xray_usage_used, formatUsageBytes(usedBytes))
                             },
                             color = pal.muted,
                             fontSize = 11.sp,
@@ -1184,23 +1182,35 @@ private fun XraySubscriptionGroupHeader(
                     }
                 }
             }
+            // Safe touch targets: each control gets its own 48dp button with
+            // 4dp between them; icon sizes stay as before.
             IconButton(
                 onClick = onGroupMenu,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Filled.MoreHoriz,
-                    contentDescription = if (persian) "گزینه‌های اشتراک" else "Subscription options",
+                    contentDescription = stringResource(R.string.xray_subscription_options),
                     tint = pal.muted,
                     modifier = Modifier.size(21.dp),
                 )
             }
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (toggleEnabled) pal.muted else pal.muted.copy(alpha = 0.4f),
-                modifier = Modifier.size(22.dp).rotate(chevronRotation),
-            )
+            Spacer(Modifier.width(4.dp))
+            IconButton(
+                onClick = onToggleExpanded,
+                enabled = toggleEnabled,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(
+                        if (expanded) R.string.xray_collapse_servers
+                        else R.string.xray_expand_servers
+                    ),
+                    tint = if (toggleEnabled) pal.muted else pal.muted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(22.dp).rotate(chevronRotation),
+                )
+            }
         }
         // Hairline between the header and its first row (one container).
         if (containerTopOnly) {

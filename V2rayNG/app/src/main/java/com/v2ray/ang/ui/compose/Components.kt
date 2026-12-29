@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.compose
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -77,7 +78,7 @@ fun AppTopBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val pal = currentGlassPalette()
-    val backLabel = if (isPersianLocale()) "بازگشت" else "Back"
+    val backLabel = stringResource(R.string.ui_back)
     Column {
         if (compact) {
             CompactTopBar(
@@ -178,7 +179,7 @@ private fun CompactTopBar(
     containerColor: Color,
     actions: @Composable RowScope.() -> Unit
 ) {
-    val backLabel = if (isPersianLocale()) "بازگشت" else "Back"
+    val backLabel = stringResource(R.string.ui_back)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -273,7 +274,7 @@ private fun SearchInputField(
 @Composable
 private fun ClearQueryChip(onClick: () -> Unit) {
     val pal = currentGlassPalette()
-    val label = if (isPersianLocale()) "پاک کردن" else "Clear"
+    val label = stringResource(R.string.ui_clear)
     Box(
         modifier = Modifier
             .size(48.dp)

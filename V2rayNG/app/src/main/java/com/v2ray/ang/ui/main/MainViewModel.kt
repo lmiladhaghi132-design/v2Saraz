@@ -257,44 +257,8 @@ class MainViewModel(
                 val nextAuto = event.status
                 val autoSwitched = nextAuto != null && nextAuto.lastSwitchWallMs > 0L &&
                     nextAuto.lastSwitchWallMs != prevAuto?.lastSwitchWallMs
-                _uiState.update { state ->
-                    val prev = state.autoStatus
-                    val next = event.status
-                    // Null status = Auto not running: clear it, keep the session log.
-                    if (next == null) {
-                        return@update state.copy(autoStatus = null)
-                    }
-                    var log = state.autoLog
-                    // Switch / unavailable notices no longer banner on Home; they are
-                    // collected here for the Auto log section of the details sheet.
-                    if (next.lastSwitchWallMs > 0L &&
-                        next.lastSwitchWallMs != prev?.lastSwitchWallMs &&
-                        log.none { it.wallMs == next.lastSwitchWallMs && it.to == next.lastSwitchTo }
-                    ) {
-                        // Full Auto switch detail goes to logcat only; the island shows a
-                        // short state and the Details log keeps its short entry.
-                        LogUtil.d(
-                            AppConfig.TAG,
-                            "Auto switch kind=${next.lastSwitchKind} from=${next.lastSwitchFrom} " +
-                                "to=${next.lastSwitchTo} reason=${next.lastSwitchReason}"
-                        )
-                        log = log + AutoLogEntry(
-                            wallMs = next.lastSwitchWallMs,
-                            kind = next.lastSwitchKind,
-                            from = next.lastSwitchFrom,
-                            to = next.lastSwitchTo,
-                            reason = next.lastSwitchReason
-                        )
-                    }
-                    if (next.networkDegraded && prev?.networkDegraded != true) {
-                        LogUtil.d(AppConfig.TAG, "Auto network degraded; keeping current server")
-                        log = log + AutoLogEntry(
-                            wallMs = System.currentTimeMillis(),
-                            kind = "DEGRADED"
-                        )
-                    }
-                    state.copy(autoStatus = next, autoLog = log.takeLast(AUTO_LOG_MAX))
-                }
+                // Null status = Auto not running. Switch events are written to logcat by AutoRuntime.
+                _uiState.update { it.copy(autoStatus = event.status) }
                 if (autoSwitched) {
                     // New exit server: drop the stale IP and re-check (retrying
                     // until the new tunnel answers). Flag/country/ms already
@@ -1324,8 +1288,6 @@ class MainViewModel(
     }
 }
 
-/** Max Auto log entries kept for the session (oldest drop off). */
-private const val AUTO_LOG_MAX = 50
 
 /** Bytes/sec for a counter delta over [dtMs]; a reset counter (negative delta) reads as 0. */
 private fun speedBps(deltaBytes: Long, dtMs: Long): Long =

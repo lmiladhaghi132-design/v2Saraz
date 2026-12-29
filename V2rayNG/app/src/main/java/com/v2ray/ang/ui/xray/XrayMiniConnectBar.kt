@@ -11,7 +11,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.LiquidGlassState
 import com.v2ray.ang.ui.main.MainAction
@@ -38,7 +37,6 @@ internal fun XrayMiniConnectBar(
     modifier: Modifier = Modifier,
 ) {
     val ui by mainViewModel.uiState.collectAsStateWithLifecycle()
-    val persian = isPersianLocale()
     val selectedGuid = ui.selectedGuid
     val selectedProfile = remember(selectedGuid) { selectedGuid?.let { MmkvManager.decodeServerConfig(it) } }
     val autoSelected = remember(selectedProfile) {
@@ -71,7 +69,7 @@ internal fun XrayMiniConnectBar(
         hero.isConnecting -> stringResource(R.string.connection_pill_connecting)
         hero.isDisconnecting -> stringResource(R.string.connection_pill_disconnecting)
         ui.isTesting && !running -> stringResource(R.string.connection_test_testing)
-        running -> if (persian) "متصل" else "Connected"
+        running -> stringResource(R.string.xray_connected)
         failed -> stringResource(R.string.hero_connect_failed_title)
         else -> stringResource(R.string.connection_not_connected)
     }

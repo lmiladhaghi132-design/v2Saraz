@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.xray
 
+import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.ui.glass.GlassSheet
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
@@ -101,7 +102,6 @@ private enum class AwgFilter { All, WireGuard, AmneziaWG }
 @Composable
 internal fun XrayAwgPage(
     dark: Boolean,
-    persian: Boolean,
     searchQuery: String,
     headerHeight: Dp,
     bottomClearance: Dp,
@@ -178,12 +178,12 @@ internal fun XrayAwgPage(
             horizontalArrangement = Arrangement.spacedBy(dimens.filterPillGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            XrayFilterPill(if (persian) "همه" else "All", filter == AwgFilter.All, dark, { filterOrdinal = AwgFilter.All.ordinal })
+            XrayFilterPill(stringResource(R.string.xray_all), filter == AwgFilter.All, dark, { filterOrdinal = AwgFilter.All.ordinal })
             XrayFilterPill("WireGuard", filter == AwgFilter.WireGuard, dark, { filterOrdinal = AwgFilter.WireGuard.ordinal })
             XrayFilterPill("AmneziaWG", filter == AwgFilter.AmneziaWG, dark, { filterOrdinal = AwgFilter.AmneziaWG.ordinal })
             if (shown.isNotEmpty()) {
                 XrayFilterPill(
-                    if (persian) "تست پینگ همه" else "Ping all", false, dark,
+                    stringResource(R.string.xray_ping_all), false, dark,
                     { AwgTunnelManager.testAllPing(context, shown.map { it.guid }) },
                 )
             }
@@ -199,11 +199,8 @@ internal fun XrayAwgPage(
             bottom = bottomClearance,
         )
         val emptyText = when {
-            tunnels.isEmpty() -> if (persian)
-                "هنوز تونلی وجود ندارد\nبا + فایل .conf وارد کنید، از کلیپ‌بورد بچسبانید یا QR اسکن کنید"
-            else
-                "No tunnels yet\nTap + to import a .conf file, paste from clipboard, or scan a QR code"
-            else -> if (persian) "تونلی پیدا نشد — فیلتر یا جستجو را عوض کنید" else "No matching tunnels — change the filter or search"
+            tunnels.isEmpty() -> stringResource(R.string.xray_no_tunnels_yet_tap_to)
+            else -> stringResource(R.string.xray_no_matching_tunnels_change_the)
         }
         val layoutStateHolder = rememberSaveableStateHolder()
         layoutStateHolder.SaveableStateProvider(if (useGrid) "awg-grid" else "awg-list") {
@@ -222,12 +219,12 @@ internal fun XrayAwgPage(
                         AwgHero(
                             profile = selected, isUp = selected.guid == activeGuid, busy = busy,
                             stats = if (selected.guid == activeGuid) liveStats else null,
-                            nowMillis = nowMillis, dark = dark, persian = persian, onToggle = toggleSelected,
+                            nowMillis = nowMillis, dark = dark, onToggle = toggleSelected,
                         )
                     }
                 }
                 item(key = "awg-header", span = { GridItemSpan(maxLineSpan) }) {
-                    XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
+                    XrayServersHeader(stringResource(R.string.xray_tunnels), shown.size, dark)
                 }
                 if (shown.isEmpty()) {
                     item(key = "awg-empty", span = { GridItemSpan(maxLineSpan) }) {
@@ -242,7 +239,7 @@ internal fun XrayAwgPage(
                 } else {
                     gridItems(shown, key = { it.guid }, span = { GridItemSpan(1) }, contentType = { "awg-row" }) { profile ->
                         Column(Modifier.animateItem()) {
-                            AwgTunnelListRow(profile, profile.guid == selected?.guid, dark, persian, pingResults[profile.guid], onSelect = { pickedGuid = profile.guid }) { detailGuid = profile.guid }
+                            AwgTunnelListRow(profile, profile.guid == selected?.guid, dark, pingResults[profile.guid], onSelect = { pickedGuid = profile.guid }) { detailGuid = profile.guid }
                         }
                     }
                 }
@@ -262,14 +259,14 @@ internal fun XrayAwgPage(
                             AwgHero(
                                 profile = selected, isUp = selected.guid == activeGuid, busy = busy,
                                 stats = if (selected.guid == activeGuid) liveStats else null,
-                                nowMillis = nowMillis, dark = dark, persian = persian, onToggle = toggleSelected,
+                                nowMillis = nowMillis, dark = dark, onToggle = toggleSelected,
                             )
                         }
                     }
                 }
                 item(key = "awg-header") {
                     Box(Modifier.padding(bottom = dimens.serverRowGap)) {
-                        XrayServersHeader(if (persian) "تونل‌ها" else "Tunnels", shown.size, dark)
+                        XrayServersHeader(stringResource(R.string.xray_tunnels), shown.size, dark)
                     }
                 }
                 if (shown.isEmpty()) {
@@ -285,7 +282,7 @@ internal fun XrayAwgPage(
                 } else {
                     itemsIndexed(shown, key = { _, it -> it.guid }, contentType = { _, _ -> "awg-row" }) { index, profile ->
                         Column(Modifier.animateItem()) {
-                            AwgTunnelListRow(profile, profile.guid == selected?.guid, dark, persian, pingResults[profile.guid], unifiedIndex = index, lastIndex = shown.lastIndex, onSelect = { pickedGuid = profile.guid }) { detailGuid = profile.guid }
+                            AwgTunnelListRow(profile, profile.guid == selected?.guid, dark, pingResults[profile.guid], unifiedIndex = index, lastIndex = shown.lastIndex, onSelect = { pickedGuid = profile.guid }) { detailGuid = profile.guid }
                         }
                     }
                 }
@@ -295,7 +292,7 @@ internal fun XrayAwgPage(
     }
     detailGuid?.let { guid ->
         tunnels.firstOrNull { it.guid == guid }?.let { profile ->
-            AwgTunnelDetailSheet(profile, persian, pingResults[guid], actions) { detailGuid = null }
+            AwgTunnelDetailSheet(profile, pingResults[guid], actions) { detailGuid = null }
         }
     }
 }
@@ -308,7 +305,7 @@ private fun AwgTunnelProfile.displayTitle(): String = when {
 
 /** One tunnel as an [XrayServerRow]: tap selects, the chevron (or long press) opens the details. */
 @Composable
-private fun AwgTunnelListRow(profile: AwgTunnelProfile, isSelected: Boolean, dark: Boolean, persian: Boolean, ping: AwgTunnelManager.AwgPing?, unifiedIndex: Int = -1, lastIndex: Int = -1, onSelect: () -> Unit, onDetail: () -> Unit) {
+private fun AwgTunnelListRow(profile: AwgTunnelProfile, isSelected: Boolean, dark: Boolean, ping: AwgTunnelManager.AwgPing?, unifiedIndex: Int = -1, lastIndex: Int = -1, onSelect: () -> Unit, onDetail: () -> Unit) {
     XrayServerRow(
         remarks = profile.displayTitle(),
         subtitle = profile.displaySubtitle() +
@@ -330,7 +327,7 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, isSelected: Boolean, dar
         isFirstInList = unifiedIndex == 0,
         isLastInList = unifiedIndex >= 0 && unifiedIndex == lastIndex,
         fallbackIconRes = R.drawable.ic_lock_24dp,
-        trailing = { AwgPingIndicator(profile, ping, dark, persian) },
+        trailing = { AwgPingIndicator(profile, ping, dark) },
     )
 }
 
@@ -341,7 +338,6 @@ private fun AwgTunnelListRow(profile: AwgTunnelProfile, isSelected: Boolean, dar
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AwgAddSheet(
-    persian: Boolean,
     maxHeight: Dp,
     actions: AwgTabActions,
     onDismiss: () -> Unit,
@@ -363,13 +359,13 @@ internal fun AwgAddSheet(
                 ) {
                     GlassSheetActionTile(
                         painter = painterResource(R.drawable.ic_lg_folder_open_24dp),
-                        label = if (persian) "وارد کردن از فایل (.conf)" else "Import from file (.conf)",
+                        label = stringResource(R.string.xray_import_from_file_conf),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { onDismiss(); actions.onImportFile() },
                     )
                     GlassSheetActionTile(
                         painter = painterResource(R.drawable.ic_lg_content_paste_24dp),
-                        label = if (persian) "چسباندن از کلیپ‌بورد" else "Paste from clipboard",
+                        label = stringResource(R.string.xray_paste_from_clipboard),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { onDismiss(); actions.onImportClipboard() },
                     )
@@ -378,12 +374,12 @@ internal fun AwgAddSheet(
                 GlassSheetGroup {
                     SheetMenuItem(
                         R.drawable.ic_lg_add_circle_outline_24dp,
-                        if (persian) "تونل جدید" else "New tunnel",
+                        stringResource(R.string.xray_new_tunnel),
                     ) { onDismiss(); actions.onNew() }
                     GlassDivider()
                     SheetMenuItem(
                         R.drawable.ic_lg_qr_code_scanner_24dp,
-                        if (persian) "اسکن کد QR" else "Scan QR code",
+                        stringResource(R.string.xray_scan_qr_code),
                     ) { onDismiss(); actions.onImportQr() }
                 }
             }
@@ -398,17 +394,16 @@ private fun AwgPingIndicator(
     profile: AwgTunnelProfile,
     ping: AwgTunnelManager.AwgPing?,
     dark: Boolean,
-    persian: Boolean,
 ) {
     val pal = glassPalette(dark)
     val millis = ping?.millis ?: profile.lastPingMillis
     when {
         ping?.testing == true -> Text(
-            if (persian) "…" else "…", color = pal.muted, fontSize = 12.sp,
+            "…", color = pal.muted, fontSize = 12.sp,
         )
         millis == null -> Unit
         millis < 0 -> Text(
-            if (persian) "بدون پاسخ" else "no reply", color = pal.danger, fontSize = 11.sp,
+            stringResource(R.string.xray_no_reply), color = pal.danger, fontSize = 11.sp,
         )
         else -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -433,7 +428,7 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "%.2f GB".format(bytes / (1024.0 * 1024 * 1024))
 }
 
-private fun formatDuration(millis: Long, persian: Boolean): String {
+private fun formatDuration(millis: Long): String {
     val totalSec = (millis / 1000).coerceAtLeast(0)
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
@@ -441,14 +436,15 @@ private fun formatDuration(millis: Long, persian: Boolean): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
 }
 
-private fun formatAgo(epochMillis: Long, nowMillis: Long, persian: Boolean): String {
-    if (epochMillis <= 0) return if (persian) "هرگز" else "never"
+@Composable
+private fun formatAgo(epochMillis: Long, nowMillis: Long): String {
+    if (epochMillis <= 0) return stringResource(R.string.xray_never)
     val sec = ((nowMillis - epochMillis) / 1000).coerceAtLeast(0)
     return when {
-        sec < 5 -> if (persian) "همین حالا" else "just now"
-        sec < 60 -> if (persian) "$sec ثانیه پیش" else "${sec}s ago"
-        sec < 3600 -> if (persian) "${sec / 60} دقیقه پیش" else "${sec / 60}m ago"
-        else -> if (persian) "${sec / 3600} ساعت پیش" else "${sec / 3600}h ago"
+        sec < 5 -> stringResource(R.string.xray_just_now)
+        sec < 60 -> stringResource(R.string.xray_seconds_ago, sec.toString())
+        sec < 3600 -> stringResource(R.string.xray_minutes_ago, (sec / 60).toString())
+        else -> stringResource(R.string.xray_hours_ago, (sec / 3600).toString())
     }
 }
 
@@ -461,22 +457,21 @@ private fun AwgHero(
     stats: AwgLiveStats?,
     nowMillis: Long,
     dark: Boolean,
-    persian: Boolean,
     onToggle: () -> Unit,
 ) {
     val pal = glassPalette(dark)
     // Own backdrop: the page's content is itself a glass source (same as the Xray hero).
     val glass = rememberLiquidGlassState()
     val state = when {
-        busy -> if (persian) "لطفاً صبر کنید…" else "Please wait…"
-        isUp -> if (persian) "متصل" else "Connected"
-        else -> if (persian) "متصل نیست" else "Not connected"
+        busy -> stringResource(R.string.xray_please_wait)
+        isUp -> stringResource(R.string.xray_connected)
+        else -> stringResource(R.string.xray_not_connected)
     }
     val button = when {
-        busy && isUp -> if (persian) "در حال قطع…" else "Disconnecting…"
-        busy -> if (persian) "در حال اتصال…" else "Connecting…"
-        isUp -> if (persian) "قطع اتصال" else "Disconnect"
-        else -> if (persian) "اتصال" else "Connect"
+        busy && isUp -> stringResource(R.string.xray_disconnecting)
+        busy -> stringResource(R.string.xray_connecting)
+        isUp -> stringResource(R.string.xray_disconnect)
+        else -> stringResource(R.string.xray_connect)
     }
     Column(
         Modifier.fillMaxWidth()
@@ -488,14 +483,14 @@ private fun AwgHero(
         Text(state, color = pal.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
             profile.displayTitle() + " · " + profile.displaySubtitle() +
-                (profile.lastConnectedTime?.takeIf { isUp }?.let { " · " + formatDuration(nowMillis - it, persian) } ?: ""),
+                (profile.lastConnectedTime?.takeIf { isUp }?.let { " · " + formatDuration(nowMillis - it) } ?: ""),
             color = pal.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth()) {
-            AwgStatCell(if (persian) "دریافت" else "Download", stats?.let { formatBytes(it.rxBytes) } ?: "—", dark, Modifier.weight(1f))
-            AwgStatCell(if (persian) "ارسال" else "Upload", stats?.let { formatBytes(it.txBytes) } ?: "—", dark, Modifier.weight(1f))
-            AwgStatCell(if (persian) "آخرین هندشیک" else "Last handshake", stats?.let { formatAgo(it.latestHandshakeEpochMillis, nowMillis, persian) } ?: "—", dark, Modifier.weight(1f))
+            AwgStatCell(stringResource(R.string.xray_download), stats?.let { formatBytes(it.rxBytes) } ?: "—", dark, Modifier.weight(1f))
+            AwgStatCell(stringResource(R.string.xray_upload), stats?.let { formatBytes(it.txBytes) } ?: "—", dark, Modifier.weight(1f))
+            AwgStatCell(stringResource(R.string.xray_last_handshake), stats?.let { formatAgo(it.latestHandshakeEpochMillis, nowMillis) } ?: "—", dark, Modifier.weight(1f))
         }
         Spacer(Modifier.height(16.dp))
         HeroConnectButton(
@@ -527,7 +522,6 @@ private fun AwgStatCell(label: String, value: String, dark: Boolean, modifier: M
 @Composable
 private fun AwgTunnelDetailSheet(
     profile: AwgTunnelProfile,
-    persian: Boolean,
     ping: AwgTunnelManager.AwgPing?,
     actions: AwgTabActions,
     onDismiss: () -> Unit,
@@ -536,13 +530,13 @@ private fun AwgTunnelDetailSheet(
     DetailsSheet(
         title = profile.displayTitle(),
         rows = listOf(
-            (if (persian) "آدرس" else "Address") to profile.endpoint.ifBlank { "\u2014" },
-            (if (persian) "پورت" else "Port") to
+            (stringResource(R.string.xray_address)) to profile.endpoint.ifBlank { "\u2014" },
+            (stringResource(R.string.xray_port)) to
                 if (profile.endpoint.isBlank()) "\u2014" else profile.endpointPort.toString(),
-            (if (persian) "پروتکل" else "Protocol") to profile.displaySubtitle(),
-            (if (persian) "تأخیر" else "Latency") to when {
+            (stringResource(R.string.xray_protocol)) to profile.displaySubtitle(),
+            (stringResource(R.string.xray_latency)) to when {
                 millis == null -> "\u2014"
-                millis < 0 -> if (persian) "بدون پاسخ" else "No reply"
+                millis < 0 -> stringResource(R.string.xray_no_reply_title)
                 else -> "$millis ms"
             },
         ),

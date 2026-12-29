@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.main
 
+import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
@@ -82,7 +83,6 @@ import com.v2ray.ang.ui.compose.colorFabActive
 import com.v2ray.ang.ui.compose.glassInkSoft
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.ui.compose.glassSurface
-import com.v2ray.ang.ui.compose.isPersianLocale
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableItem
@@ -118,7 +118,6 @@ fun GroupSelectorBar(
     // less vertical space, same contract as the other compact bars.
     compact: Boolean = false
 ) {
-    val persian = isPersianLocale()
     var sheetVisible by remember { mutableStateOf(false) }
     // Same sizing/shape/color pattern as MainTopBar's +/⋮ ModalBottomSheets,
     // so every sheet in the app reaches the bottom of the screen the same way.
@@ -162,13 +161,12 @@ fun GroupSelectorBar(
             GroupSelectorBox(
                 group = selectedGroup,
                 serverFlowProvider = selectedGroup?.let { g -> { mainViewModel.serversForGroup(g.id) } },
-                placeholder = if (persian) "انتخاب سابسکریپشن" else "Select subscription",
+                placeholder = stringResource(R.string.xray_select_subscription),
                 onClick = { sheetVisible = true },
                 compact = true,
                 modifier = Modifier.widthIn(min = 130.dp, max = 220.dp)
             )
             GroupSelectorBarButtons(
-                persian = persian,
                 isTesting = isTesting,
                 onAction = onAction,
                 showLabel = true
@@ -189,13 +187,12 @@ fun GroupSelectorBar(
             GroupSelectorBox(
                 group = selectedGroup,
                 serverFlowProvider = selectedGroup?.let { g -> { mainViewModel.serversForGroup(g.id) } },
-                placeholder = if (persian) "انتخاب سابسکریپشن" else "Select subscription",
+                placeholder = stringResource(R.string.xray_select_subscription),
                 onClick = { sheetVisible = true },
                 compact = false,
                 modifier = Modifier.weight(1f)
             )
             GroupSelectorBarButtons(
-                persian = persian,
                 isTesting = isTesting,
                 onAction = onAction,
                 showLabel = false
@@ -206,7 +203,6 @@ fun GroupSelectorBar(
         GroupSelectorSheet(
             groups = groups,
             selectedGroupId = selectedGroup?.id,
-            persian = persian,
             maxListHeight = maxSheetHeight,
             sheetShape = sheetShape,
             sheetContainerColor = sheetContainerColor,
@@ -233,7 +229,6 @@ fun GroupSelectorBar(
 internal fun GroupSelectorSheet(
     groups: List<GroupMapItem>,
     selectedGroupId: String?,
-    persian: Boolean,
     maxListHeight: androidx.compose.ui.unit.Dp,
     sheetShape: androidx.compose.ui.graphics.Shape,
     sheetContainerColor: Color,
@@ -254,7 +249,6 @@ internal fun GroupSelectorSheet(
         GroupSelectorSheetContent(
             groups = groups,
             selectedGroupId = selectedGroupId,
-            persian = persian,
             maxHeight = maxListHeight,
             serverFlowFor = serverFlowFor,
             subscriptionInfoByGroup = subscriptionInfoByGroup,
@@ -276,7 +270,6 @@ internal fun GroupSelectorSheet(
 private fun GroupSelectorSheetContent(
     groups: List<GroupMapItem>,
     selectedGroupId: String?,
-    persian: Boolean,
     maxHeight: androidx.compose.ui.unit.Dp,
     serverFlowFor: (String) -> StateFlow<List<ServersCache>>,
     subscriptionInfoByGroup: Map<String, SubscriptionInfoUi>,
@@ -300,7 +293,7 @@ private fun GroupSelectorSheetContent(
     val pal = currentGlassPalette()
 
     Column(Modifier.padding(horizontal = 16.dp)) {
-        GlassSheetTitle(text = if (persian) "انتخاب سابسکریپشن" else "Select subscription")
+        GlassSheetTitle(text = stringResource(R.string.xray_select_subscription))
         SheetScrollFadeBox(listState) {
         // Grouped card (24 dp radius, card fill + ink overlay + hairline, like
         // GlassSheetGroup) of chip rows split by hairline dividers.
@@ -374,8 +367,7 @@ private fun GroupSelectorSheetContent(
         }
         if (canReorder) {
             Text(
-                text = if (persian) "برای جابه‌جایی، روی یک سابسکریپشن نگه دارید و بکشید"
-                else "Long-press a subscription and drag to reorder",
+                text = stringResource(R.string.xray_long_press_a_subscription_and),
                 color = pal.muted,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp)
@@ -389,22 +381,21 @@ private fun GroupSelectorSheetContent(
  * weight-based (normal portrait) layouts of [GroupSelectorBar]. */
 @Composable
 private fun GroupSelectorBarButtons(
-    persian: Boolean,
     isTesting: Boolean,
     onAction: (MainAction) -> Unit,
     showLabel: Boolean
 ) {
     CircleActionButton(
         icon = painterResource(R.drawable.ic_lg_sort_standard_24dp),
-        label = if (persian) "مرتب‌سازی" else "Sort",
-        contentDescription = if (persian) "مرتب‌سازی" else "Sort",
+        label = stringResource(R.string.xray_sort),
+        contentDescription = stringResource(R.string.xray_sort),
         onClick = { onAction(MainAction.SortByTestResults) },
         showLabel = showLabel
     )
     CircleActionButton(
         icon = painterResource(R.drawable.ic_lg_speed_24dp),
-        label = if (isTesting) (if (persian) "توقف" else "Stop") else (if (persian) "پینگ" else "Ping"),
-        contentDescription = if (isTesting) (if (persian) "توقف تست" else "Stop test") else (if (persian) "پینگ" else "Ping"),
+        label = if (isTesting) (stringResource(R.string.xray_stop)) else (stringResource(R.string.xray_ping)),
+        contentDescription = if (isTesting) (stringResource(R.string.xray_stop_test)) else (stringResource(R.string.xray_ping)),
         onClick = { onAction(if (isTesting) MainAction.CancelTesting else MainAction.TestRealAllServers) },
         isSpinning = isTesting,
         showStop = isTesting,
@@ -412,8 +403,8 @@ private fun GroupSelectorBarButtons(
     )
     CircleActionButton(
         icon = painterResource(R.drawable.ic_lg_sync_standard_24dp),
-        label = if (persian) "به‌روزرسانی" else "Update",
-        contentDescription = if (persian) "به‌روزرسانی" else "Update",
+        label = stringResource(R.string.xray_update),
+        contentDescription = stringResource(R.string.xray_update),
         onClick = { onAction(MainAction.UpdateSubscriptions) },
         showLabel = showLabel
     )
@@ -586,7 +577,6 @@ private fun GroupSelectorSheetRow(
  */
 @Composable
 private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
     val hasUpload = info.uploadBytes >= 0L
     val hasDownload = info.downloadBytes >= 0L
@@ -627,7 +617,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "${usedBytes.toTrafficString()} / ${info.totalBytes.toTrafficString()} " +
-                    "\u2022 ${formatPercent(usedPercent)}% " + (if (persian) "مصرف‌شده" else "Used"),
+                    "\u2022 ${formatPercent(usedPercent)}% " + (stringResource(R.string.xray_used)),
                 color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,
@@ -638,7 +628,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
             // Provider only tells us usage, not a cap -- show what's real,
             // don't invent a percentage or a fake total.
             Text(
-                text = (if (persian) "مصرف: " else "Used: ") + usedBytes.toTrafficString(),
+                text = (stringResource(R.string.xray_used_label)) + usedBytes.toTrafficString(),
                 color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,
@@ -652,7 +642,7 @@ private fun SubscriptionQuotaRow(info: SubscriptionInfoUi) {
                 SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(info.expireEpochSeconds * 1000L))
             }
             Text(
-                text = (if (persian) "انقضا: " else "Expires: ") + expiryText,
+                text = (stringResource(R.string.xray_expires_2)) + expiryText,
                 color = pal.muted,
                 fontSize = labelFontSize,
                 maxLines = 1,

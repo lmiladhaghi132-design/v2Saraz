@@ -47,7 +47,6 @@ import com.v2ray.ang.ui.compose.GlassMenuRow
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.currentGlassPalette
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,7 +120,6 @@ fun RoutingEditScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val persian = isPersianLocale()
     val pal = currentGlassPalette()
 
     var remarks by rememberSaveable { mutableStateOf(initial?.remarks ?: "") }
@@ -222,7 +220,7 @@ fun RoutingEditScreen(
         ) {
             // ---- Identity ----------------------------------------------------
             GlassSectionLabel(
-                text = if (persian) "\u0645\u0634\u062E\u0635\u0627\u062A \u0642\u0627\u0646\u0648\u0646" else "Rule"
+                text = stringResource(R.string.ui_rule)
             )
             FormTextField(
                 label = stringResource(R.string.sub_setting_remarks),
@@ -237,7 +235,7 @@ fun RoutingEditScreen(
 
             // ---- What the rule matches on -----------------------------------
             GlassSectionLabel(
-                text = if (persian) "\u0634\u0631\u0637 \u062A\u0637\u0628\u06CC\u0642" else "Match"
+                text = stringResource(R.string.ui_match)
             )
             FormTextField(
                 label = stringResource(R.string.routing_settings_domain),
@@ -301,7 +299,7 @@ fun RoutingEditScreen(
 
             // ---- Where matching traffic goes --------------------------------
             GlassSectionLabel(
-                text = if (persian) "\u0645\u0642\u0635\u062F \u062E\u0631\u0648\u062C\u06CC" else "Outbound"
+                text = stringResource(R.string.ui_outbound)
             )
             FormDropdownField(
                 label = stringResource(R.string.routing_settings_outbound_tag),

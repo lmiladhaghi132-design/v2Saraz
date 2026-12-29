@@ -70,7 +70,6 @@ import com.v2ray.ang.ui.compose.GlassCard
 import com.v2ray.ang.ui.compose.GlassIconButton
 import com.v2ray.ang.ui.compose.GlassSectionLabel
 import com.v2ray.ang.ui.compose.horizontalScrollbar
-import com.v2ray.ang.ui.compose.isPersianLocale
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTextMagnifier
 import com.v2ray.ang.util.LogUtil
@@ -318,7 +317,6 @@ fun ServerCustomConfigScreen(
         }
     }
 
-    val persian = isPersianLocale()
 
     Scaffold(
         containerColor = pal.background,
@@ -359,7 +357,7 @@ fun ServerCustomConfigScreen(
                 .imePadding()
         ) {
             GlassSectionLabel(
-                text = if (persian) "\u0645\u0634\u062E\u0635\u0627\u062A" else "Profile"
+                text = stringResource(R.string.ui_profile)
             )
             FormTextField(
                 label = stringResource(R.string.server_lab_remarks),
@@ -368,7 +366,7 @@ fun ServerCustomConfigScreen(
             )
 
             GlassSectionLabel(
-                text = if (persian) "\u06A9\u0627\u0646\u0641\u06CC\u06AF JSON" else "JSON config"
+                text = stringResource(R.string.ui_json_config)
             )
             GlassTextMagnifier(Modifier.weight(1f).fillMaxWidth()) {
                 GlassCard(
