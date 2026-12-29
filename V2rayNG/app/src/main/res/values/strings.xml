@@ -545,7 +545,6 @@
     <string name="hero_connect">Connect</string>
     <string name="hero_disconnect">Disconnect</string>
     <string name="hero_cancel_connect">Cancel</string>
-    <string name="scroll_to_top">Scroll to top</string>
     <string name="hero_retry">Retry</string>
     <string name="xray_current_sub">Current Sub:</string>
     <string name="hero_ready">Ready to connect</string>

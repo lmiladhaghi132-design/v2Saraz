@@ -9,7 +9,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import com.v2ray.ang.ui.glass.rememberReducedMotion
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -69,6 +70,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -145,6 +148,8 @@ private sealed interface SectionItem {
         val expanded: Boolean,
         val serverCount: Int,
         val hasRows: Boolean,
+        /** Gap above this card (every card but the first visible one). */
+        val topGap: Boolean,
     ) : SectionItem {
         override val itemKey: String = "group-header-${group.id}"
     }
@@ -251,8 +256,11 @@ internal fun XraySectionedServerPage(
 
     val anyExpanded = shownGroups.any { isExpanded(it) }
 
-    // Group open / close: the rows' real layout height is animated, so headers and rows can
-    // never overlap. Null = nothing animating.
+    // Group open / close: one curtain edge travels over the group. The animated height is
+    // read in the COMPOSITION phase (not layout): a layout-phase size change does not make
+    // LazyColumn re-place the following items in the same frame, which is exactly how the
+    // next card used to slide over still-visible rows and leave dead space behind.
+    // Null = nothing animating.
     val reducedMotion = rememberReducedMotion()
     var groupAnim by remember { mutableStateOf<GroupAnim?>(null) }
     val activeAnim = groupAnim?.takeIf { !searching }
@@ -264,12 +272,57 @@ internal fun XraySectionedServerPage(
         )
         groupAnim = null
     }
-    // [index] is the row's position inside its group.
-    fun revealFor(groupId: String, index: Int): Modifier =
-        if (activeAnim != null && activeAnim.groupId == groupId) {
-            Modifier.groupReveal(activeAnim, activeAnim.lineOf(index))
-        } else {
-            Modifier
+    // Natural height of every row ever composed, keyed "groupId/guid". The curtain maths
+    // uses a fixed snapshot of these taken at tap time; heights discovered mid-animation
+    // (rows scrolling into view as space frees up) must not move the edge.
+    val rowHeightsPx = remember { mutableStateMapOf<String, Int>() }
+    val pageDensity = LocalDensity.current
+    // [index] is the row's position inside its group. Called from the item's composition,
+    // so reading progress here recomposes just that item every frame and LazyColumn
+    // re-measures and re-places everything below it in the same frame: no overlap,
+    // no dead space. Content keeps its natural height and is clipped at the edge.
+    //
+    // The clip must be a LAYER clip, not clipToBounds() alone: clipToBounds is a
+    // draw-phase clip, and the row subtree contains its own graphicsLayers (swipe
+    // tray, press scale, ReorderableItem's drag/placement layer), which escape a
+    // draw clip on Android. Every row below the curtain edge then still painted at
+    // full height from the same zero-height offset, and the last composed one showed
+    // up as a single stray row detached above the next group's header. A
+    // graphicsLayer with clip = true clips the whole subtree, layers included, to
+    // the animated bounds; rows at height 0 are not composed at all (see
+    // curtainHidden), so nothing below the edge can paint, be tapped, or be read
+    // by accessibility while the curtain is moving.
+    fun curtainHeightPx(groupId: String, index: Int): Int? {
+        val anim = activeAnim?.takeIf { it.groupId == groupId } ?: return null
+        return anim.heightFor(index, anim.progress.value)
+    }
+
+    /** True while the curtain edge has not reached this row yet / has passed it. */
+    fun curtainHidden(groupId: String, index: Int): Boolean =
+        curtainHeightPx(groupId, index) == 0
+
+    fun revealFor(groupId: String, index: Int): Modifier {
+        val anim = activeAnim?.takeIf { it.groupId == groupId } ?: return Modifier
+        val heightPx = anim.heightFor(index, anim.progress.value)
+        return Modifier
+            .height(with(pageDensity) { heightPx.toDp() })
+            .graphicsLayer {
+                clip = true
+                shape = RectangleShape
+                alpha = if (heightPx <= 0) 0f else 1f
+            }
+            .clipToBounds()
+            // Content is measured at its natural height (bounded, so fillMaxHeight
+            // inside the row stays safe) and clipped by the animated outer height.
+            .requiredHeight(with(pageDensity) { anim.lineHeightFor(index).toDp() })
+    }
+    fun recordRowHeight(groupId: String, guid: String): Modifier =
+        Modifier.onSizeChanged { size ->
+            // Never record a clipped mid-animation height as the natural one.
+            if (groupAnim?.groupId != groupId && size.height > 0) {
+                val key = "$groupId/$guid"
+                if (rowHeightsPx[key] != size.height) rowHeightsPx[key] = size.height
+            }
         }
 
     // Only one row may keep its swipe actions open. Null = none (also set when the list scrolls).
@@ -281,6 +334,7 @@ internal fun XraySectionedServerPage(
         // Always present in this path: the row reserves its height in every state,
         // so opening a group never shifts the cards below it.
         if (includeHeroInList) add(SectionItem.HideEverything)
+        var firstCard = true
         shownGroups.forEach { group ->
             val servers = serversByGroup[group.id].orEmpty()
             if (searching && servers.isEmpty()) return@forEach
@@ -289,12 +343,20 @@ internal fun XraySectionedServerPage(
             val animating = activeAnim?.groupId == group.id
             val closing = animating && activeAnim?.opening == false
             val showRows = expanded || closing
-            add(SectionItem.Header(group, expanded, count, hasRows = showRows && servers.isNotEmpty()))
+            add(
+                SectionItem.Header(
+                    group, expanded, count,
+                    hasRows = showRows && servers.isNotEmpty(),
+                    topGap = !firstCard,
+                ),
+            )
+            firstCard = false
             if (showRows) {
-                // While animating only a screenful is composed; the rest joins when it ends.
-                val rows = if (animating) servers.take(GROUP_ANIM_ROWS) else servers
-                rows.forEachIndexed { index, server ->
-                    add(SectionItem.ServerRow(group, server, index, isLastInGroup = index == rows.lastIndex))
+                // Every row stays an item for the whole animation (LazyColumn only
+                // composes the visible ones). Capping the rows used to delete the tail
+                // of a tall group instantly at tap time and shift the scroll anchor.
+                servers.forEachIndexed { index, server ->
+                    add(SectionItem.ServerRow(group, server, index, isLastInGroup = index == servers.lastIndex))
                 }
             }
         }
@@ -545,6 +607,12 @@ internal fun XraySectionedServerPage(
                 groupAnim = if (reducedMotion || servers.isEmpty()) {
                     null
                 } else {
+                    // Fixed height snapshot for the whole run: recorded natural heights
+                    // where known, one uniform estimate for rows never composed yet.
+                    val known = servers.mapNotNull { rowHeightsPx["${group.id}/${it.guid}"] }
+                    val estimate = known.sorted().getOrNull(known.size / 2)
+                        ?: rowHeightsPx.values.sorted().let { it.getOrNull(it.size / 2) }
+                        ?: with(pageDensity) { 57.dp.roundToPx() }
                     GroupAnim(
                         groupId = group.id,
                         opening = opening,
@@ -552,7 +620,9 @@ internal fun XraySectionedServerPage(
                         curtainPx = curtainPx.coerceAtLeast(1),
                         columns = if (useGrid) 2 else 1,
                         autoCount = servers.count { AutoGroupManager.isAutoManaged(it.profile) },
-                        shownRows = minOf(servers.size, GROUP_ANIM_ROWS),
+                        rowHeights = IntArray(servers.size) { i ->
+                            rowHeightsPx["${group.id}/${servers[i].guid}"] ?: estimate
+                        },
                     )
                 }
                 expandedByGroup[group.id] = opening
@@ -666,11 +736,14 @@ internal fun XraySectionedServerPage(
                     }
                     is SectionItem.HideEverything -> HideEverythingRow()
                     is SectionItem.Header -> Box(
-                        Modifier.padding(bottom = if (item.hasRows) 0.dp else GroupCardGap),
+                        // The inter-card gap sits ABOVE each card: it then travels with
+                        // the following card during a close instead of popping in below
+                        // the header on the frame the rows are finally removed.
+                        Modifier.padding(top = if (item.topGap) GroupCardGap else 0.dp),
                     ) { HeaderFor(item, container = true) }
                     is SectionItem.ServerRow -> {
                         val rowModifier = revealFor(item.group.id, item.indexInGroup)
-                            .padding(bottom = if (item.isLastInGroup) GroupCardGap else 0.dp)
+                            .then(recordRowHeight(item.group.id, item.server.guid))
                         val moveModifier = if (reordering) Modifier.animateItem(
                             fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
                         ) else Modifier
@@ -683,12 +756,18 @@ internal fun XraySectionedServerPage(
                                 animateItemModifier = moveModifier,
                             ) { dragging ->
                                 ReorderableListItem(scope = this, isDragging = dragging) {
-                                    ServerRowFor(item, compactCell = compactRows, unified = true)
+                                    // Below the curtain edge: compose nothing, so the
+                                    // row cannot paint outside the card at all.
+                                    if (!curtainHidden(item.group.id, item.indexInGroup)) {
+                                        ServerRowFor(item, compactCell = compactRows, unified = true)
+                                    }
                                 }
                             }
                         } else {
                             Column(moveModifier.then(rowModifier)) {
-                                ServerRowFor(item, compactCell = compactRows, unified = true)
+                                if (!curtainHidden(item.group.id, item.indexInGroup)) {
+                                    ServerRowFor(item, compactCell = compactRows, unified = true)
+                                }
                             }
                         }
                     }
@@ -791,7 +870,8 @@ internal fun XraySectionedServerPage(
                         is SectionItem.ServerRow -> {
                             val auto = AutoGroupManager.isAutoManaged(item.server.profile)
                             val compact = !auto && !isLandscape
-                            val rowModifier = revealFor(item.group.id, item.indexInGroup).padding(bottom = dimens.listGap)
+                            val rowModifier = revealFor(item.group.id, item.indexInGroup)
+                                .then(recordRowHeight(item.group.id, item.server.guid))
                             val moveModifier = if (reordering) Modifier.animateItem(
                                 fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
                             ) else Modifier
@@ -804,11 +884,21 @@ internal fun XraySectionedServerPage(
                                     animateItemModifier = moveModifier,
                                 ) { dragging ->
                                     ReorderableGridItem(scope = this, isDragging = dragging) {
-                                        ServerRowFor(item, compactCell = compact, unified = false)
+                                        if (!curtainHidden(item.group.id, item.indexInGroup)) {
+                                            Box(Modifier.padding(bottom = dimens.listGap)) {
+                                                ServerRowFor(item, compactCell = compact, unified = false)
+                                            }
+                                        }
                                     }
                                 }
                             } else {
-                                Box(moveModifier.then(rowModifier)) { ServerRowFor(item, compactCell = compact, unified = false) }
+                                Box(moveModifier.then(rowModifier)) {
+                                    if (!curtainHidden(item.group.id, item.indexInGroup)) {
+                                        Box(Modifier.padding(bottom = dimens.listGap)) {
+                                            ServerRowFor(item, compactCell = compact, unified = false)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -829,7 +919,6 @@ internal fun XraySectionedServerPage(
 }
 
 private const val GROUP_ANIM_MS = 280
-private const val GROUP_ANIM_ROWS = 24
 private const val ROW_MOVE_WINDOW_MS = 450
 
 private val rowMoveSpec = spring(
@@ -837,52 +926,60 @@ private val rowMoveSpec = spring(
     visibilityThreshold = IntOffset.VisibilityThreshold,
 )
 
-/** One running open / close. A new instance per tap restarts the effect that drives it. */
+/**
+ * One running open / close. A new instance per tap restarts the effect that drives it.
+ * [rowHeights] is a fixed snapshot taken at tap time, so the curtain edge is a pure
+ * function of progress: rows above the edge are full height, the row on the edge is
+ * clipped, rows below take no space, and the following card moves in the same frame.
+ */
 private class GroupAnim(
     val groupId: String,
     val opening: Boolean,
     val progress: Animatable<Float, AnimationVector1D>,
-    val curtainPx: Int,
+    curtainPx: Int,
     private val columns: Int,
     private val autoCount: Int,
-    shownRows: Int,
+    rowHeights: IntArray,
 ) {
     /** Visual line of a row: Auto rows span the whole width, the rest share lines in a grid. */
-    fun lineOf(index: Int): Int =
+    private fun lineOf(index: Int): Int =
         if (index < autoCount) index else autoCount + (index - autoCount) / columns
 
-    /** Natural height of each line, filled in while the rows are measured (top to bottom). */
-    val lineHeights = IntArray(lineOf(shownRows - 1) + 1)
-}
-
-/**
- * The whole group behaves like one curtain: rows above its edge are full height, the row on
- * the edge is clipped, rows below take no space. Rows are never squeezed individually.
- */
-private fun Modifier.groupReveal(anim: GroupAnim, line: Int): Modifier =
-    this
-        .clipToBounds()
-        .layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints)
-            val heights = anim.lineHeights
-            var height = placeable.height
-            if (line < heights.size) {
-                heights[line] = placeable.height
-                var above = 0
-                var total = 0
-                var allKnown = true
-                for (i in heights.indices) {
-                    if (i < line) above += heights[i]
-                    total += heights[i]
-                    if (heights[i] == 0) allKnown = false
-                }
-                // A short group stops at its own height, so there is no dead time.
-                val travel = if (allKnown) minOf(total, anim.curtainPx) else anim.curtainPx
-                val edge = travel * anim.progress.value.coerceIn(0f, 1f)
-                height = (edge - above).roundToInt().coerceIn(0, placeable.height)
+    /** Natural height of each visual line (a grid line is as tall as its tallest row). */
+    private val lineHeights: IntArray = run {
+        val lines = if (rowHeights.isEmpty()) 0 else lineOf(rowHeights.lastIndex) + 1
+        IntArray(lines).also { heights ->
+            rowHeights.forEachIndexed { index, height ->
+                val line = lineOf(index)
+                if (height > heights[line]) heights[line] = height
             }
-            layout(placeable.width, height) { placeable.place(0, 0) }
         }
+    }
+
+    /** Height of all lines above each line. */
+    private val aboveLine: IntArray = IntArray(lineHeights.size).also { above ->
+        var sum = 0
+        for (i in lineHeights.indices) {
+            above[i] = sum
+            sum += lineHeights[i]
+        }
+    }
+
+    // A short group stops at its own height, so there is no dead time; a tall one only
+    // travels to the bottom of the list, everything below stays clipped away.
+    private val travel: Int = minOf(aboveLine.lastOrNull()?.plus(lineHeights.last()) ?: 0, curtainPx)
+
+    /** Natural height of the visual line the row at [index] sits on. */
+    fun lineHeightFor(index: Int): Int = lineHeights.getOrElse(lineOf(index)) { 0 }
+
+    /** Animated layout height of the row at [index] for curtain [progress] in 0..1. */
+    fun heightFor(index: Int, progress: Float): Int {
+        val line = lineOf(index)
+        if (line !in lineHeights.indices) return 0
+        val edge = travel * progress.coerceIn(0f, 1f)
+        return (edge - aboveLine[line]).roundToInt().coerceIn(0, lineHeights[line])
+    }
+}
 
 /** Host part of a subscription URL for the header line ("panel.example.com"). */
 private fun subscriptionDomain(url: String?): String? {

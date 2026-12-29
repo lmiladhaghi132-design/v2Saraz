@@ -16,7 +16,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -36,7 +35,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -56,7 +54,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -104,7 +101,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.awg.AwgTabActions
 import com.v2ray.ang.ui.compose.LocalDarkTheme
 import com.v2ray.ang.ui.compose.QRCodeDialog
@@ -116,7 +112,6 @@ import com.v2ray.ang.ui.glass.glassNavRailReservedStart
 import com.v2ray.ang.ui.glass.GlassTokens
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.glassPalette
-import com.v2ray.ang.ui.glass.PrismalCircleButtonBase
 import com.v2ray.ang.ui.glass.isPrismalGlassSupported
 import com.v2ray.ang.ui.glass.liquidGlassSource
 import com.v2ray.ang.ui.glass.rememberLiquidGlassState
@@ -136,7 +131,6 @@ import com.v2ray.ang.ui.settings.SettingsScreen
 import com.v2ray.ang.ui.settings.SettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -773,15 +767,21 @@ fun XrayScreen(
                                     onHeroOffScreen = { off -> heroOffScreen = off },
                                     onListScrolled = { scrolled -> listScrolled = scrolled },
                                     // Bottom padding = bar height + margins (+ inset): rows scroll UNDER the glass bar.
-                                    // The floating-button reserve is CONSTANT (not toggled by scroll state):
-                                    // toggling it changed the list's total height mid-scroll, which made
-                                    // the Servers page jump on the first scroll down after scroll-to-top.
+                                    // The extra 68.dp reserve is ONLY for the floating mini Connect, which
+                                    // exists solely in Compact/Landscape single-pane. In Normal (fixed hero)
+                                    // and two-pane there is no floating button anymore (scroll-to-top was
+                                    // removed), so reserving it left dead scrollable space at the bottom:
+                                    // the spring settled with the first group header scrolled away and a
+                                    // blank gap under the last card. It stays CONSTANT per layout mode
+                                    // (never toggled by scroll state, which jumped the page mid-scroll).
                                     contentPadding = PaddingValues(
                                         start = dimens.contentHorizontalPadding,
                                         end = dimens.contentHorizontalPadding,
                                         top = 2.dp,
                                         bottom = barClearance +
-                                            if (xrayUsesTwoPane(layoutMode, windowWidthDp.value)) 0.dp else 68.dp,
+                                            if (layoutMode == XrayLayoutMode.Normal ||
+                                                xrayUsesTwoPane(layoutMode, windowWidthDp.value)
+                                            ) 0.dp else 68.dp,
                                     ),
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -932,30 +932,13 @@ fun XrayScreen(
                 showMore = false, showAdd = false, loading = settingsLoading,
             )
         }
-        // Floating buttons above the bottom nav at the end side (right in LTR, left in RTL).
-        // Normal layout: the hero (orb + status + connect) is FIXED above the list, so a floating
-        // Connect would only duplicate it -- only scroll-to-top appears, once the list is scrolled
-        // away from the top. Compact/Landscape single-pane still scrolls the hero away, so there
-        // the mini Connect bar joins scroll-to-top once the hero is off-screen.
-        // Sheets are separate windows and always cover both.
+        // Floating mini Connect above the bottom nav at the end side (right in LTR, left in RTL).
+        // Only where the hero can scroll away (Compact/Landscape single-pane); in Normal the
+        // fixed hero is the connect button. Sheets are separate windows and always cover it.
         val miniBarVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
             groups.isNotEmpty() && heroOffScreen
-        val scrollTopVisible = shownTab == XrayTab.Xray && tabs.current == XrayTab.Xray &&
-            groups.isNotEmpty() && currentGroup != null &&
-            (miniBarVisible || listScrolled)
-        // Scroll-to-top job: cancelled the moment the user drags the list, so a
-        // still-running animateScrollToItem never fights the finger and jumps.
-        var scrollTopJob by remember { mutableStateOf<Job?>(null) }
-        LaunchedEffect(currentGroup?.id, effectiveDoubleColumn) {
-            val groupId = currentGroup?.id ?: return@LaunchedEffect
-            val interactions = if (effectiveDoubleColumn) lazyGridStates[SECTIONED_LIST_KEY]?.interactionSource
-                else lazyListStates[SECTIONED_LIST_KEY]?.interactionSource
-            interactions?.interactions?.collect { interaction ->
-                if (interaction is DragInteraction.Start) scrollTopJob?.cancel()
-            }
-        }
         AnimatedVisibility(
-            visible = scrollTopVisible,
+            visible = miniBarVisible,
             enter = if (reducedMotion) fadeIn(tween(120)) else slideInVertically(tween(240, easing = LinearOutSlowInEasing)) { it } + fadeIn(tween(240)),
             exit = if (reducedMotion) fadeOut(tween(120)) else slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it } + fadeOut(tween(200)),
             // Mirror the bottom nav container exactly (same side margin + max width,
@@ -986,93 +969,10 @@ fun XrayScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Scroll-to-top: shows once the list is scrolled away from the top (and with the
-                // mini Connect bar in Compact/Landscape), hides again at the top. Same Prismal glass circle
-                // as the header buttons (backdrop blur/refraction, no shadow); flat solid
-                // card + hairline fallback on API 24 / reduce effects. Reduced motion
-                // jumps instead of animating.
-                val scrollToTop: () -> Unit = {
-                    val groupId = currentGroup?.id
-                    if (groupId != null) {
-                        scrollTopJob?.cancel()
-                        scrollTopJob = scope.launch {
-                        // Never animateScrollToItem: it ESTIMATES distance from
-                        // average item size, so it can overshoot and the page jumps /
-                        // rows overlap (the old hero-in-list layout made this much worse).
-                        // Top item partly visible: exact-pixel animateScrollBy. Far away:
-                        // instant scrollToItem(0) -- no estimation, no jump, and the
-                        // floating buttons hide via the scrolled/hero-off state.
-                        // Item 0 is the group header (Normal/two-pane, hero fixed outside
-                        // the list) or the hero itself (Compact/Landscape single-pane).
-                        if (effectiveDoubleColumn) {
-                            val state = lazyGridStates[SECTIONED_LIST_KEY] ?: return@launch
-                            val topItem = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
-                            when {
-                                reducedMotion -> state.scrollToItem(0)
-                                topItem != null -> state.animateScrollBy(
-                                    (topItem.offset.y - state.layoutInfo.viewportStartOffset).toFloat(),
-                                    tween(320, easing = LinearOutSlowInEasing),
-                                )
-                                else -> state.scrollToItem(0)
-                            }
-                        } else {
-                            val state = lazyListStates[SECTIONED_LIST_KEY] ?: return@launch
-                            val topItem = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }
-                            when {
-                                reducedMotion -> state.scrollToItem(0)
-                                topItem != null -> state.animateScrollBy(
-                                    (topItem.offset - state.layoutInfo.viewportStartOffset).toFloat(),
-                                    tween(320, easing = LinearOutSlowInEasing),
-                                )
-                                else -> state.scrollToItem(0)
-                            }
-                        }
-                        }
-                    }
-                }
-                if (isPrismalGlassSupported()) {
-                    PrismalCircleButtonBase(
-                        onClick = scrollToTop,
-                        glass = glass,
-                        size = 52.dp,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_upward_24dp),
-                            contentDescription = stringResource(R.string.scroll_to_top),
-                            tint = pal.ink,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                } else {
-                    Box(
-                        Modifier.size(52.dp)
-                            .background(pal.card, CircleShape)
-                            .border(1.dp, pal.hairline, CircleShape)
-                            .glassClickable(CircleShape, dark, onClick = scrollToTop),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_arrow_upward_24dp),
-                            contentDescription = stringResource(R.string.scroll_to_top),
-                            tint = pal.ink,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
-                // Mini Connect only where the hero can actually scroll away
-                // (Compact/Landscape single-pane); in Normal the fixed hero is the connect button.
-                AnimatedVisibility(
-                    visible = miniBarVisible,
-                    enter = if (reducedMotion) fadeIn(tween(120))
-                    else scaleIn(tween(220, easing = LinearOutSlowInEasing), initialScale = 0.85f) + fadeIn(tween(220)),
-                    exit = if (reducedMotion) fadeOut(tween(120))
-                    else scaleOut(tween(160, easing = FastOutLinearInEasing), targetScale = 0.85f) + fadeOut(tween(160)),
-                ) {
-                    XrayMiniConnectBar(
-                        hero = heroState, mainViewModel = mainViewModel,
-                        glass = glass, tier = tier, dark = dark,
-                    )
-                }
+                XrayMiniConnectBar(
+                    hero = heroState, mainViewModel = mainViewModel,
+                    glass = glass, tier = tier, dark = dark,
+                )
             }
         }
         // Navigation: LATER sibling of the liquidGlassSource box (documented rule), same onSelect for both.
