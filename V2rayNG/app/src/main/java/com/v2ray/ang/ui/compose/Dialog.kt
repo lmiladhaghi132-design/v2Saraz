@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -21,19 +23,19 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -65,48 +67,122 @@ import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.glass.glassClickable
 import com.v2ray.ang.ui.glass.glassPalette
 
-/** Shared dialog title: 17sp Bold ink. */
+/**
+ * Every former center dialog now opens as the same glass bottom sheet as the
+ * rename-subscription sheet: GlassSheet host (glass panel, handle, scrim,
+ * drag/back/scrim dismiss, IME-docked above the keyboard), 17sp title,
+ * content, then glass pill actions. RTL/LTR follow the layout direction.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GlassDialogTitle(text: String) {
-    Text(
-        text = text,
-        color = currentGlassPalette().ink,
-        fontSize = 17.sp,
-        fontWeight = FontWeight.Bold
-    )
+fun GlassDialogSheet(
+    title: String? = null,
+    onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable () -> Unit
+) {
+    val density = LocalDensity.current
+    val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
+    val available = (windowHeightDp - insets.calculateTopPadding() - insets.calculateBottomPadding() - 20.dp)
+        .coerceAtLeast(0.dp)
+    GlassSheet(
+        onDismissRequest = onDismiss,
+        shape = GlassSheetShape,
+        containerColor = glassSheetContainerColor(),
+        tonalElevation = 0.dp,
+        dragHandle = { GlassSheetHandle() }
+    ) {
+        // Scrolls when the keyboard / a long message leaves too little height.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = available * SHEET_MAX_HEIGHT_FRACTION)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            title?.let {
+                Text(
+                    text = it,
+                    color = currentGlassPalette().ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+            content()
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) { actions() }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
 }
 
 /**
- * Shared dialog action: accent for the primary button, muted for dismiss, danger ONLY for a destructive
- * confirm. (Accent text uses `navSelected`: the accent itself on dark, a darker green on light so it keeps 4.5:1.)
+ * Glass pill action matching the sheet UI: green glass for the primary
+ * action, neutral glass for cancel/dismiss, red glass only when destructive.
  */
 @Composable
-private fun GlassDialogAction(
+fun GlassDialogAction(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     accent: Boolean = true,
     destructive: Boolean = false,
+    enabled: Boolean = true,
     leading: @Composable (() -> Unit)? = null
 ) {
     val pal = currentGlassPalette()
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(8.dp))
+    val dark = LocalDarkTheme.current
+    val shape = RoundedCornerShape(16.dp)
+    val tint = when {
+        destructive -> pal.danger
+        accent -> pal.accent
+        else -> pal.ink
+    }
+    val fillAlpha = when {
+        !enabled -> 0.04f
+        destructive || accent -> if (dark) 0.20f else 0.14f
+        else -> if (dark) 0.10f else 0.06f
+    }
+    val borderColor = when {
+        destructive || accent -> tint.copy(alpha = if (enabled) 0.45f else 0.18f)
+        else -> pal.hairline
+    }
+    val textColor = when {
+        !enabled -> pal.muted.copy(alpha = 0.4f)
+        destructive -> pal.danger
+        accent -> pal.navSelected
+        else -> pal.muted
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(tint.copy(alpha = fillAlpha), shape)
+            .border(1.dp, borderColor, shape)
+            .clickable(role = Role.Button, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = textColor,
+                fontSize = 15.sp,
+                fontWeight = if (accent || destructive) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = text,
-            color = when {
-                destructive -> pal.danger
-                accent -> pal.navSelected
-                else -> pal.muted
-            },
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -129,41 +205,33 @@ fun ConfirmDialog(
         else confirmFocusRequester.requestFocus()
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = title?.let { { GlassDialogTitle(it) } },
-        text = {
-            Text(
-                text = message,
-                color = glassInkSoft(),
-                fontSize = 14.sp
-            )
-        },
-        confirmButton = {
-            GlassDialogAction(
-                text = confirmText,
-                onClick = { onConfirm(); onDismiss() },
-                modifier = Modifier.focusRequester(confirmFocusRequester),
-                destructive = destructive,
-                leading = confirmIcon
-            )
-        },
-        dismissButton = dismissText?.let { text ->
-            {
+    GlassDialogSheet(
+        title = title,
+        onDismiss = onDismiss,
+        actions = {
+            if (dismissText != null) {
                 GlassDialogAction(
-                    text = text,
+                    text = dismissText,
                     onClick = onDismiss,
-                    modifier = Modifier.focusRequester(dismissFocusRequester),
+                    modifier = Modifier.weight(1f).focusRequester(dismissFocusRequester),
                     accent = false
                 )
             }
-        },
-        shape = GlassDialogShape,
-        tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor(),
-        titleContentColor = currentGlassPalette().ink,
-        textContentColor = currentGlassPalette().muted
-    )
+            GlassDialogAction(
+                text = confirmText,
+                onClick = { onConfirm(); onDismiss() },
+                modifier = Modifier.weight(1f).focusRequester(confirmFocusRequester),
+                destructive = destructive,
+                leading = confirmIcon
+            )
+        }
+    ) {
+        Text(
+            text = message,
+            color = glassInkSoft(),
+            fontSize = 14.sp
+        )
+    }
 }
 
 /**
@@ -184,50 +252,53 @@ fun ChoiceDialog(
     loadingText: String = ""
 ) {
     val pal = currentGlassPalette()
-    AlertDialog(
-        onDismissRequest = { if (!loading) onDismiss() },
-        title = { GlassDialogTitle(title) },
-        text = {
-            Column {
-                Text(
-                    text = message,
-                    color = glassInkSoft(),
-                    fontSize = 14.sp
+    GlassDialogSheet(
+        title = title,
+        onDismiss = { if (!loading) onDismiss() },
+        actions = {
+            if (!loading) {
+                GlassDialogAction(
+                    text = secondaryText,
+                    onClick = onSecondary,
+                    modifier = Modifier.weight(1f),
+                    accent = false
                 )
-                if (loading) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.5.dp,
-                            color = pal.accent
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text(
-                            text = loadingText,
-                            color = glassInkSoft(),
-                            fontSize = 13.sp
-                        )
-                    }
+                GlassDialogAction(
+                    text = primaryText,
+                    onClick = onPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    ) {
+        Column {
+            Text(
+                text = message,
+                color = glassInkSoft(),
+                fontSize = 14.sp
+            )
+            if (loading) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp,
+                        color = pal.accent
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = loadingText,
+                        color = glassInkSoft(),
+                        fontSize = 13.sp
+                    )
                 }
             }
-        },
-        confirmButton = {
-            if (!loading) GlassDialogAction(text = primaryText, onClick = onPrimary)
-        },
-        dismissButton = {
-            if (!loading) GlassDialogAction(text = secondaryText, onClick = onSecondary, accent = false)
-        },
-        shape = GlassDialogShape,
-        tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor(),
-        titleContentColor = currentGlassPalette().ink,
-        textContentColor = currentGlassPalette().muted
-    )
+        }
+    }
 }
 
 @Composable
@@ -271,50 +342,51 @@ fun InputDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { GlassDialogTitle(title) },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                fields.forEachIndexed { index, field ->
-                    GlassTextMagnifier(Modifier.fillMaxWidth(), surface = glassSheetContainerColor()) {
-                        OutlinedTextField(
-                            value = field.value,
-                            onValueChange = { onFieldChange(index, it) },
-                            label = {
-                                Text(
-                                    text = field.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            singleLine = field.singleLine,
-                            maxLines = if (field.singleLine) 1 else 5,
-                            visualTransformation = field.visualTransformation,
-                            keyboardOptions = field.keyboardOptions,
-                            shape = RoundedCornerShape(Glass.RadiusField),
-                            colors = glassFieldColors(),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+    GlassDialogSheet(
+        title = title,
+        onDismiss = onDismiss,
+        actions = {
+            GlassDialogAction(
+                text = dismissText,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                accent = false
+            )
+            GlassDialogAction(
+                text = confirmText,
+                onClick = onConfirm,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            fields.forEachIndexed { index, field ->
+                GlassTextMagnifier(Modifier.fillMaxWidth(), surface = glassSheetContainerColor()) {
+                    OutlinedTextField(
+                        value = field.value,
+                        onValueChange = { onFieldChange(index, it) },
+                        label = {
+                            Text(
+                                text = field.label,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        singleLine = field.singleLine,
+                        maxLines = if (field.singleLine) 1 else 5,
+                        visualTransformation = field.visualTransformation,
+                        keyboardOptions = field.keyboardOptions,
+                        shape = RoundedCornerShape(Glass.RadiusField),
+                        colors = glassFieldColors(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
-        },
-        confirmButton = {
-            GlassDialogAction(text = confirmText, onClick = onConfirm)
-        },
-        dismissButton = {
-            GlassDialogAction(text = dismissText, onClick = onDismiss, accent = false)
-        },
-        shape = GlassDialogShape,
-        tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor(),
-        titleContentColor = currentGlassPalette().ink,
-        textContentColor = currentGlassPalette().muted
-    )
+        }
+    }
 }
 
 @Composable
@@ -323,39 +395,34 @@ fun QRCodeDialog(
     onDismiss: () -> Unit
 ) {
     if (bitmap == null) return
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        text = {
-            Box(
+    GlassDialogSheet(
+        onDismiss = onDismiss,
+        actions = {
+            GlassDialogAction(
+                text = stringResource(R.string.action_close),
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(Glass.RadiusField))
+                // QR plate stays white: scanners need dark modules on a light quiet zone in both themes.
+                .background(Color.White)
+                .padding(10.dp)
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = stringResource(R.string.title_qr_code),
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(Glass.RadiusField))
-                    // QR plate stays white: scanners need dark modules on a light quiet zone in both themes.
-                    .background(Color.White)
-                    .padding(10.dp)
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.title_qr_code),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
-                )
-            }
-        },
-        confirmButton = {
-            GlassDialogAction(
-                text = stringResource(R.string.action_close),
-                onClick = onDismiss
             )
-        },
-        shape = GlassDialogShape,
-        tonalElevation = 0.dp,
-        containerColor = glassSheetContainerColor(),
-        titleContentColor = currentGlassPalette().ink,
-        textContentColor = currentGlassPalette().muted
-    )
+        }
+    }
 }
 
 /**

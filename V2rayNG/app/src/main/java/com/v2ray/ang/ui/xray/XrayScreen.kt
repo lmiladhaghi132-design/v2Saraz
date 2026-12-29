@@ -8,6 +8,8 @@ import com.v2ray.ang.ui.glass.SHEET_MAX_HEIGHT_FRACTION
 import com.v2ray.ang.ui.glass.GlassSheet
 import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.compose.glassSheetContainerColor
+import com.v2ray.ang.ui.compose.ConfirmDialog
+import com.v2ray.ang.ui.compose.GlassDialogAction
 import com.v2ray.ang.ui.compose.GlassSheetHandle
 import com.v2ray.ang.ui.compose.GlassSheetShape
 import androidx.activity.compose.BackHandler
@@ -89,7 +91,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -297,28 +298,16 @@ fun XrayScreen(
     // ---- dialogs ----
     pendingSwitch?.let { (guid, groupId) ->
         val name = remember(guid) { MmkvManager.decodeServerConfig(guid)?.remarks.orEmpty() }
-        AlertDialog(
-            onDismissRequest = { pendingSwitch = null },
-            containerColor = pal.card,
-            title = { Text(stringResource(R.string.xray_switch_server), color = pal.ink) },
-            text = {
-                Text(
-                    stringResource(R.string.xray_switch_message, name.toString()),
-                    color = pal.muted,
-                )
+        ConfirmDialog(
+            title = stringResource(R.string.xray_switch_server),
+            message = stringResource(R.string.xray_switch_message, name.toString()),
+            confirmText = stringResource(R.string.xray_switch),
+            dismissText = stringResource(R.string.xray_cancel),
+            onConfirm = {
+                if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
+                onAction(MainAction.SelectServer(guid))
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingSwitch = null
-                    if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
-                    onAction(MainAction.SelectServer(guid))
-                }) { Text(stringResource(R.string.xray_switch), color = pal.ink) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingSwitch = null }) {
-                    Text(stringResource(R.string.xray_cancel), color = pal.muted)
-                }
-            },
+            onDismiss = { pendingSwitch = null },
         )
     }
 
@@ -507,30 +496,23 @@ fun XrayScreen(
                     Spacer(Modifier.height(14.dp))
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GlassDialogAction(
                             text = stringResource(R.string.xray_cancel),
-                            color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) { renameGroup = null }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            onClick = { renameGroup = null },
+                            modifier = Modifier.weight(1f),
+                            accent = false,
                         )
-                        Spacer(Modifier.size(8.dp))
-                        Text(
+                        GlassDialogAction(
                             text = stringResource(R.string.xray_save),
-                            color = if (nameText.isBlank()) pal.muted.copy(alpha = 0.4f)
-                            else pal.navSelected,
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button, enabled = nameText.isNotBlank()) {
-                                    mainViewModel.renameGroup(group.id, nameText)
-                                    renameGroup = null
-                                }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            onClick = {
+                                mainViewModel.renameGroup(group.id, nameText)
+                                renameGroup = null
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = nameText.isNotBlank(),
                         )
                     }
                     Spacer(Modifier.height(16.dp))

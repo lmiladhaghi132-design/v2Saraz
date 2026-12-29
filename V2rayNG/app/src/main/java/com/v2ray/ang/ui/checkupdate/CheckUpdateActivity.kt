@@ -16,11 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,12 +40,10 @@ import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
-import com.v2ray.ang.ui.compose.GlassDialogShape
+import com.v2ray.ang.ui.compose.ConfirmDialog
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassInkFaint
-import com.v2ray.ang.ui.compose.glassInkSoft
-import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.util.Utils
 
 class CheckUpdateActivity : BaseComponentActivity() {
@@ -120,49 +116,16 @@ fun CheckUpdateScreen(
 
     if (showUpdateDialog && updateResult != null) {
         val result = updateResult!!
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissUpdateDialog() },
-            shape = GlassDialogShape,
-            containerColor = glassSheetContainerColor(),
-            title = {
-                Text(
-                    text = stringResource(
-                        R.string.update_new_version_found,
-                        result.latestVersion ?: ""
-                    ),
-                    color = currentGlassPalette().ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = result.releaseNotes ?: "",
-                    color = glassInkSoft(),
-                    fontSize = 13.5.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.dismissUpdateDialog()
-                    result.downloadUrl?.let { Utils.openUri(context, it) }
-                }) {
-                    Text(
-                        text = stringResource(R.string.update_now),
-                        color = currentGlassPalette().navSelected,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
-                    Text(
-                        text = stringResource(android.R.string.cancel),
-                        color = glassInkFaint(),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+        ConfirmDialog(
+            title = stringResource(
+                R.string.update_new_version_found,
+                result.latestVersion ?: ""
+            ),
+            message = result.releaseNotes ?: "",
+            confirmText = stringResource(R.string.update_now),
+            dismissText = stringResource(android.R.string.cancel),
+            onConfirm = { result.downloadUrl?.let { Utils.openUri(context, it) } },
+            onDismiss = { viewModel.dismissUpdateDialog() }
         )
     }
 }

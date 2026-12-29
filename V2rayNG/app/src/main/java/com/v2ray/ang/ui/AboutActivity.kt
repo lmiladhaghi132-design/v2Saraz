@@ -15,11 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,12 +42,12 @@ import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.Glass
 import com.v2ray.ang.ui.compose.GlassCard
-import com.v2ray.ang.ui.compose.GlassDialogShape
+import com.v2ray.ang.ui.compose.GlassDialogAction
+import com.v2ray.ang.ui.compose.GlassDialogSheet
 import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.currentGlassPalette
 import com.v2ray.ang.ui.compose.glassInkFaint
 import com.v2ray.ang.ui.compose.glassInkSoft
-import com.v2ray.ang.ui.compose.glassSheetContainerColor
 import com.v2ray.ang.util.Utils
 
 class AboutActivity : BaseComponentActivity() {
@@ -120,48 +118,35 @@ fun AboutScreen(onBackClick: () -> Unit) {
     }
 
     if (showOssDialog) {
-        AlertDialog(
-            onDismissRequest = { showOssDialog = false },
-            shape = GlassDialogShape,
-            containerColor = glassSheetContainerColor(),
-            title = {
-                Text(
-                    text = stringResource(R.string.title_oss_license),
-                    color = currentGlassPalette().ink,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+        GlassDialogSheet(
+            title = stringResource(R.string.title_oss_license),
+            onDismiss = { showOssDialog = false },
+            actions = {
+                GlassDialogAction(
+                    text = stringResource(android.R.string.ok),
+                    onClick = { showOssDialog = false },
+                    modifier = Modifier.weight(1f)
                 )
-            },
-            text = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 300.dp)
-                        .clip(RoundedCornerShape(Glass.RadiusField))
-                        // Plate stays white: the bundled license HTML is authored for a white page.
-                        .background(Color.White)
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                loadUrl("file:///android_asset/open_source_licenses.html")
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showOssDialog = false }) {
-                    Text(
-                        text = stringResource(android.R.string.ok),
-                        color = currentGlassPalette().navSelected,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            modifier = Modifier.padding(bottom = 60.dp)
-        )
+            }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 300.dp)
+                    .clip(RoundedCornerShape(Glass.RadiusField))
+                    // Plate stays white: the bundled license HTML is authored for a white page.
+                    .background(Color.White)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            loadUrl("file:///android_asset/open_source_licenses.html")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
     }
 }
 
