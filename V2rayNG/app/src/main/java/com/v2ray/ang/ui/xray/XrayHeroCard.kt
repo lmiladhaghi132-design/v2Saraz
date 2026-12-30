@@ -68,6 +68,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import com.v2ray.ang.ui.glass.glassFocusRing
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -145,11 +150,11 @@ private fun heroAmberText(pal: GlassPalette): Color =
 private enum class Line1State { CUSTOM, TESTING, CONNECTING, DISCONNECTING, SUCCESS, FAILED, CONNECT_FAILED, CONNECTED, IDLE }
 
 /** "(DE) 162.35.224.100" -> flag emoji + "DE" + ip. Same format the old pill parsed. */
-private data class HeroIp(val flag: String, val ip: String, val countryCode: String?)
+internal data class HeroIp(val flag: String, val ip: String, val countryCode: String?)
 
 private val ExitIpRegex = Regex("""^\(([A-Z]{2})\)\s*(.+)$""")
 
-private fun parseHeroIp(exitIp: String): HeroIp {
+internal fun parseHeroIp(exitIp: String): HeroIp {
     if (exitIp.isBlank()) return HeroIp("", "", null)
     val m = ExitIpRegex.find(exitIp.trim()) ?: return HeroIp("", exitIp, null)
     val cc = m.groupValues[1]
@@ -158,7 +163,7 @@ private fun parseHeroIp(exitIp: String): HeroIp {
 }
 
 /** Localized country name for an ISO code, or null when the platform only knows the code. */
-private fun countryName(iso: String, locale: Locale): String? {
+internal fun countryName(iso: String, locale: Locale): String? {
     val countryLocale = Locale.Builder().setRegion(iso).build()
     val name = countryLocale.getDisplayCountry(locale)
     return name.takeIf { it.isNotBlank() && !it.equals(iso, ignoreCase = true) }
@@ -417,7 +422,7 @@ internal fun HeroCardBody(
     val latencyText: String? = when {
         live != null -> live.latencyMs?.toString()
         showAutoTile -> null
-        else -> hero.lastPingMs ?: i.savedDelayMs
+        else -> (hero.lastPingMs ?: i.savedDelayMs)?.takeIf { it.isNotBlank() }
     }
 
     // ---- connect button
@@ -538,6 +543,19 @@ internal fun HeroCardBody(
                         onCheckIp()
                     }
                 }
+                // The lookup retries on its own; after a while say so instead of "Checking IP…".
+                val ipMissing = ipInfo.ip.isBlank()
+                var ipUnavailable by remember { mutableStateOf(false) }
+                LaunchedEffect(tunnelConfirmed, ipMissing) {
+                    ipUnavailable = false
+                    if (tunnelConfirmed && ipMissing) {
+                        delay(IslandIpGiveUpMs.milliseconds)
+                        ipUnavailable = true
+                    }
+                }
+                live?.let { LaunchedEffect(it.lastSwitchWallMs) { hero.noteAutoSwitch(it.lastSwitchWallMs) } }
+                val pingBusy = isPinging || isWarmingUp
+                val pingDead = !pingBusy && hero.lastPingMs == ""
                 // Two-line connected island: line 1 = exit flag + exit country + ms
                 // + timer, line 2 = masked exit IP. No second flag: the primary
                 // flag already is the exit country.
@@ -545,10 +563,17 @@ internal fun HeroCardBody(
                     key = "connected",
                     flagIso = islandFlagIso, flagEmoji = islandFlagEmoji,
                     primary = "\u2068$islandCountry\u2069",
-                    trailing = latencyText?.takeIf { it.isNotBlank() }?.let { "\u2066$it ms\u2069" },
-                    secondary = maskedIp ?: stringResource(R.string.xray_checking_ip),
-                    dot = pal.navSelected,
+                    trailing = when {
+                        pingBusy -> stringResource(R.string.xray_pinging)
+                        pingDead -> stringResource(R.string.connection_pill_no_response)
+                        else -> latencyText?.takeIf { it.isNotBlank() }?.let { "\u2066$it ms\u2069" }
+                    },
+                    secondary = maskedIp ?: stringResource(
+                        if (ipUnavailable) R.string.xray_ip_unavailable else R.string.xray_checking_ip,
+                    ),
+                    dot = if (pingDead) pal.amber else pal.navSelected,
                     showTimer = true,
+                    warning = pingDead || (ipMissing && ipUnavailable),
                 )
                 val islandContent = when {
                     hero.isConnecting -> IslandContent(
@@ -585,9 +610,10 @@ internal fun HeroCardBody(
                 }
                 // Tap while connected opens Details (the old Connected card is gone;
                 // live speeds live in that sheet now).
-                DynamicIslandPill(islandContent, { hero.elapsedSeconds }, pal, reduced) {
-                    if (running) onDetails()
-                }
+                DynamicIslandPill(
+                    islandContent, { hero.elapsedSeconds }, pal, reduced,
+                    onTap = if (running) onDetails else null,
+                )
                 Spacer(Modifier.height(6.dp))
                 HeroOrbButton(
                     kind = kind, onClick = onConnectClick, glass = glass, dark = dark,
@@ -1285,7 +1311,12 @@ internal data class IslandContent(
     val secondaryFlagIso: String? = null,
     val secondaryFlagEmoji: String? = null,
     val trailing: String? = null,
+    /** Connected but something is wrong: the second line turns amber and is announced. */
+    val warning: Boolean = false,
 )
+
+/** How long a connected island waits for the exit IP before it says it is unavailable. */
+internal const val IslandIpGiveUpMs = 20_000L
 
 /**
  * Island display form of the exit IP:
@@ -1295,7 +1326,7 @@ internal data class IslandContent(
  * a short IPv6 that fits is shown whole. The full address stays in Details.
  * Leading LRM keeps the address left-to-right inside an RTL island.
  */
-private fun maskIp(ip: String): String? {
+internal fun maskIp(ip: String): String? {
     val value = ip.trim()
     if (value.isBlank()) return null
     val parts = value.split(".")
@@ -1325,7 +1356,8 @@ internal fun DynamicIslandPill(
     elapsedSeconds: () -> Long,
     pal: GlassPalette,
     reduced: Boolean,
-    onTap: () -> Unit,
+    /** Null = not tappable (no button role, ripple or focus). */
+    onTap: (() -> Unit)?,
 ) {
     // Same design language as the subscription group cards and the hero state
     // fills: pal.card surface with a subtle state tint (heroFill, 12% over
@@ -1333,7 +1365,20 @@ internal fun DynamicIslandPill(
     // Flat in every glass tier, so Reduce effects needs no special case.
     val fg = pal.ink
     val persian = isPersianLocale()
-    val announcement = if (content.showTimer) stringResource(R.string.xray_connected) else content.primary
+    // The ticking timer and the ping number stay silent; server changes and warnings are spoken.
+    val announcement = if (content.showTimer) {
+        listOfNotNull(
+            stringResource(R.string.xray_connected),
+            content.primary,
+            content.trailing?.takeIf { content.warning && !it.contains("ms") },
+            content.secondary?.takeIf { content.warning && "•" !in it },
+        ).joinToString(". ")
+    } else content.primary
+    val showDetailsLabel = stringResource(R.string.xray_show_details)
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val widthScale = LocalDensity.current.fontScale.coerceIn(1f, 1.3f)
     val idle = content.dot == pal.muted
     val tint = if (content.dot == pal.navSelected) pal.accent else content.dot
     val fill by animateColorAsState(
@@ -1359,19 +1404,25 @@ internal fun DynamicIslandPill(
         Row(
             Modifier
                 .widthIn(max = 380.dp)
+                .glassFocusRing({ onTap != null && focused }, islandShape, pal.focusRing)
                 .clip(islandShape)
                 .background(fill)
                 .border(1.dp, borderColor, islandShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = rememberGlassIndication(islandShape, pal.dark, reduced),
-                    role = Role.Button, onClick = onTap,
+                .then(
+                    if (onTap != null) {
+                        Modifier.clickable(
+                            interactionSource = source,
+                            indication = rememberGlassIndication(islandShape, pal.dark, reduced),
+                            role = Role.Button, onClickLabel = showDetailsLabel, onClick = onTap,
+                        )
+                    } else Modifier,
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             AnimatedContent(
+                modifier = Modifier.weight(1f, fill = false),
                 targetState = content,
                 // Animate only when the island changes state; new ping/IP text updates in place.
                 contentKey = { it.key },
@@ -1395,7 +1446,7 @@ internal fun DynamicIslandPill(
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
                     // Fixed width while connected: a late ping or IP never resizes the pill.
                     Row(
-                        if (c.showTimer) Modifier.width(272.dp) else Modifier,
+                        if (c.showTimer) Modifier.width(272.dp * widthScale) else Modifier,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (c.flagIso != null || c.flagEmoji != null) {
@@ -1421,9 +1472,13 @@ internal fun DynamicIslandPill(
                             if (!c.secondary.isNullOrBlank()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        c.secondary, color = pal.muted, fontSize = 12.5.sp,
+                                        c.secondary, color = if (c.warning) heroAmberText(pal) else pal.muted, fontSize = 12.5.sp,
                                         lineHeight = 20.sp, letterSpacing = islandTracking(c.secondary, persian), fontFamily = islandFont(c.secondary, persian),
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        // Screen readers skip the mask bullets.
+                                        modifier = if ("•" in c.secondary) Modifier.semantics {
+                                            contentDescription = c.secondary.replace(".•••", "")
+                                        } else Modifier,
                                     )
                                     if (c.secondaryFlagIso != null || c.secondaryFlagEmoji != null) {
                                         Spacer(Modifier.width(7.dp))
@@ -1439,14 +1494,14 @@ internal fun DynamicIslandPill(
                             Spacer(Modifier.width(10.dp))
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    heroElapsed(elapsedSeconds()), color = pal.navSelected,
+                                    heroElapsed(elapsedSeconds()), color = if (c.dot == pal.amber) heroAmberText(pal) else pal.navSelected,
                                     fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                                     lineHeight = 20.sp, fontFamily = islandFont("", persian),
                                     style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                 )
                                 c.trailing?.let {
                                     Text(
-                                        it, color = pal.muted, fontSize = 12.sp, maxLines = 1,
+                                        it, color = if (c.warning) heroAmberText(pal) else pal.muted, fontSize = 12.sp, maxLines = 1,
                                         lineHeight = 20.sp, fontFamily = islandFont("", persian),
                                     )
                                 }
@@ -1454,6 +1509,14 @@ internal fun DynamicIslandPill(
                         }
                     }
                 }
+            }
+            // Hint that the connected island opens Details.
+            if (onTap != null && content.showTimer) {
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = pal.muted,
+                    modifier = Modifier.size(20.dp).rotate(if (rtl) 180f else 0f),
+                )
             }
         }
     }
@@ -1627,7 +1690,7 @@ internal fun XrayDetailsSheetContent(
         )
         HeroDetailMetric(
             stringResource(R.string.xray_ip_address), ipValue, pal,
-            onClick = if (isCheckingIp) null else onCheckIp,
+            onClick = onCheckIp,
             onLongClick = if (ipKnown) copyIp else null,
             longClickLabel = stringResource(R.string.xray_copy_ip),
             ltr = ipKnown,

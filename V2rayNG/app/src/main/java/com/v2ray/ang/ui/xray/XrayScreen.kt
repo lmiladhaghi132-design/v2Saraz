@@ -188,6 +188,8 @@ fun XrayScreen(
     onSettingsLeft: () -> Unit,
     /** Cold start with the AmneziaWG page locked on (see MainActivity): open on that tab. */
     startOnAwg: Boolean = false,
+    /** Bumped by the host each time the VPN permission dialog is declined. */
+    permissionDeniedCount: Int = 0,
 ) {
     val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
     val groups = uiState.groups
@@ -261,6 +263,9 @@ fun XrayScreen(
         totalUploadBytes = uiState.totalUploadBytes,
         onAction = onAction,
     )
+    LaunchedEffect(permissionDeniedCount) {
+        if (permissionDeniedCount > 0) heroState.onPermissionDenied()
+    }
 
     // ---- sectioned server list state (Happ-like: all groups in one list, no pager) ----
     val lazyListStates = remember { mutableStateMapOf<String, LazyListState>() }
@@ -556,6 +561,7 @@ fun XrayScreen(
             val ms = text?.let { Regex("""(\d+)\s*ms""").find(it)?.groupValues?.get(1) }
             manualPing = ms
             pingFailed = ms == null
+            heroState.lastPingMs = ms ?: ""
             manualPinging = false
         }
         GlassSheet(

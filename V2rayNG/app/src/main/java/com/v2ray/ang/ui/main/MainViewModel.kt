@@ -303,7 +303,7 @@ class MainViewModel(
             MainAction.SortByTestResults -> sortByTestResultsAsync()
             MainAction.UpdateSubscriptions -> importConfigViaSub()
             MainAction.ExportAll -> exportAllAsync()
-            MainAction.CheckIpCurrentServer -> checkCurrentServerIp()
+            MainAction.CheckIpCurrentServer -> checkCurrentServerIp(forceRestart = true)
             MainAction.RevalidateIpCurrentServer -> checkCurrentServerIp(silent = true)
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)

@@ -184,6 +184,20 @@ internal class XrayHeroState(
         seenGuidInit = true
     }
 
+    private var seenSwitchMs: Long? = null
+
+    /** Auto moved to another server: the old server's ping result no longer applies. */
+    fun noteAutoSwitch(switchMs: Long) {
+        if (seenSwitchMs != null && seenSwitchMs != switchMs) lastPingMs = null
+        seenSwitchMs = switchMs
+    }
+
+    /** The VPN permission dialog was declined: drop the pending connect without a "failed" state. */
+    fun onPermissionDenied() {
+        if (optimisticRunning == true) optimisticRunning = null
+        connectFailed = false
+    }
+
     /** Marks the dropped connect request as failed and tells the user with a haptic tick. */
     fun markConnectFailed() {
         connectFailed = true
@@ -313,7 +327,7 @@ internal class XrayHeroState(
             if (matched) {
                 val ms = latencyFrom(pingResultTextState.value)
                 acceptedPingLatencyMs = ms
-                if (ms != null) lastPingMs = ms
+                lastPingMs = ms ?: "" // "" = the last ping failed
                 pingOutcome = if (ms != null) HeroPingOutcome.SUCCESS else HeroPingOutcome.FAILED
                 isPinging = false
                 onPendingPingChanged(null)
@@ -324,6 +338,7 @@ internal class XrayHeroState(
             }
         }
         acceptedPingLatencyMs = null
+        lastPingMs = ""
         pingOutcome = HeroPingOutcome.FAILED
         isPinging = false
         onPendingPingChanged(null)

@@ -48,14 +48,15 @@ object SpeedtestManager {
         return -1
     }
 
-    fun getRemoteIPInfo(): String? {
+    /** [direct] skips the local Xray proxy: used when a system-wide AmneziaWG/WireGuard tunnel is up. */
+    fun getRemoteIPInfo(direct: Boolean = false): String? {
         val url = MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
             .takeIf { !it.isNullOrBlank() } ?: AppConfig.IP_API_URL
 
         val proxyUsername = SettingsManager.getSocksUsername()
         val proxyPassword = SettingsManager.getSocksPassword()
-        val httpPort = SettingsManager.getHttpPort()
-        if (httpPort == 0) return null
+        val httpPort = if (direct) 0 else SettingsManager.getHttpPort()
+        if (!direct && httpPort == 0) return null
         val content = HttpUtil.getUrlContent(
             UrlContentRequest(
                 url = url,

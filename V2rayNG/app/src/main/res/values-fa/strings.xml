@@ -784,4 +784,12 @@
     <string name="xray_ip_copied">آدرس IP کپی شد</string>
     <string name="xray_check_ping">بررسی پینگ</string>
     <string name="xray_ping_failed">ناموفق، دوباره بزن</string>
+    <string name="xray_ip_unavailable">IP در دسترس نیست</string>
+    <string name="xray_pinging">در حال پینگ…</string>
+    <string name="xray_no_handshake">سرور پاسخ نمی‌دهد</string>
+    <string name="xray_split_tunnel">تونل بخشی (Split)</string>
+    <string name="xray_show_details">نمایش جزئیات</string>
+    <string name="xray_vpn_permission_denied">مجوز VPN داده نشد</string>
+    <string name="xray_delete_subscription">حذف اشتراک</string>
+    <string name="xray_delete_subscription_message">«%1$s» و همه‌ی سرورهایش حذف شود؟</string>
 </resources>

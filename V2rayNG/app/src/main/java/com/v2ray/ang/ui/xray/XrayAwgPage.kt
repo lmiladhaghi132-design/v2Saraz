@@ -1,6 +1,12 @@
 package com.v2ray.ang.ui.xray
 
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.os.ConfigurationCompat
+import com.v2ray.ang.handler.SpeedtestManager
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.Icons
@@ -128,6 +134,13 @@ internal fun XrayAwgPage(
     // Tapping a row only selects; the hero button connects (same model as the Xray tab).
     var pickedGuid by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var failedGuid by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(failedGuid) {
+        if (failedGuid != null) {
+            delay(15_000L)
+            failedGuid = null
+        }
+    }
     val selected = tunnels.firstOrNull { it.guid == pickedGuid }
         ?: tunnels.firstOrNull { it.guid == activeGuid }
         ?: tunnels.maxByOrNull { it.lastConnectedTime ?: 0L }
@@ -137,10 +150,14 @@ internal fun XrayAwgPage(
         fun run(connect: Boolean) {
             scope.launch {
                 busy = true
+                failedGuid = null
                 try {
                     val err = if (connect) AwgTunnelManager.connect(context, target.guid)
                     else AwgTunnelManager.disconnect(context, target.guid)
-                    if (err != null) context.toastError(err)
+                    if (err != null) {
+                        context.toastError(err)
+                        if (connect) failedGuid = target.guid
+                    }
                 } finally {
                     busy = false
                 }
@@ -157,6 +174,26 @@ internal fun XrayAwgPage(
             delay(1000)
         }
         liveStats = null
+    }
+    // Exit IP and a first ping once a tunnel is up, like the Xray tab.
+    var exitIp by rememberSaveable(activeGuid) { mutableStateOf("") }
+    LaunchedEffect(activeGuid) {
+        val guid = activeGuid ?: return@LaunchedEffect
+        delay(1_500L)
+        launch { AwgTunnelManager.testPing(context, guid) }
+        if (AwgTunnelManager.get(guid)?.routesAllTraffic() != true) return@LaunchedEffect
+        var backoffMs = 1_000L
+        while (exitIp.isBlank()) {
+            val info = withContext(Dispatchers.IO) {
+                runCatching { SpeedtestManager.getRemoteIPInfo(direct = true) }.getOrNull()
+            }
+            if (!info.isNullOrBlank()) {
+                exitIp = info
+            } else {
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(10_000L)
+            }
+        }
     }
     var amneziaExpanded by rememberSaveable { mutableStateOf(true) }
     var wireGuardExpanded by rememberSaveable { mutableStateOf(true) }
@@ -202,6 +239,8 @@ internal fun XrayAwgPage(
                     profile = selected,
                     isUp = selected != null && selected.guid == activeGuid,
                     busy = busy,
+                    failed = selected != null && selected.guid == failedGuid,
+                    exitIp = if (selected?.guid == activeGuid) exitIp else "",
                     stats = if (selected?.guid == activeGuid) liveStats else null,
                     nowMillis = nowMillis,
                     ping = selected?.let { pingResults[it.guid] },
@@ -269,6 +308,7 @@ internal fun XrayAwgPage(
             AwgTunnelDetailSheet(
                 profile, pingResults[guid], actions,
                 stats = if (guid == activeGuid) liveStats else null, nowMillis = nowMillis,
+                exitIp = if (guid == activeGuid) exitIp else "",
             ) { detailGuid = null }
         }
     }
@@ -489,12 +529,14 @@ private fun formatAgo(epochMillis: Long, nowMillis: Long): String {
     }
 }
 
-/** Same top block as the Xray tab: Dynamic Island over the orb button. */
+/** Same top block and island states as the Xray tab: Dynamic Island over the orb button. */
 @Composable
 private fun AwgHero(
     profile: AwgTunnelProfile?,
     isUp: Boolean,
     busy: Boolean,
+    failed: Boolean,
+    exitIp: String,
     stats: AwgLiveStats?,
     nowMillis: Long,
     ping: AwgTunnelManager.AwgPing?,
@@ -505,22 +547,60 @@ private fun AwgHero(
     val pal = glassPalette(dark)
     val reduced = rememberReducedMotion()
     val glass = rememberLiquidGlassState()
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current).get(0) ?: Locale.US
+    val connected = isUp && profile != null
+    val ipInfo = remember(exitIp) { parseHeroIp(exitIp) }
+    val maskedIp = maskIp(ipInfo.ip)
+    val fullTunnel = profile?.routesAllTraffic() == true
+    var ipUnavailable by remember { mutableStateOf(false) }
+    LaunchedEffect(connected, maskedIp == null, profile?.guid) {
+        ipUnavailable = false
+        if (connected && maskedIp == null) {
+            delay(IslandIpGiveUpMs)
+            ipUnavailable = true
+        }
+    }
+    val elapsed = profile?.lastConnectedTime?.let { ((nowMillis - it) / 1000).coerceAtLeast(0) } ?: 0L
+    // The interface can be up while the server never answers.
+    val noHandshake = connected && stats != null && stats.latestHandshakeEpochMillis <= 0L && elapsed >= 15
     val island = when {
         busy -> IslandContent(
-            "busy", null, null,
+            if (isUp) "disconnecting" else "connecting", null, null,
             stringResource(if (isUp) R.string.xray_disconnecting_short else R.string.xray_connecting_short),
             null, pal.amber, busy = true,
         )
-        isUp && profile != null -> {
-            val millis = ping?.millis ?: profile.lastPingMillis
-            val name = profile.displayTitle().let { if (it.length > 18) it.take(17) + "…" else it }
+        connected && profile != null -> {
+            val pingBusy = ping?.testing == true
+            val pingDead = !pingBusy && (ping?.millis ?: 0L) < 0L
             IslandContent(
-                "connected", null, null,
-                "\u2068$name\u2069" + (millis?.takeIf { it >= 0 }?.let { "  •  \u2066$it ms\u2069" } ?: ""),
-                stats?.let { "\u2066↓ ${formatBytes(it.rxBytes)}   ↑ ${formatBytes(it.txBytes)}\u2069" },
-                pal.navSelected, showTimer = true,
+                key = "connected",
+                flagIso = ipInfo.countryCode,
+                flagEmoji = ipInfo.flag.takeIf { it.isNotBlank() },
+                primary = "\u2068" + (ipInfo.countryCode?.let { countryName(it, locale) ?: it }
+                    ?: profile.displayTitle()) + "\u2069",
+                secondary = when {
+                    noHandshake -> stringResource(R.string.xray_no_handshake)
+                    !fullTunnel -> stringResource(R.string.xray_split_tunnel)
+                    maskedIp != null -> maskedIp
+                    ipUnavailable -> stringResource(R.string.xray_ip_unavailable)
+                    else -> stringResource(R.string.xray_checking_ip)
+                },
+                trailing = when {
+                    pingBusy -> stringResource(R.string.xray_pinging)
+                    pingDead -> stringResource(R.string.connection_pill_no_response)
+                    else -> ping?.millis?.let { "\u2066$it ms\u2069" }
+                },
+                dot = if (pingDead || noHandshake) pal.amber else pal.navSelected,
+                showTimer = true,
+                warning = pingDead || noHandshake || (fullTunnel && maskedIp == null && ipUnavailable),
             )
         }
+        failed -> IslandContent(
+            "failed", null, null, stringResource(R.string.xray_connection_failed), null, pal.danger,
+        )
+        ping?.testing == true -> IslandContent(
+            "testing", null, null, stringResource(R.string.xray_testing), null, pal.amber, busy = true,
+        )
         else -> IslandContent(
             "idle", null, null, stringResource(R.string.xray_not_connected_title), null, pal.muted,
         )
@@ -529,11 +609,17 @@ private fun AwgHero(
         busy && isUp -> HeroButtonKind.DISCONNECTING
         busy -> HeroButtonKind.CONNECTING
         isUp -> HeroButtonKind.DISCONNECT
+        failed -> HeroButtonKind.RETRY
         else -> HeroButtonKind.CONNECT
     }
     val action = stringResource(if (isUp) R.string.xray_disconnect else R.string.xray_connect)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val glow = if (isUp) pal.accent else pal.muted
+        val glow = when {
+            busy -> pal.amber
+            isUp -> pal.accent
+            failed -> pal.danger
+            else -> pal.muted
+        }
         Box(
             Modifier.matchParentSize().liquidGlassSource(glass).drawBehind {
                 val radius = size.minDimension * 0.6f
@@ -548,10 +634,9 @@ private fun AwgHero(
         )
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             DynamicIslandPill(
-                island,
-                { profile?.lastConnectedTime?.let { ((nowMillis - it) / 1000).coerceAtLeast(0) } ?: 0L },
-                pal, reduced,
-            ) { if (profile != null) onDetails() }
+                island, { elapsed }, pal, reduced,
+                onTap = if (connected && !busy) onDetails else null,
+            )
             Spacer(Modifier.height(6.dp))
             HeroOrbButton(
                 kind = kind, onClick = { if (!busy) onToggle() }, glass = glass, dark = dark,
@@ -560,6 +645,10 @@ private fun AwgHero(
         }
     }
 }
+
+/** True when the tunnel is the default route, so a public-IP lookup really shows its exit. */
+private fun AwgTunnelProfile.routesAllTraffic(): Boolean =
+    allowedIPs.split(',').any { it.trim() == "0.0.0.0/0" }
 
 /** Tunnel details (chevron / long-press): the same sheet as the Xray tab. Rename and delete live in the editor. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -570,6 +659,7 @@ private fun AwgTunnelDetailSheet(
     actions: AwgTabActions,
     stats: AwgLiveStats?,
     nowMillis: Long,
+    exitIp: String,
     onDismiss: () -> Unit,
 ) {
     val millis = ping?.millis ?: profile.lastPingMillis
@@ -585,7 +675,9 @@ private fun AwgTunnelDetailSheet(
                 millis < 0 -> stringResource(R.string.xray_no_reply_title)
                 else -> "$millis ms"
             },
-        ) + if (stats == null) emptyList() else listOf(
+        ) + (if (exitIp.isBlank()) emptyList<Pair<String, String>>() else listOf(
+            stringResource(R.string.xray_ip_address) to "\u2066${parseHeroIp(exitIp).ip}\u2069",
+        )) + if (stats == null) emptyList() else listOf(
             stringResource(R.string.xray_download) to formatBytes(stats.rxBytes),
             stringResource(R.string.xray_upload) to formatBytes(stats.txBytes),
             stringResource(R.string.xray_last_handshake) to

@@ -82,6 +82,7 @@ class MainActivity : HelperBaseComponentActivity() {
     private val requestVpnPermission =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             if (it.resultCode == RESULT_OK && !connectCancelled) startV2Ray()
+            else if (it.resultCode != RESULT_OK) onVpnPermissionDenied()
             connectCancelled = false
         }
 
@@ -119,7 +120,21 @@ class MainActivity : HelperBaseComponentActivity() {
 
     // ---- AmneziaWG tab (hosted in XrayScreen). Same launchers the standalone AwgListActivity used. ----
     private val awgVpnPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val onGranted = pendingAwgConnect
+            pendingAwgConnect = null
+            if (it.resultCode == RESULT_OK) onGranted?.invoke() else onVpnPermissionDenied()
+        }
+
+    /** The AmneziaWG connect waiting on the VPN permission dialog. */
+    private var pendingAwgConnect: (() -> Unit)? = null
+
+    private var permissionDeniedCount by mutableStateOf(0)
+
+    private fun onVpnPermissionDenied() {
+        permissionDeniedCount++
+        toast(R.string.xray_vpn_permission_denied)
+    }
 
     private val awgEditLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
@@ -157,7 +172,12 @@ class MainActivity : HelperBaseComponentActivity() {
         },
         onEnsureVpnPermission = { onGranted ->
             val intent = VpnService.prepare(this)
-            if (intent == null) onGranted() else awgVpnPermissionLauncher.launch(intent)
+            if (intent == null) {
+                onGranted()
+            } else {
+                pendingAwgConnect = onGranted
+                awgVpnPermissionLauncher.launch(intent)
+            }
         },
         onPageActive = { active -> setAwgPageLocked(active) },
     )
@@ -247,6 +267,7 @@ class MainActivity : HelperBaseComponentActivity() {
         // Stage 2A: flip to false to get the old screen back (connect pill included).
         if (USE_XRAY_SCREEN) {
             com.v2ray.ang.ui.xray.XrayScreen(
+                permissionDeniedCount = permissionDeniedCount,
                 mainViewModel = mainViewModel,
                 onAction = onAction,
                 onNavigate = { route -> navigateTo(route) },

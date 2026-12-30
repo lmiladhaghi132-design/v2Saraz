@@ -815,5 +815,11 @@
     <string name="xray_ping_failed">Failed, tap to retry</string>
     <string name="xray_delete_subscription">Delete subscription</string>
     <string name="xray_delete_subscription_message">Delete “%1$s” and all its servers?</string>
+    <string name="xray_ip_unavailable">IP unavailable</string>
+    <string name="xray_pinging">Pinging…</string>
+    <string name="xray_no_handshake">No handshake with server</string>
+    <string name="xray_split_tunnel">Split tunnel</string>
+    <string name="xray_show_details">Show details</string>
+    <string name="xray_vpn_permission_denied">VPN permission was denied</string>
 </resources>
 
