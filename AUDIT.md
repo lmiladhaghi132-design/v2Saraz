@@ -27,3 +27,11 @@ Updated 2026-12-31. NOT stopped.
 - Push FA strings; fix safe B6/B7/B11, A25 empty state, C11/C15.
 - Ask-first list: legacy ui/main deletion (D4/B5), connection/VPN/routing races C1-C10 etc, stored format C20, R8/minify D9, visual redesign A6/A7.
 - Testing NOT VERIFIED: unit/lint/debug/release/emulator screenshots all pending build environment (laptop online or CI on feature branch).
+
+## Update 2026-12-31 (later)
+- 41a197f AUDIT.md + FA strings (17 missing translated, XML parsed VERIFIED).
+- 79ab8fc B7 more-button labels (AppPicker/PerApp/Routing), B11 search BackHandler in GlassTopBar.
+- 9e30f41 C15 QS tile receiver leak, C11 speed notification dead-job clear.
+- All commits NOT VERIFIED compile/device: baseline build blocked in VM (Gradle plugin download via proxy fails), laptop offline, CI does not trigger on audit branch.
+- Manual checklist: checkout audit branch, run testFdroidDebugUnitTest + lint + assembleGithubRelease; device: back with sheet open, AWG delete confirm, switch-server confirm closes, Persian ping digits, details after reconnect, search back, QS tile, FA strings.
+- Ask-first remaining: D4 legacy ui/main deletion, C1-C10 VPN lifecycle/security, C20 MMKV atomicity, D9 R8/minify + dep drops, A6/A7 responsive redesign, B2 GlassSheet modality.
