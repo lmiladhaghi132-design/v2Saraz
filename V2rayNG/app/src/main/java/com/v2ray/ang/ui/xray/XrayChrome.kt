@@ -278,7 +278,7 @@ private fun HeaderSearchMorph(
                     }
             ) {
                 GlassCircleButton(
-                    Icons.AutoMirrored.Outlined.ArrowBack, "Close search", onSearchClose, glass,
+                    Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.xray_close_search), onSearchClose, glass,
                     tier = tier, dark = dark, size = buttonSize,
                 )
             }
@@ -425,13 +425,13 @@ fun XrayHeader(
                     .then(searchAnchor),
             )
             if (showAdd) GlassCircleButton(
-                Icons.Outlined.Add, "Add", onAdd, glass, tier = tier, dark = dark,
+                Icons.Outlined.Add, stringResource(R.string.xray_add), onAdd, glass, tier = tier, dark = dark,
                 size = dimens.headerButtonSize,
                 modifier = Modifier.headerActionExit(progress, rtl, reduced),
             )
             if (showMore) {
                 GlassCircleButton(
-                    Icons.Outlined.MoreVert, "More", onMore, glass, tier = tier, dark = dark,
+                    Icons.Outlined.MoreVert, stringResource(R.string.xray_more_actions), onMore, glass, tier = tier, dark = dark,
                     size = dimens.headerButtonSize,
                     modifier = Modifier.headerActionExit(progress, rtl, reduced),
                 )
@@ -626,7 +626,7 @@ fun XrayCombinedHeader(
                     }
                 } else {
                     GlassCircleButton(
-                        Icons.Outlined.Refresh, "Update subscription", onUpdate, glass,
+                        Icons.Outlined.Refresh, stringResource(R.string.xray_update_subscription), onUpdate, glass,
                         tier = tier, dark = dark, enabled = !updating, loading = updating,
                         size = buttonSize,
                         modifier = Modifier.headerActionExit(progress, rtl, reduced),
@@ -639,7 +639,7 @@ fun XrayCombinedHeader(
                         ).then(searchAnchor),
                     )
                     GlassCircleButton(
-                        Icons.Outlined.Add, "Add", onAdd, glass,
+                        Icons.Outlined.Add, stringResource(R.string.xray_add), onAdd, glass,
                         tier = tier, dark = dark, size = buttonSize,
                         modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
@@ -669,6 +669,7 @@ private fun SearchField(
     modifier: Modifier,
 ) {
     val focus = remember { FocusRequester() }
+    val clearSearchLabel = stringResource(R.string.xray_clear_search)
     val focusManager = LocalFocusManager.current
     val dimens = LocalXrayDimens.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -722,7 +723,7 @@ private fun SearchField(
             }
             if (clearAlpha > 0.01f) {
                 Icon(
-                    Icons.Outlined.Close, "Clear search", tint = pal.muted,
+                    Icons.Outlined.Close, stringResource(R.string.xray_clear_search), tint = pal.muted,
                     modifier = Modifier.size(20.dp)
                         .graphicsLayer {
                             alpha = clearAlpha
@@ -734,7 +735,7 @@ private fun SearchField(
                             enabled = showSearch && query.isNotEmpty(),
                             role = Role.Button,
                         ) { onChange("") }
-                        .semantics { contentDescription = "Clear search" },
+                        .semantics { contentDescription = clearSearchLabel },
                 )
             }
         }
@@ -782,7 +783,7 @@ fun XrayFilterRow(
         // Match the header's search / add / more controls: a standalone liquid-glass circle.
         GlassCircleButton(
             icon = Icons.Outlined.Refresh,
-            contentDescription = "Update subscription",
+            contentDescription = stringResource(R.string.xray_update_subscription),
             onClick = onUpdate,
             glass = glass,
             tier = tier,
@@ -853,7 +854,7 @@ private fun SubscriptionPill(
                 onClick = onClick,
                 backdrop = glass.prismal,
                 modifier = Modifier.matchParentSize().semantics {
-                    contentDescription = "Select subscription"
+                    contentDescription = stringResource(R.string.xray_select_subscription)
                     selected = showingAll
                 },
                 height = null,
@@ -868,7 +869,7 @@ private fun SubscriptionPill(
                 .border(1.dp, pal.hairline, shape)
                 .semantics { selected = showingAll },
         ) {
-            PillHalf(shape, dark, onClick, Modifier.fillMaxWidth().height(height), "Select subscription") { content() }
+            PillHalf(shape, dark, onClick, Modifier.fillMaxWidth().height(height), stringResource(R.string.xray_select_subscription)) { content() }
         }
     }
 }

@@ -622,6 +622,10 @@
     <string name="xray_more_actions">گزینه‌های بیشتر</string>
     <string name="xray_refresh_subscription">به‌روزرسانی اشتراک</string>
     <string name="xray_add">افزودن</string>
+    <string name="xray_close_search">بستن جستجو</string>
+    <string name="xray_clear_search">پاک کردن جستجو</string>
+    <string name="xray_no_servers">هنوز سروری نیست</string>
+    <string name="xray_no_servers_hint">برای شروع یک اشتراک اضافه کنید یا کانفیگ وارد کنید.</string>
     <string name="xray_more_options">گزینه‌های بیشتر</string>
     <string name="xray_switch_server">تغییر سرور؟</string>
     <string name="xray_switch">تغییر</string>

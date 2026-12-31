@@ -115,7 +115,7 @@ fun CheckUpdateScreen(
     }
 
     if (showUpdateDialog && updateResult != null) {
-        val result = updateResult!!
+        val result = updateResult ?: return
         ConfirmDialog(
             title = stringResource(
                 R.string.update_new_version_found,
@@ -124,7 +124,10 @@ fun CheckUpdateScreen(
             message = result.releaseNotes ?: "",
             confirmText = stringResource(R.string.update_now),
             dismissText = stringResource(android.R.string.cancel),
-            onConfirm = { result.downloadUrl?.let { Utils.openUri(context, it) } },
+            onConfirm = {
+                viewModel.dismissUpdateDialog()
+                result.downloadUrl?.let { Utils.openUri(context, it) }
+            },
             onDismiss = { viewModel.dismissUpdateDialog() }
         )
     }

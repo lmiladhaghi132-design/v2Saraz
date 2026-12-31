@@ -351,7 +351,7 @@ private fun AwgGroupHeader(
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.MoreHoriz, stringResource(R.string.xray_ping_all), Modifier.size(21.dp), pal.muted)
+                    Icon(Icons.Filled.MoreHoriz, stringResource(R.string.xray_more_actions), Modifier.size(21.dp), pal.muted)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
@@ -362,7 +362,8 @@ private fun AwgGroupHeader(
             }
             IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
                 Icon(
-                    Icons.Filled.KeyboardArrowRight, null,
+                    Icons.Filled.KeyboardArrowRight,
+                    stringResource(if (expanded) R.string.xray_collapse_servers else R.string.xray_expand_servers),
                     Modifier.size(30.dp)
                         .background(pal.ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp))
                         .padding(4.dp)

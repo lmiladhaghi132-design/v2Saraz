@@ -651,6 +651,10 @@
     <string name="xray_more_actions">More actions</string>
     <string name="xray_refresh_subscription">Refresh subscription</string>
     <string name="xray_add">Add</string>
+    <string name="xray_close_search">Close search</string>
+    <string name="xray_clear_search">Clear search</string>
+    <string name="xray_no_servers">No servers yet</string>
+    <string name="xray_no_servers_hint">Add a subscription or import a config to get started.</string>
     <string name="xray_more_options">More options</string>
     <string name="xray_switch_server">Switch server?</string>
     <string name="xray_switch">Switch</string>

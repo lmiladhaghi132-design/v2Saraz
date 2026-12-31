@@ -219,7 +219,7 @@ fun LogcatScreen(
                     }
                     GlassIconButton(
                         painter = painterResource(R.drawable.ic_more_vert_24dp),
-                        contentDescription = stringResource(R.string.title_logcat),
+                        contentDescription = stringResource(R.string.xray_more_actions),
                         onClick = { showMenu = true },
                         modifier = Modifier.padding(end = 10.dp)
                     )
