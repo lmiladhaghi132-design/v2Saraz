@@ -115,7 +115,6 @@ import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTier
 import com.v2ray.ang.ui.glass.glassPalette
-import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.SubscriptionInfoUi
 import com.v2ray.ang.ui.main.getProtocolDescription
@@ -739,13 +738,7 @@ internal fun XraySectionedServerPage(
         }
         // Edge fade over the scrolling list only: the fixed hero / Hide-everything row
         // stay outside it, and the bottom fade extends over the glass nav bar area.
-        SheetScrollFadeBox(
-            listState,
-            modifier = listModifier,
-            fadeColor = glassPalette(dark).background,
-            bottomInset = contentPadding.calculateBottomPadding(),
-            alwaysShowBottomFade = true,
-        ) {
+        Box(listModifier) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().verticalScrollbar(listState).springOverscroll(
@@ -862,13 +855,7 @@ internal fun XraySectionedServerPage(
         Column(modifier = modifier.fillMaxSize()) {
             FixedHero()
             HideEverythingRow()
-            SheetScrollFadeBox(
-                gridState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                fadeColor = glassPalette(dark).background,
-                bottomInset = contentPadding.calculateBottomPadding(),
-                alwaysShowBottomFade = true,
-            ) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = gridState,

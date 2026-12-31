@@ -215,13 +215,7 @@ internal fun XrayAwgPage(
     val gridState = rememberLazyGridState()
     Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
         Spacer(Modifier.height(headerHeight))
-        SheetScrollFadeBox(
-            gridState,
-            modifier = Modifier.fillMaxSize(),
-            fadeColor = pal.background,
-            bottomInset = bottomClearance,
-            alwaysShowBottomFade = true,
-        ) {
+        Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,

@@ -63,7 +63,6 @@ import com.v2ray.ang.ui.compose.SettingsMenuItem
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.ThemeManager
 import com.v2ray.ang.ui.compose.LocalDarkTheme
-import com.v2ray.ang.ui.glass.SheetScrollFadeBox
 import com.v2ray.ang.ui.glass.glassPalette
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTokens
@@ -315,13 +314,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentAlignment = Alignment.TopCenter,
         ) {
-            SheetScrollFadeBox(
-                scrollState = scrollState,
-                modifier = Modifier.fillMaxSize(),
-                fadeColor = glassPalette(LocalDarkTheme.current).background,
-                bottomInset = embedded?.bottomClearance ?: 0.dp,
-                alwaysShowBottomFade = true,
-            ) {
+            Box(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .widthIn(max = if (capSettingsWidth) dimens.settingsContentMaxWidth else Dp.Infinity)
