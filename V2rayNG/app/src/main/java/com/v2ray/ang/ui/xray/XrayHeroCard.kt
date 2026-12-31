@@ -538,17 +538,7 @@ internal fun HeroCardBody(
                 // ---------------- the slot (route strip, label row, server row, stats row)
                 // Normal retains its original 204dp slot; Compact single-pane scrolls this content above the button.
                 Column(Modifier.fillMaxWidth()) {
-                    if (!boundedHero) {
-                        // Normal / Landscape: the round button replaces the route strip and the wide button.
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            HeroOrbButton(
-                                kind = kind, onClick = onConnectClick, glass = glass, dark = dark,
-                                animate = !reduced && started,
-                                contentDescription = toggleDescription, stateText = "$buttonLabel. $stateText",
-                            )
-                        }
-                        Spacer(Modifier.height(d.heroInnerGap * fs))
-                    } else if (d.heroRouteStripHeight > 0.dp) {
+                    if (d.heroRouteStripHeight > 0.dp) {
                         HeroRouteStrip(
                             phase = phase, auto = autoSelected,
                             line = { colors.accent.value }, cardBg = { colors.fill.value },
@@ -697,16 +687,17 @@ internal fun HeroCardBody(
                     }
                 }
             }
-            // ---------------- connect button (pinned in Compact single-pane only)
-            if (boundedHero) {
-                Spacer(Modifier.height(if (veryShortHero) d.heroVeryShortPinnedButtonGap else d.heroCompactPinnedButtonGap))
-                HeroConnectButton(
-                    kind = kind, label = buttonLabel, onClick = onConnectClick,
-                    glass = glass, tier = tier, dark = dark,
-                    contentDescription = toggleDescription, stateText = stateText,
-                    height = pinnedButtonHeight,
-                )
-            }
+            Spacer(Modifier.height(if (boundedHero) {
+                if (veryShortHero) d.heroVeryShortPinnedButtonGap else d.heroCompactPinnedButtonGap
+            } else d.heroButtonGap))
+
+            // ---------------- connect button (pinned in Compact single-pane)
+            HeroConnectButton(
+                kind = kind, label = buttonLabel, onClick = onConnectClick,
+                glass = glass, tier = tier, dark = dark,
+                contentDescription = toggleDescription, stateText = stateText,
+                height = if (boundedHero) pinnedButtonHeight else d.heroButtonHeight,
+            )
         }
     }
 }
