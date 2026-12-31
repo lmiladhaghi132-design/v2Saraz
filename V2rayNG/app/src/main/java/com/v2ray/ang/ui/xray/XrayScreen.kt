@@ -126,6 +126,7 @@ import com.v2ray.ang.ui.glass.resolveGlassTier
 import com.v2ray.ang.ui.main.ConfigInfoData
 import com.v2ray.ang.ui.main.ConfigInfoSheet
 import com.v2ray.ang.ui.main.GroupSelectorSheet
+import com.v2ray.ang.ui.main.MoreActionsSheet
 import com.v2ray.ang.ui.main.ImportMenuContent
 import com.v2ray.ang.ui.main.LocalAutoLive
 import com.v2ray.ang.ui.main.MainAction
@@ -212,6 +213,7 @@ fun XrayScreen(
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showImportMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showGroupSheet by remember { mutableStateOf(false) }
     var removeSubGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
     var menuGroup by remember { mutableStateOf<com.v2ray.ang.dto.GroupMapItem?>(null) }
@@ -420,7 +422,19 @@ fun XrayScreen(
         )
     }
 
-    // Happ-like group menu (three dots on a group card), in the requested order:
+    // Previous UI: the three-dot menu lives in the top header and opens this sheet
+    // with its own options (restart, ping/sort tiles, export, bulk deletes).
+    if (showMoreMenu) {
+        MoreActionsSheet(
+            onDismiss = { showMoreMenu = false },
+            onAction = onAction,
+            onDelAllConfig = { currentGroup?.let { deleteRequest = GroupDelete.All to it } },
+            onDelDuplicateConfig = { currentGroup?.let { deleteRequest = GroupDelete.Duplicate to it } },
+            onDelInvalidConfig = { currentGroup?.let { deleteRequest = GroupDelete.Invalid to it } },
+        )
+    }
+
+    // Group options (long-press the Servers header), in the requested order:
     // Update subscription, Sort by ping, Ping, Rename, Copy subscription link.
     // Default / All have no subscription link: sub-only rows are hidden there.
     val clipboardManager = LocalClipboardManager.current
@@ -887,6 +901,7 @@ fun XrayScreen(
                 onPickSubscription = { showGroupSheet = true },
                 onUpdate = { onAction(MainAction.UpdateSubscriptions) },
                 onAdd = { showImportMenu = true },
+                onMore = { showMoreMenu = true },
                 searchLabel = stringResource(R.string.xray_search),
             )
         }
@@ -903,8 +918,7 @@ fun XrayScreen(
                 onSearchOpen = { showSearch = true },
                 onSearchClose = { searchQuery = ""; onAction(MainAction.Search("")); showSearch = false },
                 onAdd = { showImportMenu = true },
-                onMore = {},
-                showMore = false,
+                onMore = { showMoreMenu = true },
                 searchLabel = stringResource(R.string.xray_search),
             )
         }

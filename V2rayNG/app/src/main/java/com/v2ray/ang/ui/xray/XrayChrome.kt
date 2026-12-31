@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -463,6 +463,7 @@ fun XrayCombinedHeader(
     onPickSubscription: () -> Unit,
     onUpdate: () -> Unit,
     onAdd: () -> Unit,
+    onMore: () -> Unit,
     searchLabel: String = "Search",
     title: String = "v2Saraz",
     modifier: Modifier = Modifier,
@@ -481,7 +482,7 @@ fun XrayCombinedHeader(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Decide from the actual width left after the rail, insets and parent padding have been applied.
         // The pill keeps a minimum usable width; if four controls no longer fit, they move into this menu.
-        val requiredActionWidth = buttonSize * 3 + gap * 2 +
+        val requiredActionWidth = buttonSize * 4 + gap * 3 +
             GlassTokens.HEADER_COMPACT_MIN_PILL_DP.dp +
             GlassTokens.HEADER_COMPACT_START_PADDING_DP.dp + GlassTokens.HEADER_COMPACT_END_PADDING_DP.dp
         val narrowActions = compact && maxWidth < requiredActionWidth
@@ -601,6 +602,15 @@ fun XrayCombinedHeader(
                                         Icon(Icons.Outlined.Add, null, tint = pal.ink, modifier = Modifier.size(20.dp))
                                     },
                                 )
+                                PrismalGlassMenuItem(
+                                    text = stringResource(R.string.xray_more_actions),
+                                    onClick = { overflowExpanded = false; onMore() },
+                                    textStyle = menuTextStyle,
+                                    textColor = pal.ink,
+                                    leadingIcon = {
+                                        Icon(Icons.Outlined.MoreVert, null, tint = pal.ink, modifier = Modifier.size(20.dp))
+                                    },
+                                )
                             }
                         } else
                         DropdownMenu(
@@ -623,6 +633,11 @@ fun XrayCombinedHeader(
                                 leadingIcon = { Icon(Icons.Outlined.Add, null) },
                                 onClick = { overflowExpanded = false; onAdd() },
                             )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.xray_more_actions)) },
+                                leadingIcon = { Icon(Icons.Outlined.MoreVert, null) },
+                                onClick = { overflowExpanded = false; onMore() },
+                            )
                         }
                     }
                 } else {
@@ -641,6 +656,11 @@ fun XrayCombinedHeader(
                     )
                     GlassCircleButton(
                         Icons.Outlined.Add, "Add", onAdd, glass,
+                        tier = tier, dark = dark, size = buttonSize,
+                        modifier = Modifier.headerActionExit(progress, rtl, reduced),
+                    )
+                    GlassCircleButton(
+                        Icons.Outlined.MoreVert, "More", onMore, glass,
                         tier = tier, dark = dark, size = buttonSize,
                         modifier = Modifier.headerActionExit(progress, rtl, reduced),
                     )
@@ -910,6 +930,7 @@ private fun PillHalf(
 // ------------------------------------------------------------------ "Servers" header
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun XrayServersHeader(
     title: String,
     count: Int,
@@ -920,19 +941,17 @@ fun XrayServersHeader(
     val pal = glassPalette(dark)
     val dimens = LocalXrayDimens.current
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+        modifier.fillMaxWidth()
+            // Previous UI had no three-dot here (the menu lives in the top header);
+            // long-press still opens the group options (rename/copy/delete subscription).
+            .then(
+                if (onMenu != null) Modifier.combinedClickable(onClick = {}, onLongClick = onMenu)
+                else Modifier
+            )
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, color = pal.ink, fontSize = dimens.sectionTitleSize, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(count.toString(), color = pal.muted, fontSize = dimens.bodyTextSize, maxLines = 1)
-        if (onMenu != null) {
-            IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    Icons.Outlined.MoreVert,
-                    contentDescription = stringResource(R.string.xray_subscription_options),
-                    tint = pal.muted,
-                )
-            }
-        }
     }
 }
