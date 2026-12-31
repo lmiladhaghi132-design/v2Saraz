@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -909,7 +910,13 @@ private fun PillHalf(
 // ------------------------------------------------------------------ "Servers" header
 
 @Composable
-fun XrayServersHeader(title: String, count: Int, dark: Boolean, modifier: Modifier = Modifier) {
+fun XrayServersHeader(
+    title: String,
+    count: Int,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    onMenu: (() -> Unit)? = null,
+) {
     val pal = glassPalette(dark)
     val dimens = LocalXrayDimens.current
     Row(
@@ -918,5 +925,14 @@ fun XrayServersHeader(title: String, count: Int, dark: Boolean, modifier: Modifi
     ) {
         Text(title, color = pal.ink, fontSize = dimens.sectionTitleSize, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(count.toString(), color = pal.muted, fontSize = dimens.bodyTextSize, maxLines = 1)
+        if (onMenu != null) {
+            IconButton(onClick = onMenu, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.MoreVert,
+                    contentDescription = stringResource(R.string.xray_subscription_options),
+                    tint = pal.muted,
+                )
+            }
+        }
     }
 }

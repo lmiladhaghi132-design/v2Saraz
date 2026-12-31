@@ -664,7 +664,6 @@ internal fun HeroCardBody(
                     Spacer(Modifier.height(d.heroInnerGap * fs))
 
                     // stats row, with the Auto notice crossfading OVER it (same box, no extra height)
-                    val notice = rememberHeroNotice(live, dark, pal)
                     val lastNotice = remember { arrayOfNulls<HeroNotice>(1) }
                     if (notice != null) lastNotice[0] = notice
                     val noticeAlpha = animateFloatAsState(

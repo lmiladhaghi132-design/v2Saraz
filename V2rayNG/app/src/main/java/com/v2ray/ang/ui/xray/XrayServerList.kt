@@ -79,6 +79,10 @@ private sealed interface SectionItem {
         override val itemKey: String = KEY_HERO
     }
 
+    data class ServersHeader(val group: GroupMapItem?, val count: Int) : SectionItem {
+        override val itemKey: String = "xray-servers-header"
+    }
+
     data class ServerRow(
         val group: GroupMapItem,
         val server: ServersCache,
@@ -176,6 +180,10 @@ internal fun XraySectionedServerPage(
     val includeHeroInList = !twoPane
     val flatItems: List<SectionItem> = buildList {
         if (includeHeroInList) add(SectionItem.Hero)
+        val totalRows = shownGroups.sumOf { serversByGroup[it.id].orEmpty().size }
+        if (totalRows > 0) {
+            add(SectionItem.ServersHeader(shownGroups.singleOrNull(), totalRows))
+        }
         shownGroups.forEach { group ->
             val servers = serversByGroup[group.id].orEmpty()
             if (searching && servers.isEmpty()) return@forEach
@@ -363,8 +371,6 @@ internal fun XraySectionedServerPage(
             autoTitle = stringResource(R.string.xray_auto),
             autoSubtitle = stringResource(R.string.xray_automatically_selects_the_best_available),
             unified = unified,
-            // The group header provides the container's top corners; only the
-            // group's last row rounds the bottom.
             isFirstInList = item.indexInGroup == 0,
             isLastInList = item.isLastInGroup,
             nextIsSelected = servers.getOrNull(item.indexInGroup + 1)?.guid == selectedGuid,
@@ -392,8 +398,6 @@ internal fun XraySectionedServerPage(
         } else {
             null
         }
-        // Edge fade over the scrolling list only: the fixed hero / Hide-everything row
-        // stay outside it, and the bottom fade extends over the glass nav bar area.
         Box(listModifier) {
         LazyColumn(
             state = listState,
@@ -422,6 +426,10 @@ internal fun XraySectionedServerPage(
                             onCheckIp = onCheckIp, onDetails = onDetails,
                         )
                     }
+                    is SectionItem.ServersHeader -> XrayServersHeader(
+                        stringResource(R.string.xray_servers), item.count, dark,
+                        onMenu = item.group?.let { group -> { onGroupMenu(group) } },
+                    )
                     is SectionItem.ServerRow -> {
                         if (canReorder && reorderState != null) {
                             ReorderableItem(
@@ -530,6 +538,10 @@ ServerRowFor(item, compactCell = compactRows, unified = true)
                                 onCheckIp = onCheckIp, onDetails = onDetails,
                             )
                         }
+                        is SectionItem.ServersHeader -> XrayServersHeader(
+                            stringResource(R.string.xray_servers), item.count, dark,
+                            onMenu = item.group?.let { group -> { onGroupMenu(group) } },
+                        )
                         is SectionItem.ServerRow -> {
                             val auto = AutoGroupManager.isAutoManaged(item.server.profile)
                             val compact = !auto && !isLandscape
