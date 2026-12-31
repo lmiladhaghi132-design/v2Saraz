@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, feature/auto-live-limit]
+    branches: [main, master, feature/auto-live-limit, 'audit/**']
 
 permissions:
   contents: read
@@ -83,6 +83,19 @@ jobs:
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: |
+          cd V2rayNG
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod +x gradlew
+          ./gradlew testFdroidDebugUnitTest --stacktrace
+
+      - name: Lint (does not block the APK)
+        continue-on-error: true
+        run: |
+          cd V2rayNG
+          ./gradlew lintFdroidDebug --stacktrace
 
       - name: Decode keystore
         env:
