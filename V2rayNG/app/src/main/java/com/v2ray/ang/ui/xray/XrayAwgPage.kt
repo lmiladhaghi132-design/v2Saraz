@@ -1,30 +1,9 @@
 package com.v2ray.ang.ui.xray
 
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.core.os.ConfigurationCompat
 import com.v2ray.ang.handler.SpeedtestManager
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.Icons
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.material3.TextButton
-import com.v2ray.ang.ui.glass.rememberReducedMotion
-import com.v2ray.ang.ui.glass.liquidGlassSource
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.stringResource
 import com.v2ray.ang.ui.glass.GlassSheet
@@ -60,19 +39,18 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -110,9 +88,11 @@ import com.v2ray.ang.ui.main.DetailsSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 
 /** Protocol filter of the AmneziaWG tab (the tunnel list has no subscriptions/groups). */
+private enum class AwgFilter { All, WireGuard, AmneziaWG }
+
 /**
- * AmneziaWG tab, laid out like the Xray tab: Dynamic Island, orb connect button, then one
- * collapsible group card per protocol. Tap a row to select, tap the island for details.
+ * AmneziaWG tab (previous UI): status card with connect button, protocol
+ * filter pills, then one flat tunnel list. Tap a row to select it.
  */
 @Composable
 internal fun XrayAwgPage(
@@ -195,8 +175,8 @@ internal fun XrayAwgPage(
             }
         }
     }
-    var amneziaExpanded by rememberSaveable { mutableStateOf(true) }
-    var wireGuardExpanded by rememberSaveable { mutableStateOf(true) }
+    var filterOrdinal by rememberSaveable { mutableStateOf(AwgFilter.All.ordinal) }
+    val filter = AwgFilter.entries.getOrElse(filterOrdinal) { AwgFilter.All }
     var showAdd by remember { mutableStateOf(false) }
     val query = searchQuery.trim()
     val shown = remember(tunnels, query) {
@@ -207,7 +187,11 @@ internal fun XrayAwgPage(
                 t.endpoint.contains(query, ignoreCase = true)
         }
     }
-    val (amnezia, wireGuard) = shown.partition { it.isAmneziaWg() }
+    val filtered = when (filter) {
+        AwgFilter.All -> shown
+        AwgFilter.WireGuard -> shown.filter { !it.isAmneziaWg() }
+        AwgFilter.AmneziaWG -> shown.filter { it.isAmneziaWg() }
+    }
 
     val dimens = LocalXrayDimens.current
     val windowWidthDp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
@@ -243,43 +227,39 @@ internal fun XrayAwgPage(
                     onDetails = { detailGuid = selected?.guid },
                 )
             }
-            listOf(
-                Triple("AmneziaWG", amnezia, amneziaExpanded),
-                Triple("WireGuard", wireGuard, wireGuardExpanded),
-            ).forEach { (title, list, userExpanded) ->
-                if (list.isEmpty()) return@forEach
-                // A search always shows its matches.
-                val expanded = userExpanded || query.isNotEmpty()
-                item(key = "awg-group-$title", span = { GridItemSpan(maxLineSpan) }) {
-                    AwgGroupHeader(
-                        title = title,
-                        count = list.size,
-                        expanded = expanded,
-                        attached = expanded && columns == 1,
-                        dark = dark,
-                        onToggle = {
-                            if (title == "AmneziaWG") amneziaExpanded = !amneziaExpanded
-                            else wireGuardExpanded = !wireGuardExpanded
-                        },
-                        onPingAll = { AwgTunnelManager.testAllPing(context, list.map { it.guid }) },
+            item(key = "awg-filters", span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = dimens.serverRowGap),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    XrayFilterPill(stringResource(R.string.xray_all), filter == AwgFilter.All, dark, { filterOrdinal = AwgFilter.All.ordinal })
+                    XrayFilterPill("WireGuard", filter == AwgFilter.WireGuard, dark, { filterOrdinal = AwgFilter.WireGuard.ordinal })
+                    XrayFilterPill("AmneziaWG", filter == AwgFilter.AmneziaWG, dark, { filterOrdinal = AwgFilter.AmneziaWG.ordinal })
+                    Spacer(Modifier.weight(1f))
+                    XrayFilterPill(
+                        stringResource(R.string.xray_ping_all), false, dark,
+                        { AwgTunnelManager.testAllPing(context, filtered.map { it.guid }) },
                     )
                 }
-                if (expanded) {
-                    gridItems(list, key = { it.guid }, contentType = { "awg-row" }) { profile ->
-                        val index = list.indexOf(profile)
-                        Column(Modifier.animateItem().padding(top = if (columns == 1) 0.dp else dimens.serverRowGap)) {
-                            AwgTunnelListRow(
-                                profile, profile.guid == selected?.guid, dark, pingResults[profile.guid],
-                                // In one column the rows continue the header card.
-                                unifiedIndex = if (columns == 1) index + 1 else -1,
-                                lastIndex = list.size,
-                                onSelect = { pickedGuid = profile.guid },
-                            ) { detailGuid = profile.guid }
-                        }
+            }
+            if (filtered.isNotEmpty()) {
+                item(key = "awg-tunnels-header", span = { GridItemSpan(maxLineSpan) }) {
+                    XrayServersHeader(stringResource(R.string.xray_tunnels), filtered.size, dark)
+                }
+                gridItems(filtered, key = { it.guid }, contentType = { "awg-row" }) { profile ->
+                    val index = filtered.indexOf(profile)
+                    Column(Modifier.padding(top = if (columns == 1) 0.dp else dimens.serverRowGap)) {
+                        AwgTunnelListRow(
+                            profile, profile.guid == selected?.guid, dark, pingResults[profile.guid],
+                            unifiedIndex = if (columns == 1) index else -1,
+                            lastIndex = filtered.lastIndex,
+                            onSelect = { pickedGuid = profile.guid },
+                        ) { detailGuid = profile.guid }
                     }
                 }
             }
-            if (shown.isEmpty()) {
+            if (filtered.isEmpty()) {
                 item(key = "awg-empty", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         text = stringResource(
@@ -304,69 +284,6 @@ internal fun XrayAwgPage(
                 stats = if (guid == activeGuid) liveStats else null, nowMillis = nowMillis,
                 exitIp = if (guid == activeGuid) exitIp else "",
             ) { detailGuid = null }
-        }
-    }
-}
-
-/** Group card in the style of the Xray subscription cards. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AwgGroupHeader(
-    title: String,
-    count: Int,
-    expanded: Boolean,
-    attached: Boolean,
-    dark: Boolean,
-    onToggle: () -> Unit,
-    onPingAll: () -> Unit,
-) {
-    val pal = glassPalette(dark)
-    val corner = 18.dp
-    val shape = if (attached) RoundedCornerShape(topStart = corner, topEnd = corner)
-    else RoundedCornerShape(corner)
-    var menu by remember { mutableStateOf(false) }
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    Column(
-        Modifier.padding(top = LocalXrayDimens.current.serverRowGap)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(pal.card)
-            .border(1.dp, pal.hairline, shape),
-    ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .combinedClickable(role = Role.Button, onClick = onToggle, onLongClick = { menu = true })
-                .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, color = pal.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(stringResource(R.string.xray_tunnels) + " • " + count, color = pal.muted, fontSize = 11.sp)
-            }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.MoreHoriz, stringResource(R.string.xray_ping_all), Modifier.size(21.dp), pal.muted)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.xray_ping_all)) },
-                        onClick = { menu = false; onPingAll() },
-                    )
-                }
-            }
-            IconButton(onClick = onToggle, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    Icons.Filled.KeyboardArrowRight, null,
-                    Modifier.size(30.dp)
-                        .background(pal.ink.copy(alpha = 0.06f), RoundedCornerShape(15.dp))
-                        .padding(4.dp)
-                        .rotate(if (expanded) 90f else if (rtl) 180f else 0f),
-                    pal.muted,
-                )
-            }
-        }
-        if (attached) {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp).height(1.dp).background(pal.hairline))
         }
     }
 }
@@ -523,7 +440,7 @@ private fun formatAgo(epochMillis: Long, nowMillis: Long): String {
     }
 }
 
-/** Same top block and island states as the Xray tab: Dynamic Island over the orb button. */
+/** Previous-UI status card: state, tunnel, live stats and the connect button. */
 @Composable
 private fun AwgHero(
     profile: AwgTunnelProfile?,
@@ -539,104 +456,76 @@ private fun AwgHero(
     onDetails: () -> Unit,
 ) {
     val pal = glassPalette(dark)
-    val reduced = rememberReducedMotion()
     val glass = rememberLiquidGlassState()
-    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current).get(0) ?: Locale.US
     val connected = isUp && profile != null
     val ipInfo = remember(exitIp) { parseHeroIp(exitIp) }
-    val maskedIp = maskIp(ipInfo.ip)
-    val fullTunnel = profile?.routesAllTraffic() == true
-    var ipUnavailable by remember { mutableStateOf(false) }
-    LaunchedEffect(connected, maskedIp == null, profile?.guid) {
-        ipUnavailable = false
-        if (connected && maskedIp == null) {
-            delay(IslandIpGiveUpMs)
-            ipUnavailable = true
+    val noHandshake = connected && stats != null && stats.latestHandshakeEpochMillis <= 0L &&
+        profile?.lastConnectedTime?.let { nowMillis - it >= 15_000L } == true
+    val state = stringResource(
+        when {
+            busy -> if (isUp) R.string.xray_disconnecting else R.string.xray_connecting
+            connected && noHandshake -> R.string.xray_no_handshake
+            connected -> R.string.xray_connected
+            failed -> R.string.xray_connection_failed
+            else -> R.string.xray_not_connected
+        },
+    )
+    val button = stringResource(
+        when {
+            busy && isUp -> R.string.xray_disconnecting_short
+            busy -> R.string.xray_connecting_short
+            isUp -> R.string.xray_disconnect
+            else -> R.string.xray_connect
+        },
+    )
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(pal.card)
+            .border(1.dp, pal.hairline, RoundedCornerShape(22.dp))
+            .then(if (connected && !busy) Modifier.clickable { onDetails() } else Modifier)
+            .padding(16.dp),
+    ) {
+        Text(state, color = pal.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            listOfNotNull(
+                profile?.displayTitle(),
+                profile?.displaySubtitle(),
+                profile?.lastConnectedTime?.takeIf { isUp }?.let { formatDuration(nowMillis - it) },
+                ipInfo.ip.takeIf { connected && it.isNotBlank() }?.let { "\u2066$it\u2069" },
+                ping?.millis?.takeIf { it >= 0 }?.let { "\u2066$it ms\u2069" },
+            ).joinToString(" · "),
+            color = pal.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth()) {
+            AwgStatCell(stringResource(R.string.xray_download), stats?.let { formatBytes(it.rxBytes) } ?: "—", dark, Modifier.weight(1f))
+            AwgStatCell(stringResource(R.string.xray_upload), stats?.let { formatBytes(it.txBytes) } ?: "—", dark, Modifier.weight(1f))
+            AwgStatCell(stringResource(R.string.xray_last_handshake), stats?.let { formatAgo(it.latestHandshakeEpochMillis, nowMillis) } ?: "—", dark, Modifier.weight(1f))
         }
-    }
-    val elapsed = profile?.lastConnectedTime?.let { ((nowMillis - it) / 1000).coerceAtLeast(0) } ?: 0L
-    // The interface can be up while the server never answers.
-    val noHandshake = connected && stats != null && stats.latestHandshakeEpochMillis <= 0L && elapsed >= 15
-    val island = when {
-        busy -> IslandContent(
-            if (isUp) "disconnecting" else "connecting", null, null,
-            stringResource(if (isUp) R.string.xray_disconnecting_short else R.string.xray_connecting_short),
-            null, pal.amber, busy = true,
-        )
-        connected && profile != null -> {
-            val pingBusy = ping?.testing == true
-            val pingDead = !pingBusy && (ping?.millis ?: 0L) < 0L
-            IslandContent(
-                key = "connected",
-                flagIso = ipInfo.countryCode,
-                flagEmoji = ipInfo.flag.takeIf { it.isNotBlank() },
-                primary = "\u2068" + (ipInfo.countryCode?.let { countryName(it, locale) ?: it }
-                    ?: profile.displayTitle()) + "\u2069",
-                secondary = when {
-                    noHandshake -> stringResource(R.string.xray_no_handshake)
-                    !fullTunnel -> stringResource(R.string.xray_split_tunnel)
-                    maskedIp != null -> maskedIp
-                    ipUnavailable -> stringResource(R.string.xray_ip_unavailable)
-                    else -> stringResource(R.string.xray_checking_ip)
-                },
-                trailing = when {
-                    pingBusy -> stringResource(R.string.xray_pinging)
-                    pingDead -> stringResource(R.string.connection_pill_no_response)
-                    else -> ping?.millis?.let { "\u2066$it ms\u2069" }
-                },
-                dot = if (pingDead || noHandshake) pal.amber else pal.navSelected,
-                showTimer = true,
-                warning = pingDead || noHandshake || (fullTunnel && maskedIp == null && ipUnavailable),
-            )
-        }
-        failed -> IslandContent(
-            "failed", null, null, stringResource(R.string.xray_connection_failed), null, pal.danger,
-        )
-        ping?.testing == true -> IslandContent(
-            "testing", null, null, stringResource(R.string.xray_testing), null, pal.amber, busy = true,
-        )
-        else -> IslandContent(
-            "idle", null, null, stringResource(R.string.xray_not_connected_title), null, pal.muted,
-        )
-    }
-    val kind = when {
-        busy && isUp -> HeroButtonKind.DISCONNECTING
-        busy -> HeroButtonKind.CONNECTING
-        isUp -> HeroButtonKind.DISCONNECT
-        failed -> HeroButtonKind.RETRY
-        else -> HeroButtonKind.CONNECT
-    }
-    val action = stringResource(if (isUp) R.string.xray_disconnect else R.string.xray_connect)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val glow = when {
-            busy -> pal.amber
-            isUp -> pal.accent
-            failed -> pal.danger
-            else -> pal.muted
-        }
-        Box(
-            Modifier.matchParentSize().liquidGlassSource(glass).drawBehind {
-                val radius = size.minDimension * 0.6f
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(glow.copy(alpha = 0.16f), Color.Transparent),
-                        center = center, radius = radius,
-                    ),
-                    radius = radius,
-                )
+        Spacer(Modifier.height(16.dp))
+        HeroConnectButton(
+            kind = when {
+                busy && isUp -> HeroButtonKind.DISCONNECTING
+                busy -> HeroButtonKind.CONNECTING
+                isUp -> HeroButtonKind.DISCONNECT
+                failed -> HeroButtonKind.RETRY
+                else -> HeroButtonKind.CONNECT
             },
+            label = button,
+            onClick = { if (!busy) onToggle() },
+            glass = glass, tier = resolveGlassTier(GlassTier.C), dark = dark,
+            contentDescription = button, stateText = state,
         )
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            DynamicIslandPill(
-                island, { elapsed }, pal, reduced,
-                onTap = if (connected && !busy) onDetails else null,
-            )
-            Spacer(Modifier.height(6.dp))
-            HeroOrbButton(
-                kind = kind, onClick = { if (!busy) onToggle() }, glass = glass, dark = dark,
-                animate = !reduced, contentDescription = action, stateText = island.primary,
-            )
-        }
+    }
+}
+
+@Composable
+private fun AwgStatCell(label: String, value: String, dark: Boolean, modifier: Modifier = Modifier) {
+    val pal = glassPalette(dark)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = pal.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = pal.muted, fontSize = 12.sp)
     }
 }
 
