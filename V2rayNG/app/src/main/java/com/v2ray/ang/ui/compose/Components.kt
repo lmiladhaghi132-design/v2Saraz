@@ -1,5 +1,6 @@
 package com.v2ray.ang.ui.compose
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -79,6 +80,8 @@ fun AppTopBar(
 ) {
     val pal = currentGlassPalette()
     val backLabel = stringResource(R.string.ui_back)
+    // System back closes search first instead of leaving the screen.
+    BackHandler(enabled = isSearchActive) { onSearchClose() }
     Column {
         if (compact) {
             CompactTopBar(

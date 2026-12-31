@@ -206,7 +206,7 @@ fun PerAppProxyScreen(
                     Box(Modifier.padding(end = 10.dp)) {
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_more_vert_24dp),
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.xray_more_actions),
                             onClick = { showMenu = true }
                         )
                     }
