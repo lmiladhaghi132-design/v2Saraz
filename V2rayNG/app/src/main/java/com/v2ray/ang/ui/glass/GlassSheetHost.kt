@@ -22,7 +22,15 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
@@ -209,7 +217,9 @@ private fun SheetLayer(host: GlassSheetHost, entry: GlassSheetEntry) {
                 Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.36f))
-                    .pointerInput(Unit) { detectTapGestures { if (!entry.closing) entry.onDismiss() } },
+                    .pointerInput(Unit) { detectTapGestures { if (!entry.closing) entry.onDismiss() } }
+                    // Modal: drags/scrolls on the scrim must not reach the content behind.
+                    .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } },
             )
         }
         AnimatedVisibility(
@@ -250,9 +260,18 @@ private fun SheetSurface(entry: GlassSheetEntry) {
         Modifier.clip(shape).background(pal.card, shape).border(1.dp, pal.hairline, shape)
     }
 
+    // Initial accessibility/keyboard focus lands on the sheet, not behind it.
+    val sheetFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { sheetFocus.requestFocus() } }
     // The panel is SheetCorner taller than visible and pushed down, so only the TOP corners show.
     Box(
         Modifier
+            .focusRequester(sheetFocus)
+            .focusable()
+            .semantics {
+                isTraversalGroup = true
+                paneTitle = "Sheet"
+            }
             .offset { IntOffset(0, drag.value.roundToInt()) }
             .widthIn(max = SheetMaxWidth)
             .fillMaxWidth()

@@ -17,6 +17,7 @@ import com.v2ray.ang.ui.glass.GlassTokens
 import com.v2ray.ang.ui.glass.liquidGlassSource
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -209,6 +210,9 @@ fun AppTheme(
                     Modifier
                         .fillMaxSize()
                         .then(if (sheetOpen) Modifier.liquidGlassSource(sheetBackdrop) else Modifier)
+                        // Modal sheet: background leaves the accessibility tree while a
+                        // sheet is open, so TalkBack/keyboard cannot reach behind it.
+                        .then(if (sheetOpen) Modifier.clearAndSetSemantics { } else Modifier)
                 ) {
                     AppBackdrop(Modifier.liquidGlassSource(glassState))
                     AppSnackbarBridge(controller = snackbarController)
