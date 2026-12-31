@@ -130,7 +130,7 @@ fun SettingsScreen(
     val settingsWindowSize = LocalWindowInfo.current.containerSize
     val windowWidthDp = with(LocalDensity.current) { settingsWindowSize.width.toDp() }
     val windowHeightDp = with(LocalDensity.current) { settingsWindowSize.height.toDp() }
-    val capSettingsWidth = xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value)
+    val capSettingsWidth = windowWidthDp.value > 640f
     val smartGroupEnabledTitle = stringResource(R.string.ui_auto)
     val smartGroupEnabledSummary =
         stringResource(R.string.ui_automatically_selects_the_best_available)

@@ -227,6 +227,8 @@ data class XrayDimens(
     val serverRowNarrowNameMinSize: TextUnit = 12.sp,
     /** Height of the fade at the bottom of the scrolling hero body (Compact, only while it can scroll). */
     val heroScrollFadeHeight: Dp = 12.dp,
+    /** Max content width on wide windows (tablet/foldable): content centres instead of stretching. */
+    val contentMaxWidth: Dp = 840.dp,
 ) {
     /**
      * [route strip + gap] (only when the strip is shown) + label row + server row + gap + stats.
@@ -367,9 +369,14 @@ private val CompactDimens = XrayDimens(
 )
 
 fun xrayDimensFor(mode: XrayLayoutMode): XrayDimens = when (mode) {
+    // Wide portrait (tablet/foldable) keeps the portrait design, centred at 840dp.
     XrayLayoutMode.Normal -> NormalDimens
-    XrayLayoutMode.Landscape -> LandscapeDimens
-    XrayLayoutMode.Compact -> CompactDimens
+    // Landscape two-pane can use more width, but rows still must not stretch endlessly.
+    XrayLayoutMode.Landscape -> LandscapeDimens.copy(contentMaxWidth = 1200.dp)
+    XrayLayoutMode.Compact -> CompactDimens.copy(contentMaxWidth = Dp.Infinity)
 }
+
+/** Expanded width class (tablet, unfolded foldable, wide split-screen). */
+internal fun xrayIsExpandedWidth(widthDp: Float): Boolean = widthDp >= 840f
 
 val LocalXrayDimens = staticCompositionLocalOf { NormalDimens }

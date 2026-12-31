@@ -95,7 +95,8 @@ internal fun XrayMenuPage(
     val windowSize = LocalWindowInfo.current.containerSize
     val windowWidthDp = with(LocalDensity.current) { windowSize.width.toDp() }
     val windowHeightDp = with(LocalDensity.current) { windowSize.height.toDp() }
-    val twoColumns = mode != XrayLayoutMode.Normal && xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value)
+    val twoColumns = xrayIsExpandedWidth(windowWidthDp.value) ||
+        (mode != XrayLayoutMode.Normal && xrayIsWideLandscape(windowWidthDp.value, windowHeightDp.value))
     val scroll = rememberScrollState()
     SheetScrollFadeBox(
         scrollState = scroll,

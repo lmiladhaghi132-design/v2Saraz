@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
@@ -617,6 +618,14 @@ fun XrayScreen(
     val tabs = rememberXrayTabState(if (startOnAwg) XrayTab.Awg else XrayTab.Xray)
     val tabStateHolder = rememberSaveableStateHolder()
     BackHandler(enabled = tabs.canGoBack) { tabs.back() }
+    // Registered after the tab handler, so Back closes an open search first.
+    BackHandler(enabled = showSearch || showAwgSearch || showSettingsSearch) {
+        when {
+            showSearch -> { searchQuery = ""; onAction(MainAction.Search("")); showSearch = false }
+            showAwgSearch -> { awgQuery = ""; showAwgSearch = false }
+            else -> { settingsQuery = ""; showSettingsSearch = false }
+        }
+    }
     // "AWG page locked" (old behavior: the app comes back to the AWG page): on while this tab shows.
     var previousTab by remember { mutableStateOf(tabs.current) }
     LaunchedEffect(tabs.current) {
@@ -672,7 +681,13 @@ fun XrayScreen(
         // SOURCE: page background + list. Contains no glass.
         Box(Modifier.fillMaxSize().imePadding().liquidGlassSource(glass).background(pal.background)) {
             // Content area: moved off the rail (start) and clear of system bars / cutout (end) in rail mode.
-            Box(Modifier.fillMaxSize().padding(start = railStart, end = railEnd)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = railStart, end = railEnd),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+            Box(Modifier.fillMaxHeight().widthIn(max = dimens.contentMaxWidth).fillMaxWidth()) {
                 // Xray tab is KEPT COMPOSED (pager + hero + lists): re-creating it on every return from another tab
                 // froze the nav droplet. It fades/scales by graphicsLayer; while hidden it is measured but not placed,
                 // so it draws nothing and gets no touches. NOTE: no SaveableStateProvider here (it is never disposed);
@@ -789,6 +804,28 @@ fun XrayScreen(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
+                        } else {
+                            // A25: first run / everything deleted -- explain and offer import
+                            // instead of a blank page under the header.
+                            Column(
+                                Modifier.fillMaxSize().padding(dimens.contentHorizontalPadding),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    stringResource(R.string.xray_no_servers),
+                                    color = pal.ink,
+                                    fontSize = dimens.sectionTitleSize,
+                                )
+                                Text(
+                                    stringResource(R.string.xray_no_servers_hint),
+                                    color = pal.muted,
+                                    fontSize = dimens.bodyTextSize,
+                                )
+                                TextButton(onClick = { showImportMenu = true }) {
+                                    Text(stringResource(R.string.xray_add))
+                                }
+                            }
                         }
                     }
                 }
@@ -849,6 +886,7 @@ fun XrayScreen(
                     }
                 }
             }
+            }
         }
 
         // LATER siblings of the source: the header glass buttons. (Normal layout used to have a
@@ -859,7 +897,7 @@ fun XrayScreen(
             visible = tabs.current == XrayTab.Xray && layoutMode != XrayLayoutMode.Normal,
             enter = fadeIn(tween(210, delayMillis = 90)),
             exit = fadeOut(tween(90)),
-            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).widthIn(max = dimens.contentMaxWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
         ) {
             XrayCombinedHeader(
                 glass = glass, tier = tier, dark = dark,
@@ -882,7 +920,7 @@ fun XrayScreen(
             visible = tabs.current == XrayTab.Xray && layoutMode == XrayLayoutMode.Normal,
             enter = fadeIn(tween(210, delayMillis = 90)),
             exit = fadeOut(tween(90)),
-            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).widthIn(max = dimens.contentMaxWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
         ) {
             XrayHeader(
                 glass = glass, tier = tier, dark = dark,
@@ -900,7 +938,7 @@ fun XrayScreen(
             visible = tabs.current == XrayTab.Awg,
             enter = fadeIn(tween(210, delayMillis = 90)),
             exit = fadeOut(tween(90)),
-            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).widthIn(max = dimens.contentMaxWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
         ) {
             XrayHeader(
                 glass = glass, tier = tier, dark = dark,
@@ -920,7 +958,7 @@ fun XrayScreen(
             visible = tabs.current == XrayTab.Settings,
             enter = fadeIn(tween(210, delayMillis = 90)),
             exit = fadeOut(tween(90)),
-            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).widthIn(max = dimens.contentMaxWidth).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).align(Alignment.TopCenter),
         ) {
             XrayHeader(
                 glass = glass, tier = tier, dark = dark,
