@@ -484,146 +484,16 @@ internal fun HeroCardBody(
         Spacer(Modifier.height(d.heroInnerGap))
     }
 
-    if (!boundedHero) {
-        // Open layout: the orb, then ONE compact info bar under it (never more than two
-        // lines). While running the bar is minimal: Connected time on line 1, live
-        // up/down speed + Details on line 2. Location/ping and Check IP live in the
-        // Details sheet. Same card tokens as the subscription group cards below
-        // (pal.card, hairline border, 18dp corner), so it reads as part of the list.
-        val notice = rememberHeroNotice(live, dark, pal)
-        Box(
-            modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Glass source for the button: a soft glow in the state colour.
-            Box(
-                Modifier.matchParentSize().liquidGlassSource(glass).drawBehind {
-                    val radius = size.minDimension * 0.6f
-                    drawCircle(
-                        Brush.radialGradient(
-                            listOf(colors.accent.value.copy(alpha = 0.16f), Color.Transparent),
-                            center = center, radius = radius,
-                        ),
-                        radius = radius,
-                    )
-                },
-            )
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                // Dynamic Island: short status only, centred above the orb in reserved
-                // space (two-line height reserved). Tap while connected opens Details.
-                val ipInfo = remember(i.exitIp) { parseHeroIp(i.exitIp) }
-                val maskedIp = remember(ipInfo) { maskIp(ipInfo.ip) }
-                // Island shows the REAL exit country (from the IP check), not the
-                // country parsed from the config name: they often differ, and the
-                // exit country is what websites see. Config-name country is only
-                // the fallback until the first check lands.
-                val islandFlagIso = ipInfo.countryCode ?: parsed?.iso
-                val islandFlagEmoji = ipInfo.flag.takeIf { it.isNotBlank() } ?: parsed?.emoji
-                val islandCountry = ipInfo.countryCode?.let { countryName(it, locale) ?: it }
-                    ?: serverName
-                // Exit-IP lookup for the island, ONLY after the tunnel is fully
-                // confirmed: core really running (not the optimistic state) and
-                // verification finished (isConnecting covers the ping/traffic
-                // proof), and Auto not mid-switch (notice == null).
-                // Root cause of the stuck "Checking IP...": this used to key on
-                // `running` = effectiveRunning, which flips optimistically on
-                // tap, before the core is up. The ViewModel then dropped the
-                // request (isRunning still false), and since none of the effect
-                // keys changed again when the core did come up, it never
-                // re-fired. Manual Check IP worked because by then the tunnel
-                // was really carrying traffic. Keying on `tunnelConfirmed`
-                // makes the effect fire exactly when proof exists.
-                val tunnelConfirmed = hero.isRunning && !hero.isConnecting &&
-                    !hero.isDisconnecting && notice == null
-                // Fires on first connect (blank -> visible check) and on app reopen
-                // with a cached IP (silent background revalidation; the ViewModel
-                // runs it once per config and keeps the cached value on screen).
-                LaunchedEffect(tunnelConfirmed, i.exitIp, i.isCheckingIp, live?.lastSwitchWallMs) {
-                    if (tunnelConfirmed && !i.isCheckingIp) {
-                        onCheckIp()
-                    }
-                }
-                // The lookup retries on its own; after a while say so instead of "Checking IP…".
-                val ipMissing = ipInfo.ip.isBlank()
-                var ipUnavailable by remember { mutableStateOf(false) }
-                LaunchedEffect(tunnelConfirmed, ipMissing) {
-                    ipUnavailable = false
-                    if (tunnelConfirmed && ipMissing) {
-                        delay(IslandIpGiveUpMs.milliseconds)
-                        ipUnavailable = true
-                    }
-                }
-                live?.let { LaunchedEffect(it.lastSwitchWallMs) { hero.noteAutoSwitch(it.lastSwitchWallMs) } }
-                val pingBusy = isPinging || isWarmingUp
-                val pingDead = !pingBusy && hero.lastPingMs == ""
-                // Two-line connected island: line 1 = exit flag + exit country + ms
-                // + timer, line 2 = masked exit IP. No second flag: the primary
-                // flag already is the exit country.
-                val connectedIsland = IslandContent(
-                    key = "connected",
-                    flagIso = islandFlagIso, flagEmoji = islandFlagEmoji,
-                    primary = "\u2068$islandCountry\u2069",
-                    trailing = when {
-                        pingBusy -> stringResource(R.string.xray_pinging)
-                        pingDead -> stringResource(R.string.connection_pill_no_response)
-                        else -> latencyText?.takeIf { it.isNotBlank() }?.let { "\u2066$it ms\u2069" }
-                    },
-                    secondary = maskedIp ?: stringResource(
-                        if (ipUnavailable) R.string.xray_ip_unavailable else R.string.xray_checking_ip,
-                    ),
-                    dot = if (pingDead) pal.amber else pal.navSelected,
-                    showTimer = true,
-                    warning = pingDead || (ipMissing && ipUnavailable),
-                )
-                val islandContent = when {
-                    hero.isConnecting -> IslandContent(
-                        "connecting", null, null,
-                        stringResource(R.string.xray_connecting_short), null, pal.amber, busy = true,
-                    )
-                    hero.isDisconnecting -> IslandContent(
-                        "disconnecting", null, null,
-                        stringResource(R.string.xray_disconnecting_short), null, pal.amber, busy = true,
-                    )
-                    notice != null -> IslandContent(
-                        "busy-${live?.phase}", null, null,
-                        when (live?.phase) {
-                            "FAILOVER" -> stringResource(R.string.xray_switching_server)
-                            "RECONNECTING" -> stringResource(R.string.xray_reconnecting)
-                            "SELECTING" -> stringResource(R.string.xray_choosing_server)
-                            else -> stringResource(R.string.xray_checking_servers)
-                        },
-                        null, pal.amber, busy = true,
-                    )
-                    running -> connectedIsland
-                    failed -> IslandContent(
-                        "failed", null, null,
-                        stringResource(R.string.xray_connection_failed), null, pal.danger,
-                    )
-                    i.isTesting || isPinging || isWarmingUp -> IslandContent(
-                        "testing", null, null,
-                        stringResource(R.string.xray_testing), null, pal.amber, busy = true,
-                    )
-                    else -> IslandContent(
-                        "idle", null, null,
-                        stringResource(R.string.xray_not_connected_title), null, pal.muted,
-                    )
-                }
-                // Tap while connected opens Details (the old Connected card is gone;
-                // live speeds live in that sheet now).
-                DynamicIslandPill(
-                    islandContent, { hero.elapsedSeconds }, pal, reduced,
-                    onTap = if (running) onDetails else null,
-                )
-                Spacer(Modifier.height(6.dp))
-                HeroOrbButton(
-                    kind = kind, onClick = onConnectClick, glass = glass, dark = dark,
-                    animate = !reduced && started,
-                    contentDescription = toggleDescription, stateText = "$buttonLabel. $stateText",
-                )
-            }
-        }
-        return
+    // Exit-IP lookup, ONLY after the tunnel is fully confirmed (core really
+    // running, verification finished, Auto not mid-switch). Keying on the
+    // optimistic state used to stick on "Checking IP..." forever.
+    val notice = rememberHeroNotice(live, dark, pal)
+    val tunnelConfirmed = hero.isRunning && !hero.isConnecting &&
+        !hero.isDisconnecting && notice == null
+    LaunchedEffect(tunnelConfirmed, i.exitIp, i.isCheckingIp, live?.lastSwitchWallMs) {
+        if (tunnelConfirmed && !i.isCheckingIp) onCheckIp()
     }
+    live?.let { LaunchedEffect(it.lastSwitchWallMs) { hero.noteAutoSwitch(it.lastSwitchWallMs) } }
 
     Box(
         modifier.fillMaxWidth().then(
