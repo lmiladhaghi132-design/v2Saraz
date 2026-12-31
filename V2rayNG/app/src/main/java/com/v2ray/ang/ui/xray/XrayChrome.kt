@@ -848,13 +848,14 @@ private fun SubscriptionPill(
     content: @Composable () -> Unit,
 ) {
     val pal = glassPalette(dark)
+    val selectLabel = stringResource(R.string.xray_select_subscription)
     if (isPrismalGlassSupported()) {
         Box(modifier.height(height)) {
             PrismalGlassButton(
                 onClick = onClick,
                 backdrop = glass.prismal,
                 modifier = Modifier.matchParentSize().semantics {
-                    contentDescription = stringResource(R.string.xray_select_subscription)
+                    contentDescription = selectLabel
                     selected = showingAll
                 },
                 height = null,
