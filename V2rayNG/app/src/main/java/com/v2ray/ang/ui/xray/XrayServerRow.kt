@@ -14,7 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.v2ray.ang.ui.glass.glassClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,11 +93,11 @@ internal val RowHeight = 56.dp
  * that a brush while scrolling never opens it), follows the finger almost 1:1, and
  * a moderate drag or a quick flick settles it open; closing is equally easy.
  */
-private val SwipeDeadZone = 8.dp           // finger travel ignored before the row starts to move
+private val SwipeLockSlop = 6.dp           // horizontal travel that locks the swipe (below system touch slop)
 private const val SwipeResistance = 1f     // row follows the finger 1:1, no drag weight
-private const val SwipeOpenFraction = 0.30f  // from rest: release past 30% of the tray to keep it open
-private const val SwipeCloseFraction = 0.80f // from open: release below 80% of the tray to close it
-private const val SwipeFlingVelocityPx = 550f // logical px/s: a flick this fast opens/closes regardless of position
+private const val SwipeOpenFraction = 0.22f  // from rest: release past 22% of the tray to keep it open
+private const val SwipeCloseFraction = 0.78f // from open: release below 78% of the tray to close it
+private const val SwipeFlingVelocityPx = 400f // logical px/s: a flick this fast opens/closes regardless of position
 
 
 /** Ping colors, same thresholds as the old badge (300 / 800 / 1500 ms), mapped onto the design palette. */
@@ -407,7 +408,6 @@ fun XrayServerRow(
                             IntOffset(physical.roundToInt(), 0)
                         }
                         .pointerInput(isRtl) {
-                            val deadZonePx = SwipeDeadZone.toPx()
                             var startOffset = 0f
                             var travelled = 0f
                             var announced = false
@@ -415,47 +415,74 @@ fun XrayServerRow(
                             // flick settles open/closed even from a short travel.
                             var lastMoveTimeMs = 0L
                             var velocityPxPerSec = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = {
+                            // Low-slop direction-locked swipe: the stock horizontal-drag detector
+                            // waits for the full system touch slop, then the old dead zone ate
+                            // more travel, so the tray felt hard to open. Here 6dp of mostly
+                            // horizontal travel locks the swipe and the row then follows the
+                            // finger 1:1 (travel included); mostly-vertical movement is left
+                            // unconsumed so list scroll / spring overscroll keep it.
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
                                     startOffset = offsetX.value; travelled = 0f; announced = false
                                     lastMoveTimeMs = 0L; velocityPxPerSec = 0f
-                                },
-                                onDragEnd = {
-                                    val v = offsetX.value
-                                    val keep = if (startOffset != 0f) SwipeCloseFraction else SwipeOpenFraction
-                                    settleTo(when {
-                                        // Flicking back from an open tray closes it (never
-                                        // flings straight through to the opposite side).
-                                        startOffset > 0f && velocityPxPerSec < -SwipeFlingVelocityPx -> 0f
-                                        startOffset < 0f && velocityPxPerSec > SwipeFlingVelocityPx -> 0f
-                                        velocityPxPerSec > SwipeFlingVelocityPx && leftLimitPx > 0f -> leftLimitPx
-                                        velocityPxPerSec < -SwipeFlingVelocityPx && rightLimitPx > 0f -> -rightLimitPx
-                                        v > leftLimitPx * keep -> leftLimitPx
-                                        v < -rightLimitPx * keep -> -rightLimitPx
-                                        else -> 0f
-                                    })
-                                },
-                                onDragCancel = { settleTo(0f) },
-                            ) { change, dragAmount ->
-                                change.consume()
-                                val logicalDrag = if (isRtl) -dragAmount else dragAmount
-                                travelled += logicalDrag
-                                val nowMs = change.uptimeMillis
-                                if (lastMoveTimeMs != 0L && nowMs > lastMoveTimeMs) {
-                                    val instant = logicalDrag * 1000f / (nowMs - lastMoveTimeMs)
-                                    // Smooth so one jittery event cannot fake a flick.
-                                    velocityPxPerSec = velocityPxPerSec * 0.6f + instant * 0.4f
+                                    var totalX = 0f
+                                    var totalY = 0f
+                                    var locked = false
+                                    val lockSlopPx = SwipeLockSlop.toPx()
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (locked) {
+                                                val v = offsetX.value
+                                                val keep = if (startOffset != 0f) SwipeCloseFraction else SwipeOpenFraction
+                                                settleTo(when {
+                                                    // Flicking back from an open tray closes it (never
+                                                    // flings straight through to the opposite side).
+                                                    startOffset > 0f && velocityPxPerSec < -SwipeFlingVelocityPx -> 0f
+                                                    startOffset < 0f && velocityPxPerSec > SwipeFlingVelocityPx -> 0f
+                                                    velocityPxPerSec > SwipeFlingVelocityPx && leftLimitPx > 0f -> leftLimitPx
+                                                    velocityPxPerSec < -SwipeFlingVelocityPx && rightLimitPx > 0f -> -rightLimitPx
+                                                    v > leftLimitPx * keep -> leftLimitPx
+                                                    v < -rightLimitPx * keep -> -rightLimitPx
+                                                    else -> 0f
+                                                })
+                                            }
+                                            break
+                                        }
+                                        val delta = change.positionChange()
+                                        totalX += delta.x
+                                        totalY += delta.y
+                                        if (!locked) {
+                                            when {
+                                                kotlin.math.abs(totalX) > lockSlopPx &&
+                                                    kotlin.math.abs(totalX) > kotlin.math.abs(totalY) -> {
+                                                    locked = true
+                                                    travelled = if (isRtl) -totalX else totalX
+                                                }
+                                                kotlin.math.abs(totalY) > lockSlopPx &&
+                                                    kotlin.math.abs(totalY) >= kotlin.math.abs(totalX) -> break
+                                                else -> continue
+                                            }
+                                        } else {
+                                            travelled += if (isRtl) -delta.x else delta.x
+                                        }
+                                        change.consume()
+                                        val nowMs = change.uptimeMillis
+                                        val logicalDelta = if (isRtl) -delta.x else delta.x
+                                        if (lastMoveTimeMs != 0L && nowMs > lastMoveTimeMs) {
+                                            val instant = logicalDelta * 1000f / (nowMs - lastMoveTimeMs)
+                                            // Smooth so one jittery event cannot fake a flick.
+                                            velocityPxPerSec = velocityPxPerSec * 0.6f + instant * 0.4f
+                                        }
+                                        lastMoveTimeMs = nowMs
+                                        val v = (startOffset + travelled * SwipeResistance)
+                                            .coerceIn(-rightLimitPx, leftLimitPx)
+                                        if (!announced && v != 0f) { announced = true; onSwipeOpen() }
+                                        scope.launch { offsetX.snapTo(v) }
+                                    }
                                 }
-                                lastMoveTimeMs = nowMs
-                                // From rest, ignore the first few dp; once open, follow the finger right away.
-                                val effective = if (startOffset != 0f) travelled else when {
-                                    travelled > deadZonePx -> travelled - deadZonePx
-                                    travelled < -deadZonePx -> travelled + deadZonePx
-                                    else -> 0f
-                                }
-                                val v = (startOffset + effective * SwipeResistance).coerceIn(-rightLimitPx, leftLimitPx)
-                                if (!announced && v != 0f) { announced = true; onSwipeOpen() }
-                                scope.launch { offsetX.snapTo(v) }
                             }
                         }
                     else Modifier
