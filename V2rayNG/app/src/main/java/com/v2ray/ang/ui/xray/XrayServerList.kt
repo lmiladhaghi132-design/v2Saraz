@@ -609,6 +609,7 @@ private const val ROW_MOVE_WINDOW_MS = 450
 
 /** Spring used for server-row movement on pin/sort/reorder. */
 private val rowMoveSpec = spring(
-    stiffness = Spring.StiffnessMediumLow,
+    dampingRatio = 0.82f,
+    stiffness = 320f,
     visibilityThreshold = IntOffset.VisibilityThreshold,
 )
