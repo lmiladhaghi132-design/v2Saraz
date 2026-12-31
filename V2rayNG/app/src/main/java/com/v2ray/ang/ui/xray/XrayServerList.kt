@@ -2,6 +2,8 @@ package com.v2ray.ang.ui.xray
 
 import androidx.compose.ui.res.stringResource
 import android.content.res.Configuration
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.v2ray.ang.R
 import com.v2ray.ang.core.auto.runtime.AutoGroupManager
@@ -55,6 +58,7 @@ import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.ui.glass.GlassTier
+import com.v2ray.ang.ui.glass.rememberReducedMotion
 import com.v2ray.ang.ui.main.MainViewModel
 import com.v2ray.ang.ui.main.SubscriptionInfoUi
 import com.v2ray.ang.ui.main.getProtocolDescription
@@ -193,6 +197,20 @@ internal fun XraySectionedServerPage(
         }
     }
     val latestFlatItems = rememberUpdatedState(flatItems)
+
+    // Row movement animation (same spring the Current Sub switch used for
+    // rows): slide only right after a pure reorder (pin, sort, drag).
+    // Scrolling, searching, deleting, subscription switching and hero
+    // height changes keep instant placement, so the list never jumps.
+    val reducedMotion = rememberReducedMotion()
+    val rowOrder = flatItems.mapNotNull { (it as? SectionItem.ServerRow)?.itemKey }
+    var settledOrder by remember { mutableStateOf(rowOrder) }
+    val reordering = !reducedMotion && rowOrder != settledOrder &&
+        rowOrder.size == settledOrder.size && rowOrder.toHashSet() == settledOrder.toHashSet()
+    LaunchedEffect(rowOrder) {
+        delay(ROW_MOVE_WINDOW_MS.milliseconds)
+        settledOrder = rowOrder
+    }
 
     // Single list/grid state for the whole sectioned page (scroll-to-top reads the same maps).
     val listState = remember {
@@ -390,7 +408,8 @@ internal fun XraySectionedServerPage(
         )
     }
 
-    // No placement animation on rows (reverted); drag-reorder itself stays.
+    // Rows get placement animation only while `reordering` (see above);
+    // unconditional animateItem slid rows over each other during scroll.
     @Composable
     fun SectionedList(listModifier: Modifier, includeHero: Boolean, compactRows: Boolean) {
         val reorderState = if (canReorder) {
@@ -431,20 +450,23 @@ internal fun XraySectionedServerPage(
                         onMenu = item.group?.let { group -> { onGroupMenu(group) } },
                     )
                     is SectionItem.ServerRow -> {
+                        val moveModifier = if (reordering) Modifier.animateItem(
+                            fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
+                        ) else Modifier
                         if (canReorder && reorderState != null) {
                             ReorderableItem(
                                 reorderState,
                                 key = item.itemKey,
                                 modifier = Modifier,
                                 enabled = !AutoGroupManager.isAutoManaged(item.server.profile),
-                                animateItemModifier = Modifier,
+                                animateItemModifier = moveModifier,
                             ) { dragging ->
                                 ReorderableListItem(scope = this, isDragging = dragging) {
 ServerRowFor(item, compactCell = compactRows, unified = true)
                                 }
                             }
                         } else {
-                            Column {
+                            Column(moveModifier) {
 ServerRowFor(item, compactCell = compactRows, unified = true)
                             }
                         }
@@ -545,13 +567,16 @@ ServerRowFor(item, compactCell = compactRows, unified = true)
                         is SectionItem.ServerRow -> {
                             val auto = AutoGroupManager.isAutoManaged(item.server.profile)
                             val compact = !auto && !isLandscape
+                            val moveModifier = if (reordering) Modifier.animateItem(
+                                fadeInSpec = null, placementSpec = rowMoveSpec, fadeOutSpec = null,
+                            ) else Modifier
                             if (canReorder && reorderState != null) {
                                 ReorderableItem(
                                     reorderState,
                                     key = item.itemKey,
                                     modifier = Modifier,
                                     enabled = !auto,
-                                    animateItemModifier = Modifier,
+                                    animateItemModifier = moveModifier,
                                 ) { dragging ->
                                     ReorderableGridItem(scope = this, isDragging = dragging) {
 Box(Modifier.padding(bottom = dimens.listGap)) {
@@ -560,7 +585,7 @@ Box(Modifier.padding(bottom = dimens.listGap)) {
                                     }
                                 }
                             } else {
-                                Box {
+                                Box(moveModifier) {
 Box(Modifier.padding(bottom = dimens.listGap)) {
                                         ServerRowFor(item, compactCell = compact, unified = false)
                                     }
@@ -578,3 +603,11 @@ Box(Modifier.padding(bottom = dimens.listGap)) {
         }
     }
 }
+
+private const val ROW_MOVE_WINDOW_MS = 450
+
+/** Spring used for server-row movement on pin/sort/reorder. */
+private val rowMoveSpec = spring(
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = IntOffset.VisibilityThreshold,
+)
