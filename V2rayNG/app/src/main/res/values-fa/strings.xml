@@ -793,4 +793,21 @@
     <string name="xray_vpn_permission_denied">مجوز VPN داده نشد</string>
     <string name="xray_delete_subscription">حذف اشتراک</string>
     <string name="xray_delete_subscription_message">«%1$s» و همه‌ی سرورهایش حذف شود؟</string>
+    <string name="server_lab_browser_dialer">فعال‌سازی شماره‌گیر مرورگر</string>
+    <string name="server_lab_browser_dialer_tip">فقط از خروجی xhttp (packet-up) و ws پشتیبانی می‌کند؛ تنظیمات مربوط به TLS ممکن است نادیده گرفته شوند یا تداخل ایجاد کنند</string>
+    <string name="toast_allow_insecure_deprecated">گره فعلی از اتصال رمزنگاری‌نشده استفاده می‌کند و ارتباط شما ممکن است مستقیماً توسط واسطه‌های شبکه دیده شود.\nبه دلایل امنیتی، چنین گره‌هایی با هسته Xray نسخه 26.2.6+ قابل اتصال نیستند.\nاگر گره شخصی است، رمزنگاری امنیتی مانند TLS را فعال کنید یا گواهی را با pinnedCA256 پین کنید.\nاگر گره ارائه‌دهنده است، برای تکمیل ارتقای فنی با ارائه‌دهنده تماس بگیرید.</string>
+    <string name="app_picker_unknown_app">برنامه ناشناس (UID نامشخص)</string>
+    <string name="subscription_updater_job_tips">کار در پس‌زمینه اجرا می‌شود و پیشرفت آن در اعلان نمایش داده می‌شود.</string>
+    <string name="title_pref_auto_test_after_update_subscription">تست خودکار پس از به‌روزرسانی اشتراک</string>
+    <string name="summary_pref_auto_test_after_update_subscription">تست خودکار زمان زیادی می‌برد. اگر فعال باشد کار در پس‌زمینه اجرا می‌شود؛ در غیر این صورت در صفحه فعلی اجرا می‌شود.</string>
+    <string name="title_mode_settings">تنظیمات حالت</string>
+    <string name="title_root_mode_enabled">حالت روت فعال (کاربران روت)</string>
+    <string name="summary_root_mode_enabled">پروکسی شفاف سطح پایین با دسترسی روت را فعال می‌کند. این حالت VPN استاندارد اندروید را دور می‌زند و مستقیماً همه ترافیک شبکه را در دست می‌گیرد. پس از فعال‌سازی، حالت عادی، مسیریابی هر برنامه و تنظیمات مرتبط VPN کاملاً بی‌اثر می‌شوند.</string>
+    <string name="toast_root_required">برای این قابلیت دسترسی روت لازم است</string>
+    <string name="title_root_lan_sharing">اشتراک‌گذاری LAN / تترینگ (کاربران روت)</string>
+    <string name="summary_root_lan_sharing">دستگاه‌های هات‌اسپات Wi-Fi و متصل با USB را از VPN عبور بده</string>
+    <string name="sub_setting_request_headers">هدرهای درخواست (قالب JSON)</string>
+    <string name="routing_settings_process">فرایند (نام بسته — فقط با Xray TUN، فعال بودن routeOnly و اندروید ۱۰+)</string>
+    <string name="routing_settings_process_select">انتخاب نام بسته</string>
+    <string name="routing_settings_outbound_tag_hint">proxy / direct / block / &lt;remarks&gt;</string>
 </resources>
