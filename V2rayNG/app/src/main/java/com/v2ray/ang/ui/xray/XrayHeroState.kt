@@ -74,7 +74,12 @@ private const val VERIFY_TRAFFIC_POLL_MS = 100L
 /** Traffic proved the tunnel first: wait this long at most for the ping so the latency can still be shown. */
 private const val VERIFY_LATENCY_GRACE_MS = 800L
 
-private val LatencyRegex = Regex("""(\d+)\s*ms""", RegexOption.IGNORE_CASE)
+// Digits may be ASCII, Persian (U+06F0..) or Arabic-Indic (U+0660..); a decimal
+// part ("42.5 ms") is dropped so the integer part is reported, not the fraction.
+private val LatencyRegex = Regex(
+    """([\d\u06F0-\u06F9\u0660-\u0669]+)(?:[.,][\d\u06F0-\u06F9\u0660-\u0669]+)?\s*ms""",
+    RegexOption.IGNORE_CASE
+)
 
 /** "Success · 42ms" / "42 ms" -> "42"; null when there is no number. */
 // The status sentence is formatted with the app locale, so its digits may be Persian.

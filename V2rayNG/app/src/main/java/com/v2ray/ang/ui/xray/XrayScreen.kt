@@ -323,6 +323,7 @@ fun XrayScreen(
             confirmText = stringResource(R.string.xray_switch),
             dismissText = stringResource(R.string.xray_cancel),
             onConfirm = {
+                pendingSwitch = null
                 if (groupId != uiState.selectedGroupId) onAction(MainAction.SelectGroup(groupId))
                 onAction(MainAction.SelectServer(guid))
             },
@@ -543,6 +544,9 @@ fun XrayScreen(
 
     // Details sheet for any running connection (Auto or a single server): location/ping
     // and Check IP live here now, plus Auto metrics + Auto log when Auto is running.
+    LaunchedEffect(uiState.isRunning) {
+        if (!uiState.isRunning) showXrayDetails = false
+    }
     if (showXrayDetails && uiState.isRunning) {
         val live = uiState.autoStatus
         // Manual ping from the sheet; reset when the server changes.
@@ -558,7 +562,11 @@ fun XrayScreen(
             val text = withTimeoutOrNull(8_000L) {
                 snapshotFlow { latestUi }.first { it.pingResultRequestId == id }.pingResultText
             }
-            val ms = text?.let { Regex("""(\d+)\s*ms""").find(it)?.groupValues?.get(1) }
+            val ms = text?.let {
+                Regex("""([\d\u06F0-\u06F9\u0660-\u0669]+)(?:[.,][\d\u06F0-\u06F9\u0660-\u0669]+)?\s*ms""", RegexOption.IGNORE_CASE)
+                    .find(it)?.groupValues?.get(1)
+                    ?.map { ch -> Character.digit(ch, 10) }?.joinToString("")
+            }
             manualPing = ms
             pingFailed = ms == null
             heroState.lastPingMs = ms ?: ""
