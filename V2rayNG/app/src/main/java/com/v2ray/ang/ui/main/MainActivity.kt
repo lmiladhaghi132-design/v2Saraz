@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.view.KeyEvent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
@@ -197,6 +196,7 @@ class MainActivity : HelperBaseComponentActivity() {
     @Suppress("SimplifyBooleanWithConstants")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this, backgroundOnBackCallback)
 
         // With the Xray screen the AWG page is an in-page tab (XrayScreen opens on it when locked),
         // so only the legacy screen still jumps to the standalone AwgListActivity.
@@ -458,11 +458,15 @@ class MainActivity : HelperBaseComponentActivity() {
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+    // Back backgrounds the app only when nothing else handles it: sheets and
+    // dialogs register their own OnBackPressedCallback (via BackHandler) and
+    // run first because they were added later. The previous onKeyDown
+    // override intercepted hardware back before the dispatcher, so an open
+    // sheet could not be dismissed with the back button.
+    private val backgroundOnBackCallback = object : androidx.activity.OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
             moveTaskToBack(false)
-            return true
         }
-        return super.onKeyDown(keyCode, event)
     }
+
 }
