@@ -703,8 +703,11 @@ fun XrayScreen(
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
                         Spacer(Modifier.height(headerHeight))
                         if (groups.isNotEmpty()) {
-                            // Happ-like: one sectioned list with every subscription group card
-                            // under the fixed hero; no pager, no Current-Sub pill.
+                            // Previous UI: Current-Sub filter row in Normal layout;
+                            // Landscape/Compact merge it into the combined header.
+                            if (layoutMode == XrayLayoutMode.Normal) {
+                                Spacer(Modifier.height(GlassTokens.MIN_TOUCH_DP.dp + 12.dp))
+                            }
                             CompositionLocalProvider(
                                 LocalAutoLive provides uiState.autoStatus.takeIf { uiState.isRunning },
                             ) {
@@ -774,8 +777,7 @@ fun XrayScreen(
                                         end = dimens.contentHorizontalPadding,
                                         top = 2.dp,
                                         bottom = barClearance +
-                                            if (layoutMode == XrayLayoutMode.Normal ||
-                                                xrayUsesTwoPane(layoutMode, windowWidthDp.value)
+                                            if (xrayUsesTwoPane(layoutMode, windowWidthDp.value)
                                             ) 0.dp else 68.dp,
                                     ),
                                     modifier = Modifier.fillMaxSize(),
@@ -847,6 +849,24 @@ fun XrayScreen(
         // separate Current-Sub filter pill here; it is removed -- the subscription group card under
         // the hero now carries the group name, refresh and picker. Landscape/Compact keep the
         // subscription controls merged into the combined header below.)
+        AnimatedVisibility(
+            visible = tabs.current == XrayTab.Xray && groups.isNotEmpty() && layoutMode == XrayLayoutMode.Normal,
+            enter = fadeIn(tween(210, delayMillis = 90)),
+            exit = fadeOut(tween(90)),
+            modifier = Modifier.fillMaxWidth().padding(start = railStart, end = railEnd).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(top = headerHeight)
+                .align(Alignment.TopCenter),
+        ) {
+            XrayFilterRow(
+                glass = glass,
+                tier = tier,
+                dark = dark,
+                subscriptionName = if (showingAll) stringResource(R.string.xray_all) else subName,
+                showingAll = showingAll,
+                updating = isLoading,
+                onPickSubscription = { showGroupSheet = true },
+                onUpdate = { onAction(MainAction.UpdateSubscriptions) },
+            )
+        }
         AnimatedVisibility(
             visible = tabs.current == XrayTab.Xray && layoutMode != XrayLayoutMode.Normal,
             enter = fadeIn(tween(210, delayMillis = 90)),
