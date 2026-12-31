@@ -48,6 +48,10 @@ class QSTileService : TileService() {
         } else {
             setState(Tile.STATE_INACTIVE)
         }
+        // Avoid leaking a receiver if listening restarts without a stop.
+        mMsgReceive?.let {
+            try { applicationContext.unregisterReceiver(it) } catch (_: Exception) {}
+        }
         mMsgReceive = ReceiveMessageHandler(this)
         val mFilter = IntentFilter(AppConfig.BROADCAST_ACTION_ACTIVITY)
         ContextCompat.registerReceiver(applicationContext, mMsgReceive, mFilter, Utils.receiverFlags())

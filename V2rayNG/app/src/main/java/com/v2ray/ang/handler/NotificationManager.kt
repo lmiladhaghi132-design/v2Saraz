@@ -51,9 +51,14 @@ object NotificationManager {
         var lastZeroSpeed = false
 
         speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
-            while (isActive) {
-                lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
-                delay(QUERY_INTERVAL_MS)
+            try {
+                while (isActive) {
+                    lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
+                    delay(QUERY_INTERVAL_MS)
+                }
+            } finally {
+                // Clear so a later start is not blocked by a dead job.
+                speedNotificationJob = null
             }
         }
     }
