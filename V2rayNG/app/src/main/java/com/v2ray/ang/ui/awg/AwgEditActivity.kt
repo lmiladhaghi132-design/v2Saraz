@@ -34,6 +34,7 @@ import com.v2ray.ang.handler.AwgTunnelManager
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTheme
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.compose.DeleteConfirmDialog
 import com.v2ray.ang.ui.compose.FormSwitchRow
 import com.v2ray.ang.ui.compose.FormTextField
 import com.v2ray.ang.ui.compose.GlassIconButton
@@ -106,6 +107,7 @@ private fun AwgEditScreen(
     onPasteFromClipboard: () -> AwgTunnelProfile?,
 ) {
     val pal = currentGlassPalette()
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
     var privateKey by rememberSaveable { mutableStateOf(initial?.privateKey.orEmpty()) }
     var address by rememberSaveable { mutableStateOf(initial?.address.orEmpty()) }
@@ -231,6 +233,17 @@ private fun AwgEditScreen(
         disableCookies = p.disableCookies ?: false
     }
 
+    if (showDeleteDialog && onDelete != null) {
+        DeleteConfirmDialog(
+            message = stringResource(R.string.confirm_delete_tunnel),
+            onConfirm = {
+                showDeleteDialog = false
+                onDelete()
+            },
+            onDismiss = { showDeleteDialog = false }
+        )
+    }
+
     Scaffold(
         containerColor = pal.background,
         topBar = {
@@ -248,7 +261,7 @@ private fun AwgEditScreen(
                         GlassIconButton(
                             painter = painterResource(R.drawable.ic_delete_24dp),
                             contentDescription = stringResource(R.string.ui_delete),
-                            onClick = onDelete,
+                            onClick = { showDeleteDialog = true },
                             tint = pal.danger,
                             modifier = Modifier.padding(end = 8.dp)
                         )
